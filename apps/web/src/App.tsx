@@ -428,7 +428,7 @@ export function App() {
               Vision Worker:{' '}
               {nodeInfo.capabilities.vision_worker_connected
                 ? 'connected'
-                : 'not started (Phase 4)'}
+                : 'not connected (start worker)'}
             </div>
           </div>
         )}
@@ -735,8 +735,8 @@ export function App() {
       )}
 
       <footer className="card muted small">
-        <strong>P07</strong> durable job orchestration active · Python vision worker execution will
-        be added in <strong>P08</strong>.
+        <strong>P08</strong> local Python vision worker runtime active · Camera calibration &
+        measurement will be added in <strong>P09</strong>.
       </footer>
     </div>
   );

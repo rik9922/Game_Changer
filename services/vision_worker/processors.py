@@ -1,0 +1,244 @@
+from __future__ import annotations
+
+import hashlib
+import resource
+import sys
+import time
+from collections.abc import Callable
+from typing import Any
+
+import cv2
+import numpy as np
+
+from vision_worker.contracts import AnalysisResultEnvelope, JobInputManifestItem
+from vision_worker.runtime_providers import detect_runtime_capabilities
+
+
+class ProcessingError(Exception):
+    def __init__(self, error_code: str, message: str, *, retryable: bool = False) -> None:
+        super().__init__(message)
+        self.error_code = error_code
+        self.message = message
+        self.retryable = retryable
+
+
+def get_process_rss_mb() -> float:
+    raw_rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    if sys.platform == "darwin":
+        return round(raw_rss / (1024.0 * 1024.0), 2)
+    return round(raw_rss / 1024.0, 2)
+
+
+def _analyze_single_image(
+    manifest: JobInputManifestItem,
+    raw_bytes: bytes,
+    *,
+    max_pixels: int,
+    min_region_area_px: int,
+) -> dict[str, Any]:
+    actual_sha = hashlib.sha256(raw_bytes).hexdigest()
+    if actual_sha.lower() != manifest.sha256.lower():
+        raise ProcessingError(
+            "INPUT_HASH_MISMATCH",
+            f"Asset {manifest.asset_id} SHA-256 mismatch against job manifest",
+            retryable=False,
+        )
+
+    buf = np.frombuffer(raw_bytes, dtype=np.uint8)
+    decoded = cv2.imdecode(buf, cv2.IMREAD_COLOR)
+    if decoded is None or decoded.size == 0:
+        raise ProcessingError(
+            "INVALID_IMAGE_DECODE",
+            f"Asset {manifest.asset_id} could not be decoded as a valid image",
+            retryable=False,
+        )
+
+    orig_h, orig_w = int(decoded.shape[0]), int(decoded.shape[1])
+    working = decoded
+    downscaled = False
+    scale_factor = 1.0
+
+    if orig_w * orig_h > max_pixels:
+        scale_factor = (max_pixels / float(orig_w * orig_h)) ** 0.5
+        new_w = max(1, int(round(orig_w * scale_factor)))
+        new_h = max(1, int(round(orig_h * scale_factor)))
+        working = cv2.resize(decoded, (new_w, new_h), interpolation=cv2.INTER_AREA)
+        downscaled = True
+
+    work_h, work_w = int(working.shape[0]), int(working.shape[1])
+    gray = cv2.cvtColor(working, cv2.COLOR_BGR2GRAY)
+
+    mean_luminance = float(np.mean(gray))
+    laplacian = cv2.Laplacian(gray, cv2.CV_64F)
+    sharpness_score = float(np.var(laplacian))
+
+    quality_flags: list[str] = []
+    if orig_w < 640 or orig_h < 480:
+        quality_flags.append("low_resolution")
+    if mean_luminance < 40.0:
+        quality_flags.append("underexposed")
+    elif mean_luminance > 225.0:
+        quality_flags.append("overexposed")
+    if sharpness_score < 35.0:
+        quality_flags.append("blur_warning")
+    if downscaled:
+        quality_flags.append("downscaled_for_memory_budget")
+
+    # Classical Otsu foreground segmentation + morphological opening
+    _, binary = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    # Invert if background covers majority as bright (>55% foreground likely inverted sheet)
+    if float(np.count_nonzero(binary)) / float(work_w * work_h) > 0.6:
+        binary = cv2.bitwise_not(binary)
+
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+    opened = cv2.morphologyEx(binary, cv2.MORPH_OPEN, kernel)
+
+    num_labels, _labels, stats, centroids = cv2.connectedComponentsWithStats(opened)
+
+    regions: list[dict[str, Any]] = []
+    foreground_area_px = 0
+    for label_idx in range(1, int(num_labels)):
+        area = int(stats[label_idx, cv2.CC_STAT_AREA])
+        if area < min_region_area_px:
+            continue
+        foreground_area_px += area
+        x = int(stats[label_idx, cv2.CC_STAT_LEFT])
+        y = int(stats[label_idx, cv2.CC_STAT_TOP])
+        w = int(stats[label_idx, cv2.CC_STAT_WIDTH])
+        h = int(stats[label_idx, cv2.CC_STAT_HEIGHT])
+        cx = round(float(centroids[label_idx, 0]), 2)
+        cy = round(float(centroids[label_idx, 1]), 2)
+        regions.append(
+            {
+                "bbox_px": {"x": x, "y": y, "width": w, "height": h},
+                "area_px": area,
+                "centroid_px": {"x": cx, "y": cy},
+            }
+        )
+
+    regions.sort(key=lambda item: int(item["area_px"]), reverse=True)
+
+    return {
+        "asset_id": manifest.asset_id,
+        "sha256": actual_sha,
+        "original_dimensions_px": {"width": orig_w, "height": orig_h},
+        "analyzed_dimensions_px": {"width": work_w, "height": work_h},
+        "downscale_factor": round(scale_factor, 4),
+        "mean_luminance": round(mean_luminance, 2),
+        "sharpness_score": round(sharpness_score, 2),
+        "quality_flags": quality_flags,
+        "detected_region_count": len(regions),
+        "foreground_area_px": foreground_area_px,
+        "regions": regions[:50],
+    }
+
+
+def run_baseline_inspection(
+    inputs: list[tuple[JobInputManifestItem, bytes]],
+    parameters: dict[str, Any],
+    *,
+    max_pixels: int,
+    worker_id: str,
+    progress_cb: Callable[[str, int], None] | None = None,
+) -> AnalysisResultEnvelope:
+    if not inputs:
+        raise ProcessingError(
+            "MISSING_JOB_INPUTS",
+            "baseline-inspection requires at least one input image",
+            retryable=False,
+        )
+
+    started = time.perf_counter()
+    raw_min_area = parameters.get("minimum_object_area_px", 16)
+    min_area_px = max(1, int(raw_min_area)) if isinstance(raw_min_area, (int, float)) else 16
+
+    per_image_results: list[dict[str, Any]] = []
+    all_flags: set[str] = set()
+    total = len(inputs)
+
+    for idx, (manifest, raw_bytes) in enumerate(inputs):
+        if progress_cb is not None:
+            pct = min(95, max(10, int(((idx + 0.5) / total) * 85)))
+            progress_cb(f"analyzing_input_{idx + 1}_of_{total}", pct)
+
+        if not manifest.mime_type.startswith("image/"):
+            raise ProcessingError(
+                "UNSUPPORTED_INPUT_MIME",
+                f"baseline-inspection supports image/* inputs only (got {manifest.mime_type})",
+                retryable=False,
+            )
+
+        res = _analyze_single_image(
+            manifest,
+            raw_bytes,
+            max_pixels=max_pixels,
+            min_region_area_px=min_area_px,
+        )
+        per_image_results.append(res)
+        all_flags.update(res["quality_flags"])
+
+    elapsed_ms = round((time.perf_counter() - started) * 1000.0, 2)
+    caps = detect_runtime_capabilities()
+    total_regions = sum(int(item["detected_region_count"]) for item in per_image_results)
+    total_area_px = sum(int(item["foreground_area_px"]) for item in per_image_results)
+
+    return AnalysisResultEnvelope(
+        schema_version="1.0",
+        status="complete",
+        payload={
+            "coordinate_space": "pixel",
+            "detected_region_count": total_regions,
+            "foreground_area_px": total_area_px,
+            "minimum_object_area_px": min_area_px,
+            "items": per_image_results,
+        },
+        quality={
+            "flags": sorted(all_flags),
+            "input_count": len(per_image_results),
+        },
+        limitations=[
+            (
+                "Uncalibrated 2D pixel analysis only; no physical units, depth, mass, "
+                "or chemical composition inferred."
+            ),
+        ],
+        execution={
+            "algorithm_version": "opencv-baseline-0.1",
+            "runtime": "python",
+            "python_version": caps.python_version,
+            "opencv_version": caps.opencv_version,
+            "onnxruntime_version": caps.onnxruntime_version,
+            "available_providers": caps.onnxruntime_providers,
+            "active_provider": "CPUExecutionProvider",
+            "torch_mps_available": caps.torch_mps_available,
+            "worker_id": worker_id,
+            "elapsed_ms": elapsed_ms,
+            "peak_rss_mb": get_process_rss_mb(),
+        },
+    )
+
+
+def dispatch_task_pack(
+    task_pack_id: str,
+    task_pack_version: str,
+    inputs: list[tuple[JobInputManifestItem, bytes]],
+    parameters: dict[str, Any],
+    *,
+    max_pixels: int,
+    worker_id: str,
+    progress_cb: Callable[[str, int], None] | None = None,
+) -> AnalysisResultEnvelope:
+    if task_pack_id == "baseline-inspection":
+        return run_baseline_inspection(
+            inputs,
+            parameters,
+            max_pixels=max_pixels,
+            worker_id=worker_id,
+            progress_cb=progress_cb,
+        )
+
+    raise ProcessingError(
+        "UNSUPPORTED_TASK_PACK",
+        f"Task Pack '{task_pack_id}@{task_pack_version}' is not registered in this worker runtime",
+        retryable=False,
+    )

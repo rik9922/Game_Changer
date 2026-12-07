@@ -24,8 +24,8 @@ test:
     pnpm test
 
 test-py:
-    ruff check tests/python
-    ruff format --check tests/python
+    ruff check services/vision_worker tests/python
+    ruff format --check services/vision_worker tests/python
     PATH="$HOME/.local/bin:$PATH" pyright
     .venv/bin/pytest
 
@@ -46,6 +46,15 @@ dev-start:
 
 dev-stop:
     pnpm dev:stop
+
+worker-start:
+    pnpm worker:start
+
+worker-stop:
+    pnpm worker:stop
+
+worker-benchmark:
+    pnpm worker:benchmark
 
 diagnostics:
     pnpm diagnostics

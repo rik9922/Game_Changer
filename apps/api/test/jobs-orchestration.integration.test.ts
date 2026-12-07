@@ -351,6 +351,55 @@ describe('P07 durable job orchestration integration tests', () => {
     expect(goodHb.statusCode).toBe(200);
     expect(goodHb.json<{ cancel_requested: boolean }>().cancel_requested).toBe(false);
 
+    // Worker downloads authorized job input asset with lease headers; unauthorized assets/leases rejected
+    const badWorkerAsset = await app.inject({
+      method: 'GET',
+      url: `/api/v1/worker/jobs/${createdJob.id}/assets/${assetId}/content`,
+      headers: {
+        'x-worker-token': 'wrong-token',
+        'x-worker-id': activeClaim.job.worker_id,
+        'x-lease-token': activeClaim.lease_token
+      }
+    });
+    expect(badWorkerAsset.statusCode).toBe(401);
+
+    const wrongLeaseAsset = await app.inject({
+      method: 'GET',
+      url: `/api/v1/worker/jobs/${createdJob.id}/assets/${assetId}/content`,
+      headers: {
+        'x-worker-token': WORKER_HEADER_VALUE,
+        'x-worker-id': activeClaim.job.worker_id,
+        'x-lease-token': 'lease_wrong'
+      }
+    });
+    expect(wrongLeaseAsset.statusCode).toBe(409);
+
+    const unrelatedAsset = await app.inject({
+      method: 'GET',
+      url: `/api/v1/worker/jobs/${createdJob.id}/assets/${bobAssetId}/content`,
+      headers: {
+        'x-worker-token': WORKER_HEADER_VALUE,
+        'x-worker-id': activeClaim.job.worker_id,
+        'x-lease-token': activeClaim.lease_token
+      }
+    });
+    expect(unrelatedAsset.statusCode).toBe(404);
+
+    const okAsset = await app.inject({
+      method: 'GET',
+      url: `/api/v1/worker/jobs/${createdJob.id}/assets/${assetId}/content`,
+      headers: {
+        'x-worker-token': WORKER_HEADER_VALUE,
+        'x-worker-id': activeClaim.job.worker_id,
+        'x-lease-token': activeClaim.lease_token
+      }
+    });
+    expect(okAsset.statusCode).toBe(200);
+    expect(okAsset.rawPayload).toEqual(makePngBuffer(64));
+    expect(okAsset.headers['x-asset-sha256']).toBe(
+      crypto.createHash('sha256').update(makePngBuffer(64)).digest('hex')
+    );
+
     // Complete job cleanly & verify single official result + duplicate complete rejected
     const complete1 = await app.inject({
       method: 'POST',

@@ -376,3 +376,12 @@ h3 {
   display: grid;
   gap: 0.45rem;
 }
+
+.result-summary-box {
+  background: #020617;
+  border: 1px solid #334155;
+  border-radius: 6px;
+  padding: 0.55rem 0.7rem;
+  display: grid;
+  gap: 0.25rem;
+}

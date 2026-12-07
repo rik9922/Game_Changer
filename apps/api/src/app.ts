@@ -49,6 +49,7 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
       'req.headers.cookie',
       'req.headers["x-csrf-token"]',
       'req.headers["x-worker-token"]',
+      'req.headers["x-lease-token"]',
       'req.headers.authorization',
       '*.password',
       '*.passwordHash',
@@ -134,12 +135,15 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
     maxActiveTotal: deps.maxActiveJobsTotal,
     retryBaseDelayMs: deps.jobRetryBaseDelayMs
   });
+  const envWorkerToken = process.env.WORKER_AUTH_TOKEN?.trim();
   const workerAuthToken =
     deps.workerAuthToken ??
-    crypto
-      .createHmac('sha256', deps.config.sessionSecret)
-      .update('local-worker-auth-v1')
-      .digest('hex');
+    (envWorkerToken && envWorkerToken.length > 0
+      ? envWorkerToken
+      : crypto
+          .createHmac('sha256', deps.config.sessionSecret)
+          .update('local-worker-auth-v1')
+          .digest('hex'));
 
   await app.register(healthRoutes, {
     config: deps.config,
@@ -190,6 +194,7 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
 
   await app.register(jobsRoutes, {
     db: deps.db,
+    mediaStorage: deps.mediaStorage,
     jobService,
     requireAuth,
     workerAuthToken

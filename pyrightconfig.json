@@ -3,6 +3,7 @@
   "typeCheckingMode": "standard",
   "venvPath": ".",
   "venv": ".venv",
-  "include": ["tests/python"],
+  "extraPaths": ["services"],
+  "include": ["services/vision_worker", "tests/python"],
   "exclude": [".venv", "node_modules", "var", "**/dist"]
 }

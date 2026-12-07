@@ -20,5 +20,6 @@ line-length = 100
 select = ["E", "F", "I", "UP", "B", "SIM"]
 
 [tool.pytest.ini_options]
+pythonpath = ["services"]
 testpaths = ["tests/python"]
 addopts = "-q"

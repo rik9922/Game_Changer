@@ -1,9 +1,15 @@
-import type { AnalysisJob, JobEvent, MediaAsset } from '@camera-intel/api-contracts';
+import type {
+  AnalysisJob,
+  AnalysisResult,
+  JobEvent,
+  MediaAsset
+} from '@camera-intel/api-contracts';
 import { type FormEvent, useCallback, useEffect, useId, useState } from 'react';
 import {
   ApiClientError,
   cancelAnalysisJob,
   createAnalysisJob,
+  getAnalysisResult,
   listJobEvents,
   listProjectAnalysisJobs,
   retryAnalysisJob
@@ -52,6 +58,7 @@ export function JobsQueuePanel({
   const [submitting, setSubmitting] = useState(false);
 
   const [expandedEvents, setExpandedEvents] = useState<Record<string, JobEvent[]>>({});
+  const [expandedResults, setExpandedResults] = useState<Record<string, AnalysisResult>>({});
 
   const loadJobs = useCallback(async () => {
     setLoading(true);
@@ -68,6 +75,7 @@ export function JobsQueuePanel({
 
   useEffect(() => {
     setExpandedEvents({});
+    setExpandedResults({});
     setStatusMessage(null);
     void loadJobs();
   }, [loadJobs]);
@@ -161,6 +169,23 @@ export function JobsQueuePanel({
     }
   }
 
+  async function handleToggleResult(jobId: string, resultId: string) {
+    if (expandedResults[jobId]) {
+      setExpandedResults((prev) => {
+        const next = { ...prev };
+        delete next[jobId];
+        return next;
+      });
+      return;
+    }
+    try {
+      const res = await getAnalysisResult(resultId);
+      setExpandedResults((prev) => ({ ...prev, [jobId]: res }));
+    } catch (err) {
+      setError(getErrorText(err));
+    }
+  }
+
   return (
     <section className="card" aria-label="Analysis Job Queue">
       <div className="row-between">
@@ -248,6 +273,7 @@ export function JobsQueuePanel({
               const isActive = ACTIVE_STATES.has(job.state);
               const canRetry = job.state === 'failed' || job.state === 'cancelled';
               const evts = expandedEvents[job.id];
+              const result = expandedResults[job.id];
               return (
                 <li key={job.id} className="job-card">
                   <div className="row-between">
@@ -314,7 +340,45 @@ export function JobsQueuePanel({
                     >
                       {evts ? 'Hide Events' : 'Event History'}
                     </button>
+                    {job.state === 'succeeded' && job.result_id && (
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => void handleToggleResult(job.id, job.result_id!)}
+                      >
+                        {result ? 'Hide Result' : 'View Result'}
+                      </button>
+                    )}
                   </div>
+
+                  {result && (
+                    <div className="result-summary-box" data-testid={`job-result-${job.id}`}>
+                      <div>
+                        <strong>Result Status:</strong> {result.status} ·{' '}
+                        <span className="muted small">{result.id}</span>
+                      </div>
+                      <div className="muted small">
+                        Regions detected: {String(result.payload.detected_region_count ?? 0)} ·
+                        Coordinate space: {String(result.payload.coordinate_space ?? 'pixel')}
+                      </div>
+                      <div className="muted small">
+                        Quality flags:{' '}
+                        {Array.isArray(result.quality.flags) && result.quality.flags.length > 0
+                          ? result.quality.flags.join(', ')
+                          : 'none'}
+                      </div>
+                      {result.limitations.length > 0 && (
+                        <div className="muted small">
+                          Limitations: {result.limitations.join(' ')}
+                        </div>
+                      )}
+                      <div className="muted small">
+                        Execution: {String(result.execution.algorithm_version ?? 'unknown')} ·{' '}
+                        {String(result.execution.active_provider ?? 'CPU')} ·{' '}
+                        {String(result.execution.elapsed_ms ?? '?')} ms
+                      </div>
+                    </div>
+                  )}
 
                   {evts && (
                     <ul className="list" data-testid={`job-events-${job.id}`}>

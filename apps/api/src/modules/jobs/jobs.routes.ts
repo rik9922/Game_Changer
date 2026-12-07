@@ -21,7 +21,15 @@ import { and, eq } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { AppError } from '../../common/errors.js';
 import type { AppDb } from '../../db/client.js';
-import { analysisJobs, analysisResults, memberships, projects } from '../../db/schema.js';
+import {
+  analysisJobs,
+  analysisResults,
+  jobInputs,
+  mediaAssets,
+  memberships,
+  projects
+} from '../../db/schema.js';
+import type { MediaStorageAdapter } from '../../storage/media-storage.js';
 import { getAuthContext } from '../auth/auth.plugin.js';
 import { canCreateProject } from '../workspaces/workspaces.policy.js';
 import { normalizeRole } from '../workspaces/workspaces.routes.js';
@@ -29,6 +37,7 @@ import { type JobOrchestrationService, serializeAnalysisResult } from './jobs.se
 
 export interface JobsRoutesOptions {
   db: AppDb;
+  mediaStorage: MediaStorageAdapter;
   jobService: JobOrchestrationService;
   requireAuth: (request: FastifyRequest) => Promise<void>;
   workerAuthToken: string;
@@ -430,6 +439,86 @@ export const jobsRoutes: FastifyPluginAsync<JobsRoutesOptions> = async (fastify,
     },
     async () => {
       return opts.jobService.reclaimExpiredAndPromoteDue();
+    }
+  );
+
+  app.get(
+    '/api/v1/worker/jobs/:jobId/assets/:assetId/content',
+    {
+      preHandler: requireWorkerAuth,
+      schema: {
+        params: Type.Object({
+          jobId: Type.String({ minLength: 1 }),
+          assetId: Type.String({ minLength: 1 })
+        })
+      }
+    },
+    async (request, reply) => {
+      const workerIdHeader = request.headers['x-worker-id'];
+      const leaseTokenHeader = request.headers['x-lease-token'];
+      const workerId = typeof workerIdHeader === 'string' ? workerIdHeader.trim() : '';
+      const leaseToken = typeof leaseTokenHeader === 'string' ? leaseTokenHeader.trim() : '';
+
+      if (!workerId || !leaseToken) {
+        throw new AppError(
+          401,
+          'WORKER_UNAUTHORIZED',
+          'x-worker-id and x-lease-token headers are required'
+        );
+      }
+
+      const jobRows = await opts.db
+        .select()
+        .from(analysisJobs)
+        .where(eq(analysisJobs.id, request.params.jobId))
+        .limit(1);
+      const job = jobRows[0];
+      if (!job) {
+        throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Analysis job not found');
+      }
+
+      if (job.state === 'cancelled' || job.cancelRequestedAt !== null) {
+        throw new AppError(409, 'JOB_CANCELLED', 'Job was cancelled');
+      }
+
+      const nowMs = Date.now();
+      if (
+        (job.state !== 'leased' && job.state !== 'running') ||
+        job.workerId !== workerId ||
+        job.leaseToken !== leaseToken ||
+        (job.leaseExpiresAt && job.leaseExpiresAt.getTime() <= nowMs)
+      ) {
+        throw new AppError(409, 'LEASE_LOST', 'Worker does not hold an active lease for this job');
+      }
+
+      const assetRows = await opts.db
+        .select({ asset: mediaAssets })
+        .from(jobInputs)
+        .innerJoin(mediaAssets, eq(mediaAssets.id, jobInputs.mediaAssetId))
+        .where(
+          and(
+            eq(jobInputs.jobId, job.id),
+            eq(jobInputs.mediaAssetId, request.params.assetId),
+            eq(mediaAssets.workspaceId, job.workspaceId),
+            eq(mediaAssets.state, 'ready')
+          )
+        )
+        .limit(1);
+
+      const asset = assetRows[0]?.asset;
+      if (!asset) {
+        throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Authorized job input asset not found');
+      }
+
+      if (!(await opts.mediaStorage.exists(asset.storageKey))) {
+        throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Media asset bytes missing from storage');
+      }
+
+      reply.header('Content-Type', asset.mimeType);
+      reply.header('X-Content-Type-Options', 'nosniff');
+      reply.header('X-Asset-Sha256', asset.sha256);
+      reply.header('X-Asset-Byte-Size', String(asset.byteSize));
+      return reply.send(opts.mediaStorage.createReadStream(asset.storageKey));
     }
   );
 };
