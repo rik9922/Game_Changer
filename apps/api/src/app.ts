@@ -1,0 +1,114 @@
+import crypto from 'node:crypto';
+import cookie from '@fastify/cookie';
+import cors from '@fastify/cors';
+import rateLimit from '@fastify/rate-limit';
+import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
+import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
+import type { Pool } from 'pg';
+import { AppError, buildErrorEnvelope } from './common/errors.js';
+import type { AppConfig } from './config/env.js';
+import type { AppDb } from './db/client.js';
+import { createRequireAuth } from './modules/auth/auth.plugin.js';
+import { authRoutes } from './modules/auth/auth.routes.js';
+import { AuthService } from './modules/auth/auth.service.js';
+import { healthRoutes } from './modules/health/health.routes.js';
+import { projectRoutes } from './modules/projects/projects.routes.js';
+import { workspaceRoutes } from './modules/workspaces/workspaces.routes.js';
+import type { MediaStorageAdapter } from './storage/media-storage.js';
+
+export interface BuildAppDeps {
+  config: AppConfig;
+  db: AppDb;
+  pool: Pool;
+  mediaStorage: MediaStorageAdapter;
+}
+
+export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
+  const app = Fastify({
+    genReqId: () => `req_${crypto.randomUUID()}`,
+    logger:
+      deps.config.nodeEnv === 'test'
+        ? false
+        : {
+            level: deps.config.logLevel,
+            redact: [
+              'req.headers.cookie',
+              'req.headers["x-csrf-token"]',
+              '*.password',
+              '*.token',
+              '*.sessionSecret'
+            ]
+          }
+  }).withTypeProvider<TypeBoxTypeProvider>();
+
+  await app.register(cookie);
+  await app.register(cors, {
+    origin: deps.config.webOrigin,
+    credentials: true
+  });
+  await app.register(rateLimit, {
+    global: false
+  });
+
+  app.setErrorHandler((err: FastifyError | AppError | Error, request, reply) => {
+    if (err instanceof AppError) {
+      reply.code(err.statusCode).send(buildErrorEnvelope(err.code, err.message, request.id, err.details));
+      return;
+    }
+
+    const fastifyErr = err as FastifyError;
+    if (fastifyErr.validation) {
+      reply
+        .code(400)
+        .send(buildErrorEnvelope('VALIDATION_ERROR', 'Request validation failed', request.id));
+      return;
+    }
+
+    if (fastifyErr.statusCode && fastifyErr.statusCode >= 400 && fastifyErr.statusCode < 500) {
+      reply
+        .code(fastifyErr.statusCode)
+        .send(
+          buildErrorEnvelope(
+            fastifyErr.code || 'BAD_REQUEST',
+            fastifyErr.statusCode === 429 ? 'Rate limit exceeded' : 'Invalid request',
+            request.id
+          )
+        );
+      return;
+    }
+
+    request.log.error({ err: { name: err.name, message: err.message } }, 'Unhandled server error');
+    reply.code(500).send(buildErrorEnvelope('INTERNAL_ERROR', 'Internal server error', request.id));
+  });
+
+  app.setNotFoundHandler((request, reply) => {
+    reply.code(404).send(buildErrorEnvelope('NOT_FOUND', 'Route not found', request.id));
+  });
+
+  const authService = new AuthService(deps.db);
+  const requireAuth = createRequireAuth(authService);
+
+  await app.register(healthRoutes, {
+    config: deps.config,
+    pool: deps.pool,
+    mediaStorage: deps.mediaStorage
+  });
+
+  await app.register(authRoutes, {
+    authService,
+    requireAuth,
+    isProduction: deps.config.nodeEnv === 'production'
+  });
+
+  await app.register(workspaceRoutes, {
+    db: deps.db,
+    requireAuth
+  });
+
+  await app.register(projectRoutes, {
+    db: deps.db,
+    requireAuth
+  });
+
+  return app;
+}

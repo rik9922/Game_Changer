@@ -1,0 +1,9 @@
+{
+  "name": "Camera Intelligence Local Node",
+  "short_name": "CamIntel",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b1120",
+  "theme_color": "#0f172a",
+  "description": "Local-first, camera-first visual intelligence platform"
+}
