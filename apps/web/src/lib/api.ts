@@ -3,12 +3,18 @@ import type {
   AuditEvent,
   AuditEventListResponse,
   ErrorEnvelope,
+  FinalizeUploadResponse,
   HealthReadyResponse,
   MeResponse,
+  MediaAsset,
+  MediaAssetListResponse,
+  MediaVerifyResponse,
   NodeSummaryResponse,
   Project,
   ProjectListResponse,
   SessionResponse,
+  UploadChunkResponse,
+  UploadSessionResponse,
   Workspace,
   WorkspaceListResponse,
   WorkspaceMember,
@@ -174,4 +180,67 @@ export async function listAuditEvents(workspaceId: string): Promise<AuditEvent[]
     `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/audit-events`
   );
   return res.data.events;
+}
+
+export async function listProjectAssets(projectId: string): Promise<MediaAsset[]> {
+  const res = await requestJson<MediaAssetListResponse>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/assets`
+  );
+  return res.data.assets;
+}
+
+export async function uploadProjectFile(
+  projectId: string,
+  file: File,
+  chunkSize = 1024 * 1024
+): Promise<FinalizeUploadResponse> {
+  const initRes = await requestJson<UploadSessionResponse>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/uploads`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        original_filename: file.name,
+        mime_type: file.type || 'application/octet-stream',
+        expected_size: file.size,
+        chunk_size: chunkSize
+      })
+    }
+  );
+
+  const session = initRes.data;
+  for (let i = 0; i < session.total_chunks; i++) {
+    const start = i * chunkSize;
+    const end = Math.min(file.size, start + chunkSize);
+    const slice = file.slice(start, end);
+    await requestJson<UploadChunkResponse>(
+      `/api/v1/uploads/${encodeURIComponent(session.id)}/chunks/${i}`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/octet-stream' },
+        body: slice
+      }
+    );
+  }
+
+  const finalRes = await requestJson<FinalizeUploadResponse>(
+    `/api/v1/uploads/${encodeURIComponent(session.id)}/finalize`,
+    {
+      method: 'POST',
+      body: JSON.stringify({})
+    }
+  );
+  return finalRes.data;
+}
+
+export async function verifyAssetIntegrity(assetId: string): Promise<MediaVerifyResponse> {
+  const res = await requestJson<MediaVerifyResponse>(
+    `/api/v1/assets/${encodeURIComponent(assetId)}/verify`
+  );
+  return res.data;
+}
+
+export async function deleteAsset(assetId: string): Promise<void> {
+  await requestJson<{ ok: true }>(`/api/v1/assets/${encodeURIComponent(assetId)}`, {
+    method: 'DELETE'
+  });
 }

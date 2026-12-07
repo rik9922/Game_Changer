@@ -50,5 +50,11 @@ dev-stop:
 diagnostics:
     pnpm diagnostics
 
+media-reconcile:
+    pnpm media:reconcile
+
+backup:
+    pnpm backup
+
 security:
     gitleaks detect --no-banner --source .

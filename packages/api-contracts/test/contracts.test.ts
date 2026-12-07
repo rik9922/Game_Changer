@@ -8,11 +8,14 @@ if (!FormatRegistry.Has('date-time')) {
 import {
   AddWorkspaceMemberRequestSchema,
   AuditEventListResponseSchema,
+  CreateUploadRequestSchema,
   CreateWorkspaceRequestSchema,
   ErrorEnvelopeSchema,
+  FinalizeUploadResponseSchema,
   HealthLiveResponseSchema,
   HealthReadyResponseSchema,
   LoginRequestSchema,
+  MediaVerifyResponseSchema,
   NodeDiagnosticsResponseSchema,
   UpdateWorkspaceMemberRoleRequestSchema,
   WorkspaceMemberListResponseSchema
@@ -156,6 +159,58 @@ describe('api-contracts TypeBox schemas', () => {
             created_at: '2026-12-07T00:00:00.000Z'
           }
         ]
+      })
+    ).toBe(true);
+  });
+
+  it('validates media upload and verification contracts', () => {
+    expect(
+      Value.Check(CreateUploadRequestSchema, {
+        original_filename: 'sample.png',
+        mime_type: 'image/png',
+        expected_size: 1024,
+        chunk_size: 512
+      })
+    ).toBe(true);
+    expect(
+      Value.Check(CreateUploadRequestSchema, {
+        original_filename: 'sample.png',
+        mime_type: 'image/png',
+        expected_size: 0,
+        chunk_size: 512
+      })
+    ).toBe(false);
+
+    expect(
+      Value.Check(MediaVerifyResponseSchema, {
+        asset_id: 'ast_1',
+        stored_sha256: 'a'.repeat(64),
+        computed_sha256: 'a'.repeat(64),
+        valid: true,
+        byte_size: 1024
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(FinalizeUploadResponseSchema, {
+        duplicate: false,
+        asset: {
+          id: 'ast_1',
+          workspace_id: 'ws_1',
+          project_id: 'prj_1',
+          asset_kind: 'image',
+          original_filename: 'sample.png',
+          mime_type: 'image/png',
+          byte_size: 1024,
+          sha256: 'a'.repeat(64),
+          width: 640,
+          height: 480,
+          duration_ms: null,
+          captured_at: null,
+          ingested_at: '2026-12-07T00:00:00.000Z',
+          state: 'ready',
+          metadata: {}
+        }
       })
     ).toBe(true);
   });

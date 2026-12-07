@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
@@ -129,7 +130,20 @@ describe('P02 readiness failure, diagnostics, correlation IDs, redaction, and po
     const failingStorage: MediaStorageAdapter = {
       ensureLayout: async () => undefined,
       buildOriginalKey: () => 'originals/2026/12/x.jpg',
+      buildDerivativeKey: () => 'derivatives/thumbnails/d.png',
       writeOriginalAtomic: async () => ({ storageKey: 'x', byteSize: 0, sha256: 'x' }),
+      writeDerivativeAtomic: async () => ({ storageKey: 'd', byteSize: 0, sha256: 'x' }),
+      writeUploadChunk: async () => ({ byteSize: 0, sha256: 'x' }),
+      assembleChunksAtomic: async () => ({
+        storageKey: 'x',
+        byteSize: 0,
+        sha256: 'x',
+        headerBytes: Buffer.alloc(0)
+      }),
+      cleanupUploadStaging: async () => undefined,
+      createReadStream: () => createReadStream('/dev/null'),
+      hashStoredFile: async () => ({ sha256: 'x', byteSize: 0 }),
+      listStoredKeys: async () => [],
       read: async () => Buffer.alloc(0),
       exists: async () => false,
       delete: async () => undefined,
@@ -227,7 +241,7 @@ describe('P02 readiness failure, diagnostics, correlation IDs, redaction, and po
       expect(diagRes.json()).toMatchObject({
         node_name: 'p02-test-node',
         database: { status: 'ok' },
-        migrations: { applied_count: 1, pending_count: 0 },
+        migrations: { applied_count: 2, pending_count: 0 },
         storage: { writable: true },
         worker: { status: 'not_configured' }
       });

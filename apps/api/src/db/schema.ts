@@ -146,6 +146,20 @@ export const uploadChunks = pgTable(
   (table) => [primaryKey({ columns: [table.uploadId, table.chunkIndex] })]
 );
 
+export const mediaDerivatives = pgTable('media_derivatives', {
+  id: text('id').primaryKey(),
+  sourceAssetId: text('source_asset_id')
+    .notNull()
+    .references(() => mediaAssets.id, { onDelete: 'cascade' }),
+  derivativeKind: text('derivative_kind').notNull(),
+  storageKey: text('storage_key').notNull().unique(),
+  mimeType: text('mime_type').notNull(),
+  byteSize: bigint('byte_size', { mode: 'number' }).notNull(),
+  sha256: text('sha256').notNull(),
+  transformVersion: text('transform_version').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});
+
 export const auditEvents = pgTable('audit_events', {
   id: text('id').primaryKey(),
   workspaceId: text('workspace_id').references(() => workspaces.id, { onDelete: 'set null' }),

@@ -8,8 +8,8 @@
 | `P00` | Repository Discovery & Baseline | `M00` | `ACCEPTED` | Approved by owner; baseline audited at `1f012cb`. |
 | `P01` | Engineering Foundation | `M01` | `ACCEPTED` | Approved by owner; Biome, Python 3.12 `uv`/`ruff`/`pyright`/`pytest`, `justfile`, CI, contract/env tests, and `.gitleaksignore` complete. |
 | `P02` | Local Node & Runtime | `M02` | `ACCEPTED` | Approved by owner; runtime config validation, port-conflict safety, graceful shutdown, worker heartbeat, correlation IDs, log redaction, diagnostics, and lifecycle scripts complete. |
-| `P03` | Identity & Workspace | `M03` | `READY_FOR_REVIEW` | Session listing/revocation/expiry/disabled checks, workspace member/role APIs (`owner`/`admin`/`member`/`viewer`), `workspaces.policy.ts`, audit events API, local-owner bootstrap & password reset CLIs, web Workspace Members panel, and `IDENTITY_AND_ACCESS.md` complete; awaiting owner approval to unlock `P04`. |
-| `P04` | Media Storage & Ingestion | `M04` | `NOT_STARTED (LOCKED)` | Baseline `LocalFilesystemMediaStorage` + `0001_initial_core.sql` tables exist; upload endpoints, streaming chunk promotion, derivatives, and orphan reconciliation are not yet implemented. |
+| `P03` | Identity & Workspace | `M03` | `ACCEPTED` | Approved by owner; session lifecycle, workspace role policy (`owner`/`admin`/`member`/`viewer`), membership/audit APIs, owner bootstrap/recovery CLIs, and web members UI complete. |
+| `P04` | Media Storage & Ingestion | `M04` | `READY_FOR_REVIEW` | `0002_media_derivatives.sql`, streaming chunked upload & resume APIs, magic-byte validation, SHA-256 verification, duplicate detection, derivatives, orphan reconciliation, backup/restore scripts, and web Evidence UI complete; awaiting owner approval to unlock `P05`. |
 | `P05` | Camera Capture | `M05` | `NOT_STARTED (LOCKED)` | Not implemented (`apps/web` currently has auth/workspace/project shell only). |
 | `P06` | Device Pairing & Wireless Transfer | `M06` | `NOT_STARTED (LOCKED)` | Not implemented (`mkcert -install` pending interactive CA trust). |
 | `P07` | Durable Job Orchestration | `M07` | `NOT_STARTED (LOCKED)` | Not implemented. |

@@ -25,6 +25,9 @@
     "db:seed": "pnpm --filter @camera-intel/api db:seed",
     "auth:bootstrap": "pnpm --filter @camera-intel/api auth:bootstrap",
     "auth:reset-password": "pnpm --filter @camera-intel/api auth:reset-password",
+    "media:reconcile": "pnpm --filter @camera-intel/api media:reconcile",
+    "backup": "bash scripts/db/backup.sh",
+    "restore:verify": "bash scripts/db/restore-verify.sh",
     "health": "bash scripts/dev/health.sh",
     "security:secrets": "gitleaks detect --no-banner --source ."
   },

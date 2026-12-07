@@ -2,6 +2,7 @@ import type {
   AssignableWorkspaceRole,
   AuthUser,
   HealthReadyResponse,
+  MediaAsset,
   NodeSummaryResponse,
   Project,
   Workspace,
@@ -13,14 +14,18 @@ import {
   addWorkspaceMember,
   createProject,
   createWorkspace,
+  deleteAsset,
   fetchNodeHealth,
   getCurrentSession,
+  listProjectAssets,
   listProjects,
   listWorkspaceMembers,
   listWorkspaces,
   login,
   logout,
-  revokeWorkspaceMember
+  revokeWorkspaceMember,
+  uploadProjectFile,
+  verifyAssetIntegrity
 } from './lib/api.js';
 
 function formatBytes(bytes: number): string {
@@ -67,6 +72,14 @@ export function App() {
   const [newProjectName, setNewProjectName] = useState('');
   const [newProjectDescription, setNewProjectDescription] = useState('');
   const [creatingProject, setCreatingProject] = useState(false);
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+
+  const [assets, setAssets] = useState<MediaAsset[]>([]);
+  const [assetsLoading, setAssetsLoading] = useState(false);
+  const [assetsError, setAssetsError] = useState<string | null>(null);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [uploadingFile, setUploadingFile] = useState(false);
+  const [uploadMessage, setUploadMessage] = useState<string | null>(null);
 
   const [members, setMembers] = useState<WorkspaceMember[]>([]);
   const [membersLoading, setMembersLoading] = useState(false);
@@ -130,6 +143,7 @@ export function App() {
   const loadProjects = useCallback(async (workspaceId: string | null) => {
     if (!workspaceId) {
       setProjects([]);
+      setSelectedProjectId(null);
       return;
     }
     setProjectsLoading(true);
@@ -137,10 +151,31 @@ export function App() {
     try {
       const list = await listProjects(workspaceId);
       setProjects(list);
+      setSelectedProjectId((prev) => {
+        if (prev && list.some((p) => p.id === prev)) return prev;
+        return list[0]?.id ?? null;
+      });
     } catch (err) {
       setProjectsError(getErrorMessage(err));
     } finally {
       setProjectsLoading(false);
+    }
+  }, []);
+
+  const loadAssets = useCallback(async (projectId: string | null) => {
+    if (!projectId) {
+      setAssets([]);
+      return;
+    }
+    setAssetsLoading(true);
+    setAssetsError(null);
+    try {
+      const list = await listProjectAssets(projectId);
+      setAssets(list);
+    } catch (err) {
+      setAssetsError(getErrorMessage(err));
+    } finally {
+      setAssetsLoading(false);
     }
   }, []);
 
@@ -175,6 +210,10 @@ export function App() {
     void loadMembers(selectedWorkspaceId);
   }, [loadMembers, loadProjects, selectedWorkspaceId]);
 
+  useEffect(() => {
+    void loadAssets(selectedProjectId);
+  }, [loadAssets, selectedProjectId]);
+
   async function handleLogin(e: FormEvent) {
     e.preventDefault();
     setAuthSubmitting(true);
@@ -198,7 +237,9 @@ export function App() {
       setWorkspaces([]);
       setProjects([]);
       setMembers([]);
+      setAssets([]);
       setSelectedWorkspaceId(null);
+      setSelectedProjectId(null);
     } catch (err) {
       setAuthError(getErrorMessage(err));
     }
@@ -270,6 +311,55 @@ export function App() {
       await loadMembers(selectedWorkspaceId);
     } catch (err) {
       setMembersError(getErrorMessage(err));
+    }
+  }
+
+  async function handleUploadFile(e: FormEvent) {
+    e.preventDefault();
+    if (!selectedProjectId || !selectedFile) return;
+    setUploadingFile(true);
+    setAssetsError(null);
+    setUploadMessage(null);
+    try {
+      const result = await uploadProjectFile(selectedProjectId, selectedFile);
+      setUploadMessage(
+        result.duplicate
+          ? `Duplicate matched existing asset ${result.asset.id}`
+          : `Uploaded ${result.asset.original_filename} (${result.asset.sha256.slice(0, 12)}...)`
+      );
+      setSelectedFile(null);
+      await loadAssets(selectedProjectId);
+    } catch (err) {
+      setAssetsError(getErrorMessage(err));
+    } finally {
+      setUploadingFile(false);
+    }
+  }
+
+  async function handleVerifyAsset(assetId: string) {
+    setAssetsError(null);
+    setUploadMessage(null);
+    try {
+      const res = await verifyAssetIntegrity(assetId);
+      setUploadMessage(
+        res.valid
+          ? `Verified ${res.asset_id}: SHA-256 intact (${res.byte_size} bytes)`
+          : `Integrity mismatch on ${res.asset_id}`
+      );
+    } catch (err) {
+      setAssetsError(getErrorMessage(err));
+    }
+  }
+
+  async function handleDeleteAsset(assetId: string) {
+    if (!selectedProjectId) return;
+    setAssetsError(null);
+    setUploadMessage(null);
+    try {
+      await deleteAsset(assetId);
+      await loadAssets(selectedProjectId);
+    } catch (err) {
+      setAssetsError(getErrorMessage(err));
     }
   }
 
@@ -427,12 +517,20 @@ export function App() {
                 ) : (
                   <ul className="list">
                     {projects.map((proj) => (
-                      <li key={proj.id} className="project-item">
-                        <div>
-                          <strong>{proj.name}</strong>
-                          {proj.description && <p className="muted small">{proj.description}</p>}
-                        </div>
-                        <span className="pill">{proj.status}</span>
+                      <li key={proj.id}>
+                        <button
+                          type="button"
+                          className={
+                            proj.id === selectedProjectId ? 'list-item active' : 'list-item'
+                          }
+                          onClick={() => setSelectedProjectId(proj.id)}
+                        >
+                          <div>
+                            <strong>{proj.name}</strong>
+                            {proj.description && <p className="muted small">{proj.description}</p>}
+                          </div>
+                          <span className="pill">{proj.status}</span>
+                        </button>
                       </li>
                     ))}
                   </ul>
@@ -525,8 +623,67 @@ export function App() {
         </section>
       )}
 
+      {user && selectedProjectId && (
+        <section className="card" aria-label="Evidence Assets">
+          <h2>Project Evidence Assets</h2>
+          {assetsError && (
+            <div className="alert error" role="alert">
+              {assetsError}
+            </div>
+          )}
+          {uploadMessage && <p className="muted small">{uploadMessage}</p>}
+          {assetsLoading ? (
+            <p className="muted">Loading project evidence...</p>
+          ) : assets.length === 0 ? (
+            <p className="muted">No evidence assets uploaded to this project yet.</p>
+          ) : (
+            <ul className="list">
+              {assets.map((asset) => (
+                <li key={asset.id} className="project-item">
+                  <div>
+                    <strong>{asset.original_filename}</strong>{' '}
+                    <span className="muted small">
+                      ({asset.mime_type}, {asset.byte_size} B, sha256:{asset.sha256.slice(0, 12)})
+                    </span>
+                  </div>
+                  <div className="inline-actions">
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => void handleVerifyAsset(asset.id)}
+                    >
+                      Verify SHA-256
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => void handleDeleteAsset(asset.id)}
+                    >
+                      Delete
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {selectedWorkspace?.role !== 'viewer' && (
+            <form className="inline-form" onSubmit={(e) => void handleUploadFile(e)}>
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime"
+                onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
+              />
+              <button type="submit" disabled={uploadingFile || !selectedFile}>
+                {uploadingFile ? 'Uploading...' : 'Upload Evidence'}
+              </button>
+            </form>
+          )}
+        </section>
+      )}
+
       <footer className="card muted small">
-        Media ingestion and camera capture will be wired in <strong>P04 / P05</strong>.
+        Live laptop/mobile camera capture (`getUserMedia()`) will be added in <strong>P05</strong>.
       </footer>
     </div>
   );

@@ -13,6 +13,7 @@ import { createRequireAuth } from './modules/auth/auth.plugin.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
 import { AuthService } from './modules/auth/auth.service.js';
 import { healthRoutes } from './modules/health/health.routes.js';
+import { mediaRoutes } from './modules/media/media.routes.js';
 import { projectRoutes } from './modules/projects/projects.routes.js';
 import { workspaceRoutes } from './modules/workspaces/workspaces.routes.js';
 import type { MediaStorageAdapter } from './storage/media-storage.js';
@@ -58,6 +59,10 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
   });
   await app.register(rateLimit, {
     global: false
+  });
+
+  app.addContentTypeParser('application/octet-stream', (_request, payload, done) => {
+    done(null, payload);
   });
 
   app.setErrorHandler((err: FastifyError | AppError | Error, request, reply) => {
@@ -120,6 +125,12 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
 
   await app.register(projectRoutes, {
     db: deps.db,
+    requireAuth
+  });
+
+  await app.register(mediaRoutes, {
+    db: deps.db,
+    mediaStorage: deps.mediaStorage,
     requireAuth
   });
 
