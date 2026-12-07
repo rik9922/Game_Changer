@@ -1,0 +1,11 @@
+{
+  "name": "camera-intel-engineering",
+  "displayName": "Camera Intelligence Engineering Kit",
+  "version": "1.0.0",
+  "description": "Project-specific specialist subagents and skills for phase-gated development, architecture review, regression protection, CV evaluation, calibration, camera testing, and security audits.",
+  "suggestedPrompts": [
+    "Run a Phase 00 architecture and regression readiness audit",
+    "Review the current phase changes for security and workspace isolation",
+    "Evaluate a computer-vision pipeline for dataset leakage and calibration validity"
+  ]
+}
