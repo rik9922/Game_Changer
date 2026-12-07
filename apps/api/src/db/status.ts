@@ -19,6 +19,8 @@ async function main(): Promise<void> {
 }
 
 main().catch((err) => {
-  process.stderr.write(`Status check failed: ${err instanceof Error ? err.message : String(err)}\n`);
+  process.stderr.write(
+    `Status check failed: ${err instanceof Error ? err.message : String(err)}\n`
+  );
   process.exitCode = 1;
 });

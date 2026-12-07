@@ -1,4 +1,4 @@
-import { Type, type Static } from '@sinclair/typebox';
+import { type Static, Type } from '@sinclair/typebox';
 
 export const CheckResultSchema = Type.Object({
   status: Type.Union([Type.Literal('ok'), Type.Literal('fail')]),

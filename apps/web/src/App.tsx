@@ -247,7 +247,10 @@ export function App() {
               {formatBytes(nodeInfo.storage.threshold_bytes)})
             </div>
             <div>
-              Vision Worker: {nodeInfo.capabilities.vision_worker_connected ? 'connected' : 'not started (Phase 4)'}
+              Vision Worker:{' '}
+              {nodeInfo.capabilities.vision_worker_connected
+                ? 'connected'
+                : 'not started (Phase 4)'}
             </div>
           </div>
         )}

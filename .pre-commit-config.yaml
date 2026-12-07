@@ -1,0 +1,26 @@
+repos:
+  - repo: local
+    hooks:
+      - id: gitleaks
+        name: gitleaks secret scan
+        entry: gitleaks protect --staged --no-banner
+        language: system
+        pass_filenames: false
+
+      - id: biome-check
+        name: biome check (TS/JS/JSON)
+        entry: pnpm exec biome check --no-errors-on-unmatched
+        language: system
+        types_or: [javascript, jsx, ts, tsx, json]
+
+      - id: ruff-check
+        name: ruff lint (Python)
+        entry: ruff check
+        language: system
+        types: [python]
+
+      - id: ruff-format
+        name: ruff format check (Python)
+        entry: ruff format --check
+        language: system
+        types: [python]

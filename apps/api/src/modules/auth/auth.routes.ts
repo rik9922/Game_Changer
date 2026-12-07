@@ -4,12 +4,12 @@ import {
   MeResponseSchema,
   SessionResponseSchema
 } from '@camera-intel/api-contracts';
-import type { FastifyPluginAsync } from 'fastify';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import { Type } from '@sinclair/typebox';
+import type { FastifyPluginAsync } from 'fastify';
 import { AppError } from '../../common/errors.js';
 import { getAuthContext } from './auth.plugin.js';
-import { SESSION_COOKIE_NAME, type AuthService } from './auth.service.js';
+import { type AuthService, SESSION_COOKIE_NAME } from './auth.service.js';
 
 export interface AuthRoutesOptions {
   authService: AuthService;

@@ -3,8 +3,8 @@ import {
   CreateWorkspaceRequestSchema,
   ErrorEnvelopeSchema,
   WorkspaceListResponseSchema,
-  WorkspaceSchema,
-  type WorkspaceRole
+  type WorkspaceRole,
+  WorkspaceSchema
 } from '@camera-intel/api-contracts';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import { and, asc, eq } from 'drizzle-orm';

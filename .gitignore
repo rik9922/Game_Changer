@@ -20,6 +20,10 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .ruff_cache/
+.mypy_cache/
+
+# Coverage
+coverage/
 
 # Local media, model weights & temp data
 data/local/

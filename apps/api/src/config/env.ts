@@ -60,8 +60,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 
   const repoRoot = findRepoRoot();
   const nodeEnvRaw = (env.NODE_ENV ?? 'development').trim();
-  const nodeEnv =
-    nodeEnvRaw === 'production' || nodeEnvRaw === 'test' ? nodeEnvRaw : 'development';
+  const nodeEnv = nodeEnvRaw === 'production' || nodeEnvRaw === 'test' ? nodeEnvRaw : 'development';
 
   const sessionSecret = requireNonEmpty(env, 'SESSION_SECRET');
   if (sessionSecret.length < 32 || sessionSecret === 'replace-with-32-byte-random-hex') {
@@ -80,7 +79,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     varRoot,
     migrationsDir: path.join(repoRoot, 'database', 'migrations'),
     sessionSecret,
-    minFreeDiskMb: parsePositiveInt(requireNonEmpty(env, 'MIN_FREE_DISK_MB', '1024'), 'MIN_FREE_DISK_MB'),
+    minFreeDiskMb: parsePositiveInt(
+      requireNonEmpty(env, 'MIN_FREE_DISK_MB', '1024'),
+      'MIN_FREE_DISK_MB'
+    ),
     logLevel: requireNonEmpty(env, 'LOG_LEVEL', 'info')
   };
 }

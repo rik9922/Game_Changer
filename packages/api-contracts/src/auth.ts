@@ -1,4 +1,4 @@
-import { Type, type Static } from '@sinclair/typebox';
+import { type Static, Type } from '@sinclair/typebox';
 
 export const LoginRequestSchema = Type.Object({
   email: Type.String({ minLength: 3, maxLength: 254 }),

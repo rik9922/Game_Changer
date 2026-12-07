@@ -1,0 +1,8 @@
+{
+  "pythonVersion": "3.12",
+  "typeCheckingMode": "standard",
+  "venvPath": ".",
+  "venv": ".venv",
+  "include": ["tests/python"],
+  "exclude": [".venv", "node_modules", "var", "**/dist"]
+}

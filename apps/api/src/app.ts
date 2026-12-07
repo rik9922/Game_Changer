@@ -52,7 +52,9 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
 
   app.setErrorHandler((err: FastifyError | AppError | Error, request, reply) => {
     if (err instanceof AppError) {
-      reply.code(err.statusCode).send(buildErrorEnvelope(err.code, err.message, request.id, err.details));
+      reply
+        .code(err.statusCode)
+        .send(buildErrorEnvelope(err.code, err.message, request.id, err.details));
       return;
     }
 

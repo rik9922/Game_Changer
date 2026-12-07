@@ -2,8 +2,8 @@ import crypto from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import { AppError } from '../../common/errors.js';
 import {
-  type AuthenticatedContext,
   type AuthService,
+  type AuthenticatedContext,
   SESSION_COOKIE_NAME
 } from './auth.service.js';
 

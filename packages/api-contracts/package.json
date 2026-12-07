@@ -14,7 +14,7 @@
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",
-    "test": "node -e \"console.log('contracts ok')\""
+    "test": "vitest run"
   },
   "dependencies": {
     "@sinclair/typebox": "^0.34.28"

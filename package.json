@@ -12,13 +12,19 @@
     "dev:web": "pnpm --filter @camera-intel/web dev",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
+    "lint": "biome check .",
+    "format": "biome format --write .",
+    "format:check": "biome format .",
     "test": "pnpm -r test",
+    "check": "pnpm lint && pnpm typecheck && pnpm build && pnpm test",
     "db:migrate": "pnpm --filter @camera-intel/api db:migrate",
     "db:status": "pnpm --filter @camera-intel/api db:status",
     "db:seed": "pnpm --filter @camera-intel/api db:seed",
-    "health": "bash scripts/dev/health.sh"
+    "health": "bash scripts/dev/health.sh",
+    "security:secrets": "gitleaks detect --no-banner --source ."
   },
   "devDependencies": {
+    "@biomejs/biome": "^1.9.4",
     "@types/node": "^22.15.0",
     "tsx": "^4.19.3",
     "typescript": "^5.8.2",

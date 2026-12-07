@@ -37,7 +37,13 @@ export async function verifyPassword(plain: string, stored: string): Promise<boo
   const salt = parts[4];
   const expectedHex = parts[5];
 
-  if (!Number.isInteger(n) || !Number.isInteger(r) || !Number.isInteger(p) || !salt || !expectedHex) {
+  if (
+    !Number.isInteger(n) ||
+    !Number.isInteger(r) ||
+    !Number.isInteger(p) ||
+    !salt ||
+    !expectedHex
+  ) {
     return false;
   }
 
