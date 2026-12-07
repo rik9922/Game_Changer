@@ -12,6 +12,7 @@ import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { CameraCapturePanel } from './camera/CameraCapturePanel.js';
 import { DevicePairingPanel } from './devices/DevicePairingPanel.js';
 import { MobileCompanionView, PAIRED_DEVICE_STORAGE_KEY } from './devices/MobileCompanionView.js';
+import { JobsQueuePanel } from './jobs/JobsQueuePanel.js';
 import {
   ApiClientError,
   addWorkspaceMember,
@@ -102,6 +103,7 @@ export function App() {
   const [newMemberEmail, setNewMemberEmail] = useState('');
   const [newMemberRole, setNewMemberRole] = useState<AssignableWorkspaceRole>('member');
   const [addingMember, setAddingMember] = useState(false);
+  const [jobsRefreshSignal, setJobsRefreshSignal] = useState(0);
 
   const loadHealth = useCallback(async () => {
     setHealthLoading(true);
@@ -653,6 +655,7 @@ export function App() {
           projectId={selectedProjectId}
           canManageDevices={selectedWorkspace?.role !== 'viewer'}
           onTransferCompleted={() => loadAssets(selectedProjectId)}
+          onJobEvent={() => setJobsRefreshSignal((n) => n + 1)}
         />
       )}
 
@@ -722,9 +725,18 @@ export function App() {
         </section>
       )}
 
+      {user && selectedProjectId && (
+        <JobsQueuePanel
+          projectId={selectedProjectId}
+          assets={assets}
+          canSubmitJobs={selectedWorkspace?.role !== 'viewer'}
+          refreshSignal={jobsRefreshSignal}
+        />
+      )}
+
       <footer className="card muted small">
-        <strong>P06</strong> wireless device pairing & resumable transfer active · Job orchestration
-        will be added in <strong>P07</strong>.
+        <strong>P07</strong> durable job orchestration active · Python vision worker execution will
+        be added in <strong>P08</strong>.
       </footer>
     </div>
   );

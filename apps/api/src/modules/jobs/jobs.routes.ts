@@ -1,0 +1,435 @@
+import crypto from 'node:crypto';
+import {
+  AnalysisJobListResponseSchema,
+  AnalysisJobSchema,
+  AnalysisResultSchema,
+  CreateAnalysisJobRequestSchema,
+  ErrorEnvelopeSchema,
+  JobEventListResponseSchema,
+  ReclaimJobsResponseSchema,
+  WorkerClaimJobRequestSchema,
+  WorkerClaimJobResponseSchema,
+  WorkerCompleteJobRequestSchema,
+  WorkerFailJobRequestSchema,
+  WorkerHeartbeatRequestSchema,
+  WorkerHeartbeatResponseSchema,
+  type WorkspaceRole
+} from '@camera-intel/api-contracts';
+import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
+import { Type } from '@sinclair/typebox';
+import { and, eq } from 'drizzle-orm';
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
+import { AppError } from '../../common/errors.js';
+import type { AppDb } from '../../db/client.js';
+import { analysisJobs, analysisResults, memberships, projects } from '../../db/schema.js';
+import { getAuthContext } from '../auth/auth.plugin.js';
+import { canCreateProject } from '../workspaces/workspaces.policy.js';
+import { normalizeRole } from '../workspaces/workspaces.routes.js';
+import { type JobOrchestrationService, serializeAnalysisResult } from './jobs.service.js';
+
+export interface JobsRoutesOptions {
+  db: AppDb;
+  jobService: JobOrchestrationService;
+  requireAuth: (request: FastifyRequest) => Promise<void>;
+  workerAuthToken: string;
+}
+
+function safeEqualString(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+async function requireProjectMembership(
+  db: AppDb,
+  projectId: string,
+  userId: string
+): Promise<{ project: typeof projects.$inferSelect; role: WorkspaceRole }> {
+  const rows = await db
+    .select({
+      project: projects,
+      role: memberships.role
+    })
+    .from(projects)
+    .innerJoin(
+      memberships,
+      and(
+        eq(memberships.workspaceId, projects.workspaceId),
+        eq(memberships.userId, userId),
+        eq(memberships.status, 'active')
+      )
+    )
+    .where(eq(projects.id, projectId))
+    .limit(1);
+
+  const row = rows[0];
+  if (!row) {
+    throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Project not found');
+  }
+  return { project: row.project, role: normalizeRole(row.role) };
+}
+
+async function requireJobMembership(
+  db: AppDb,
+  jobId: string,
+  userId: string
+): Promise<{ job: typeof analysisJobs.$inferSelect; role: WorkspaceRole }> {
+  const rows = await db
+    .select({
+      job: analysisJobs,
+      role: memberships.role
+    })
+    .from(analysisJobs)
+    .innerJoin(
+      memberships,
+      and(
+        eq(memberships.workspaceId, analysisJobs.workspaceId),
+        eq(memberships.userId, userId),
+        eq(memberships.status, 'active')
+      )
+    )
+    .where(eq(analysisJobs.id, jobId))
+    .limit(1);
+
+  const row = rows[0];
+  if (!row) {
+    throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Analysis job not found');
+  }
+  return { job: row.job, role: normalizeRole(row.role) };
+}
+
+export const jobsRoutes: FastifyPluginAsync<JobsRoutesOptions> = async (fastify, opts) => {
+  const app = fastify.withTypeProvider<TypeBoxTypeProvider>();
+
+  const requireWorkerAuth = async (request: FastifyRequest): Promise<void> => {
+    const header = request.headers['x-worker-token'];
+    const token = typeof header === 'string' ? header.trim() : '';
+    if (!token || !safeEqualString(token, opts.workerAuthToken)) {
+      throw new AppError(401, 'WORKER_UNAUTHORIZED', 'Valid x-worker-token is required');
+    }
+  };
+
+  // Operator API routes
+  app.post(
+    '/api/v1/projects/:projectId/analysis-jobs',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        params: Type.Object({ projectId: Type.String({ minLength: 1 }) }),
+        body: CreateAnalysisJobRequestSchema,
+        response: {
+          200: AnalysisJobSchema,
+          201: AnalysisJobSchema,
+          400: ErrorEnvelopeSchema,
+          401: ErrorEnvelopeSchema,
+          403: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema,
+          429: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request, reply) => {
+      const auth = getAuthContext(request);
+      const { project, role } = await requireProjectMembership(
+        opts.db,
+        request.params.projectId,
+        auth.user.id
+      );
+
+      if (!canCreateProject(role)) {
+        throw new AppError(403, 'FORBIDDEN', 'Viewers cannot submit analysis jobs');
+      }
+
+      const { job, deduplicated } = await opts.jobService.createJob({
+        workspaceId: project.workspaceId,
+        projectId: project.id,
+        requestedBy: auth.user.id,
+        body: request.body
+      });
+
+      reply.code(deduplicated ? 200 : 201);
+      return job;
+    }
+  );
+
+  app.get(
+    '/api/v1/projects/:projectId/analysis-jobs',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        params: Type.Object({ projectId: Type.String({ minLength: 1 }) }),
+        response: {
+          200: AnalysisJobListResponseSchema,
+          401: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { project } = await requireProjectMembership(
+        opts.db,
+        request.params.projectId,
+        auth.user.id
+      );
+      const jobs = await opts.jobService.listProjectJobs(project.id);
+      return { jobs };
+    }
+  );
+
+  app.get(
+    '/api/v1/analysis-jobs/:jobId',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        params: Type.Object({ jobId: Type.String({ minLength: 1 }) }),
+        response: {
+          200: AnalysisJobSchema,
+          401: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { job: row } = await requireJobMembership(opts.db, request.params.jobId, auth.user.id);
+      const hydrated = await opts.jobService.getJobById(row.id);
+      if (!hydrated) {
+        throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Analysis job not found');
+      }
+      return hydrated;
+    }
+  );
+
+  app.get(
+    '/api/v1/analysis-jobs/:jobId/events',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        params: Type.Object({ jobId: Type.String({ minLength: 1 }) }),
+        response: {
+          200: JobEventListResponseSchema,
+          401: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { job } = await requireJobMembership(opts.db, request.params.jobId, auth.user.id);
+      const events = await opts.jobService.listJobEvents(job.id);
+      return { events };
+    }
+  );
+
+  app.post(
+    '/api/v1/analysis-jobs/:jobId/cancel',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        params: Type.Object({ jobId: Type.String({ minLength: 1 }) }),
+        response: {
+          200: AnalysisJobSchema,
+          401: ErrorEnvelopeSchema,
+          403: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema,
+          409: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { job, role } = await requireJobMembership(opts.db, request.params.jobId, auth.user.id);
+      if (!canCreateProject(role)) {
+        throw new AppError(403, 'FORBIDDEN', 'Viewers cannot cancel analysis jobs');
+      }
+      return opts.jobService.cancelJob(job.id, auth.user.id);
+    }
+  );
+
+  app.post(
+    '/api/v1/analysis-jobs/:jobId/retry',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        params: Type.Object({ jobId: Type.String({ minLength: 1 }) }),
+        response: {
+          200: AnalysisJobSchema,
+          401: ErrorEnvelopeSchema,
+          403: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema,
+          409: ErrorEnvelopeSchema,
+          429: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { job, role } = await requireJobMembership(opts.db, request.params.jobId, auth.user.id);
+      if (!canCreateProject(role)) {
+        throw new AppError(403, 'FORBIDDEN', 'Viewers cannot retry analysis jobs');
+      }
+      return opts.jobService.retryJob(job.id, auth.user.id);
+    }
+  );
+
+  app.get(
+    '/api/v1/analysis-results/:resultId',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        params: Type.Object({ resultId: Type.String({ minLength: 1 }) }),
+        response: {
+          200: AnalysisResultSchema,
+          401: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const rows = await opts.db
+        .select({ result: analysisResults })
+        .from(analysisResults)
+        .innerJoin(
+          memberships,
+          and(
+            eq(memberships.workspaceId, analysisResults.workspaceId),
+            eq(memberships.userId, auth.user.id),
+            eq(memberships.status, 'active')
+          )
+        )
+        .where(eq(analysisResults.id, request.params.resultId))
+        .limit(1);
+
+      const row = rows[0];
+      if (!row) {
+        throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Analysis result not found');
+      }
+      return serializeAnalysisResult(row.result);
+    }
+  );
+
+  // Worker Lease & Execution Protocol routes
+  app.post(
+    '/api/v1/worker/jobs/claim',
+    {
+      preHandler: requireWorkerAuth,
+      schema: {
+        body: WorkerClaimJobRequestSchema,
+        response: {
+          200: WorkerClaimJobResponseSchema,
+          400: ErrorEnvelopeSchema,
+          401: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      const claim = await opts.jobService.claimNextJob(
+        request.body.worker_id.trim(),
+        request.body.lease_seconds ?? 60
+      );
+      return { claim };
+    }
+  );
+
+  app.post(
+    '/api/v1/worker/jobs/:jobId/heartbeat',
+    {
+      preHandler: requireWorkerAuth,
+      schema: {
+        params: Type.Object({ jobId: Type.String({ minLength: 1 }) }),
+        body: WorkerHeartbeatRequestSchema,
+        response: {
+          200: WorkerHeartbeatResponseSchema,
+          400: ErrorEnvelopeSchema,
+          401: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema,
+          409: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      return opts.jobService.heartbeatJob(
+        request.params.jobId,
+        request.body.worker_id.trim(),
+        request.body.lease_token.trim(),
+        {
+          leaseSeconds: request.body.lease_seconds,
+          progressStage: request.body.progress_stage,
+          progressPercent: request.body.progress_percent
+        }
+      );
+    }
+  );
+
+  app.post(
+    '/api/v1/worker/jobs/:jobId/complete',
+    {
+      preHandler: requireWorkerAuth,
+      schema: {
+        params: Type.Object({ jobId: Type.String({ minLength: 1 }) }),
+        body: WorkerCompleteJobRequestSchema,
+        response: {
+          200: Type.Object({
+            job: AnalysisJobSchema,
+            result: AnalysisResultSchema
+          }),
+          400: ErrorEnvelopeSchema,
+          401: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema,
+          409: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      return opts.jobService.completeJob(request.params.jobId, request.body);
+    }
+  );
+
+  app.post(
+    '/api/v1/worker/jobs/:jobId/fail',
+    {
+      preHandler: requireWorkerAuth,
+      schema: {
+        params: Type.Object({ jobId: Type.String({ minLength: 1 }) }),
+        body: WorkerFailJobRequestSchema,
+        response: {
+          200: AnalysisJobSchema,
+          400: ErrorEnvelopeSchema,
+          401: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema,
+          409: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      return opts.jobService.failJob(request.params.jobId, {
+        workerId: request.body.worker_id.trim(),
+        leaseToken: request.body.lease_token.trim(),
+        errorCode: request.body.error_code.trim(),
+        errorMessage: request.body.error_message.trim(),
+        retryable: request.body.retryable ?? false
+      });
+    }
+  );
+
+  app.post(
+    '/api/v1/worker/jobs/reclaim',
+    {
+      preHandler: requireWorkerAuth,
+      schema: {
+        response: {
+          200: ReclaimJobsResponseSchema,
+          401: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async () => {
+      return opts.jobService.reclaimExpiredAndPromoteDue();
+    }
+  );
+};

@@ -7,9 +7,13 @@ if (!FormatRegistry.Has('date-time')) {
 }
 import {
   AddWorkspaceMemberRequestSchema,
+  AnalysisJobListResponseSchema,
+  AnalysisJobSchema,
+  AnalysisResultSchema,
   AuditEventListResponseSchema,
   CaptureSessionListResponseSchema,
   CaptureSessionSchema,
+  CreateAnalysisJobRequestSchema,
   CreateCaptureSessionRequestSchema,
   CreatePairingSessionRequestSchema,
   CreateUploadRequestSchema,
@@ -23,12 +27,18 @@ import {
   FinalizeUploadResponseSchema,
   HealthLiveResponseSchema,
   HealthReadyResponseSchema,
+  JobEventListResponseSchema,
   LoginRequestSchema,
   MediaVerifyResponseSchema,
   NodeDiagnosticsResponseSchema,
   PairingSessionResponseSchema,
   TransferProgressEventSchema,
   UpdateWorkspaceMemberRoleRequestSchema,
+  WorkerClaimJobRequestSchema,
+  WorkerClaimJobResponseSchema,
+  WorkerCompleteJobRequestSchema,
+  WorkerFailJobRequestSchema,
+  WorkerHeartbeatRequestSchema,
   WorkspaceMemberListResponseSchema
 } from '../src/index.js';
 
@@ -381,5 +391,130 @@ describe('api-contracts TypeBox schemas', () => {
         payload: {}
       })
     ).toBe(false);
+  });
+
+  it('validates P07 durable job orchestration and worker protocol contracts', () => {
+    expect(
+      Value.Check(CreateAnalysisJobRequestSchema, {
+        task_pack_id: 'baseline-inspection',
+        task_pack_version: '0.1.0',
+        input_asset_ids: ['ast_1'],
+        parameters: { minimum_area_px: 12 },
+        priority: 2,
+        max_attempts: 3,
+        timeout_seconds: 120,
+        client_request_id: 'req-abc-123'
+      })
+    ).toBe(true);
+    expect(
+      Value.Check(CreateAnalysisJobRequestSchema, {
+        task_pack_id: 'baseline-inspection',
+        task_pack_version: '0.1.0',
+        input_asset_ids: []
+      })
+    ).toBe(false);
+
+    const jobSample = {
+      id: 'job_1',
+      workspace_id: 'ws_1',
+      project_id: 'prj_1',
+      task_pack_id: 'baseline-inspection',
+      task_pack_version: '0.1.0',
+      requested_by: 'usr_1',
+      idempotency_key: 'req-abc-123',
+      state: 'queued',
+      priority: 0,
+      parameters: {},
+      input_manifest: [
+        {
+          asset_id: 'ast_1',
+          sha256: 'a'.repeat(64),
+          mime_type: 'image/png',
+          byte_size: 1024
+        }
+      ],
+      progress: { stage: 'queued', percent: 0 },
+      worker_id: null,
+      attempt: 0,
+      max_attempts: 3,
+      timeout_seconds: 300,
+      error_code: null,
+      error_message: null,
+      result_id: null,
+      cancel_requested_at: null,
+      next_run_at: '2026-12-07T18:20:00.000Z',
+      created_at: '2026-12-07T18:20:00.000Z',
+      started_at: null,
+      finished_at: null
+    };
+    expect(Value.Check(AnalysisJobSchema, jobSample)).toBe(true);
+    expect(Value.Check(AnalysisJobListResponseSchema, { jobs: [jobSample] })).toBe(true);
+
+    expect(
+      Value.Check(JobEventListResponseSchema, {
+        events: [
+          {
+            id: 'jevt_1',
+            job_id: 'job_1',
+            sequence: 1,
+            event_type: 'job.queued',
+            progress_stage: 'queued',
+            progress_percent: 0,
+            message_code: 'JOB_QUEUED',
+            details: {},
+            created_at: '2026-12-07T18:20:00.000Z'
+          }
+        ]
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(AnalysisResultSchema, {
+        id: 'res_1',
+        job_id: 'job_1',
+        workspace_id: 'ws_1',
+        project_id: 'prj_1',
+        schema_version: '1.0',
+        status: 'complete',
+        payload: { count: 4 },
+        quality: { flags: [] },
+        limitations: ['2D planar view only'],
+        execution: { worker_id: 'w1', runtime: 'python' },
+        created_at: '2026-12-07T18:21:00.000Z'
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(WorkerClaimJobRequestSchema, { worker_id: 'worker-1', lease_seconds: 30 })
+    ).toBe(true);
+    expect(Value.Check(WorkerClaimJobResponseSchema, { claim: null })).toBe(true);
+    expect(
+      Value.Check(WorkerHeartbeatRequestSchema, {
+        worker_id: 'worker-1',
+        lease_token: 'lease_abc',
+        progress_stage: 'processing',
+        progress_percent: 50
+      })
+    ).toBe(true);
+    expect(
+      Value.Check(WorkerCompleteJobRequestSchema, {
+        worker_id: 'worker-1',
+        lease_token: 'lease_abc',
+        result: {
+          status: 'complete',
+          payload: { ok: true },
+          execution: { runtime: 'test' }
+        }
+      })
+    ).toBe(true);
+    expect(
+      Value.Check(WorkerFailJobRequestSchema, {
+        worker_id: 'worker-1',
+        lease_token: 'lease_abc',
+        error_code: 'TRANSIENT_IO',
+        error_message: 'Temporary read error',
+        retryable: true
+      })
+    ).toBe(true);
   });
 });

@@ -20,6 +20,8 @@ import {
 import { devicesRoutes } from './modules/devices/devices.routes.js';
 import { TransferEventHub } from './modules/devices/transfer-events.js';
 import { healthRoutes } from './modules/health/health.routes.js';
+import { jobsRoutes } from './modules/jobs/jobs.routes.js';
+import { JobOrchestrationService } from './modules/jobs/jobs.service.js';
 import { captureSessionRoutes } from './modules/media/capture-sessions.routes.js';
 import { mediaRoutes } from './modules/media/media.routes.js';
 import { UploadConcurrencyLimiter } from './modules/media/upload-concurrency.js';
@@ -34,6 +36,10 @@ export interface BuildAppDeps {
   mediaStorage: MediaStorageAdapter;
   loggerStream?: Writable;
   maxConcurrentChunkWrites?: number;
+  workerAuthToken?: string;
+  maxActiveJobsPerWorkspace?: number;
+  maxActiveJobsTotal?: number;
+  jobRetryBaseDelayMs?: number;
 }
 
 export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
@@ -42,12 +48,14 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
     redact: [
       'req.headers.cookie',
       'req.headers["x-csrf-token"]',
+      'req.headers["x-worker-token"]',
       'req.headers.authorization',
       '*.password',
       '*.passwordHash',
       '*.token',
       '*.device_token',
       '*.pairing_token',
+      '*.lease_token',
       '*.csrfToken',
       '*.sessionSecret',
       '*.databaseUrl'
@@ -121,6 +129,17 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
   const requireUserOrDeviceAuth = createRequireUserOrDeviceAuth(requireAuth, requireDeviceAuth);
   const transferHub = new TransferEventHub();
   const concurrencyLimiter = new UploadConcurrencyLimiter(deps.maxConcurrentChunkWrites ?? 4);
+  const jobService = new JobOrchestrationService(deps.db, transferHub, {
+    maxActivePerWorkspace: deps.maxActiveJobsPerWorkspace,
+    maxActiveTotal: deps.maxActiveJobsTotal,
+    retryBaseDelayMs: deps.jobRetryBaseDelayMs
+  });
+  const workerAuthToken =
+    deps.workerAuthToken ??
+    crypto
+      .createHmac('sha256', deps.config.sessionSecret)
+      .update('local-worker-auth-v1')
+      .digest('hex');
 
   await app.register(healthRoutes, {
     config: deps.config,
@@ -168,6 +187,23 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
     requireDeviceAuth,
     transferHub
   });
+
+  await app.register(jobsRoutes, {
+    db: deps.db,
+    jobService,
+    requireAuth,
+    workerAuthToken
+  });
+
+  if (deps.config.nodeEnv !== 'test') {
+    const reclaimTimer = setInterval(() => {
+      void jobService.reclaimExpiredAndPromoteDue().catch(() => undefined);
+    }, 5000);
+    reclaimTimer.unref();
+    app.addHook('onClose', async () => {
+      clearInterval(reclaimTimer);
+    });
+  }
 
   return app;
 }

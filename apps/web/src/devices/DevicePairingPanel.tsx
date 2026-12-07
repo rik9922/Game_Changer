@@ -17,6 +17,7 @@ export interface DevicePairingPanelProps {
   projectId: string | null;
   canManageDevices: boolean;
   onTransferCompleted?: () => Promise<void> | void;
+  onJobEvent?: () => void;
 }
 
 function getErrorText(err: unknown): string {
@@ -50,15 +51,34 @@ function formatEventSummary(evt: TransferProgressEvent): string {
     const total = typeof evt.payload.total_chunks === 'number' ? evt.payload.total_chunks : '?';
     return `Received chunk ${idx}/${total} (${evt.resource_id.slice(0, 12)})`;
   }
-  const assetId = typeof evt.payload.asset_id === 'string' ? evt.payload.asset_id : evt.resource_id;
-  return `Upload completed: ${assetId}`;
+  if (evt.type === 'upload.completed') {
+    const assetId =
+      typeof evt.payload.asset_id === 'string' ? evt.payload.asset_id : evt.resource_id;
+    return `Upload completed: ${assetId}`;
+  }
+  if (evt.type === 'job.queued') {
+    return `Job queued: ${evt.resource_id.slice(0, 14)}`;
+  }
+  if (evt.type === 'job.progress') {
+    const stage = typeof evt.payload.stage === 'string' ? evt.payload.stage : 'running';
+    const pct = typeof evt.payload.percent === 'number' ? `${evt.payload.percent}%` : '';
+    return `Job progress (${evt.resource_id.slice(0, 14)}): ${stage} ${pct}`;
+  }
+  if (evt.type === 'job.completed') {
+    return `Job completed: ${evt.resource_id.slice(0, 14)}`;
+  }
+  if (evt.type === 'job.failed') {
+    return `Job failed: ${evt.resource_id.slice(0, 14)}`;
+  }
+  return `Job cancelled: ${evt.resource_id.slice(0, 14)}`;
 }
 
 export function DevicePairingPanel({
   workspaceId,
   projectId,
   canManageDevices,
-  onTransferCompleted
+  onTransferCompleted,
+  onJobEvent
 }: DevicePairingPanelProps) {
   const [devices, setDevices] = useState<Device[]>([]);
   const [loadingDevices, setLoadingDevices] = useState(false);
@@ -74,6 +94,8 @@ export function DevicePairingPanel({
   const lastSeqRef = useRef<number>(0);
   const onTransferCompletedRef = useRef(onTransferCompleted);
   onTransferCompletedRef.current = onTransferCompleted;
+  const onJobEventRef = useRef(onJobEvent);
+  onJobEventRef.current = onJobEvent;
 
   const loadDevices = useCallback(async () => {
     setLoadingDevices(true);
@@ -140,6 +162,9 @@ export function DevicePairingPanel({
           }
           if (evt.type === 'upload.completed') {
             void onTransferCompletedRef.current?.();
+          }
+          if (evt.type.startsWith('job.')) {
+            onJobEventRef.current?.();
           }
         } catch {
           // Ignore malformed frame

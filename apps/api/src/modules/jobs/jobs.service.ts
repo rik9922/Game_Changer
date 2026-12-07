@@ -1,0 +1,1057 @@
+import crypto from 'node:crypto';
+import type {
+  AnalysisJob,
+  AnalysisResult,
+  CreateAnalysisJobRequest,
+  JobEvent,
+  JobInputManifestItem,
+  JobState,
+  ReclaimJobsResponse,
+  WorkerClaimedJob,
+  WorkerCompleteJobRequest,
+  WorkerHeartbeatResponse
+} from '@camera-intel/api-contracts';
+import { and, desc, eq, inArray, lte, sql } from 'drizzle-orm';
+import { AppError } from '../../common/errors.js';
+import type { AppDb } from '../../db/client.js';
+import {
+  analysisJobs,
+  analysisResults,
+  auditEvents,
+  jobEvents,
+  jobInputs,
+  mediaAssets
+} from '../../db/schema.js';
+import type { TransferEventHub } from '../devices/transfer-events.js';
+import {
+  ACTIVE_JOB_STATES,
+  assertValidJobTransition,
+  computeRetryBackoffMs
+} from './jobs.state-machine.js';
+
+export interface JobOrchestrationOptions {
+  maxActivePerWorkspace?: number;
+  maxActiveTotal?: number;
+  retryBaseDelayMs?: number;
+}
+
+type DbExecutor = Pick<AppDb, 'select' | 'insert' | 'update' | 'execute'>;
+
+function serializeJob(
+  row: typeof analysisJobs.$inferSelect,
+  resultId: string | null = null
+): AnalysisJob {
+  return {
+    id: row.id,
+    workspace_id: row.workspaceId,
+    project_id: row.projectId,
+    task_pack_id: row.taskPackId,
+    task_pack_version: row.taskPackVersion,
+    requested_by: row.requestedBy,
+    idempotency_key: row.idempotencyKey,
+    state: row.state as JobState,
+    priority: row.priority,
+    parameters: row.parametersJson,
+    input_manifest: row.inputManifestJson as unknown as JobInputManifestItem[],
+    progress: {
+      stage: row.progressStage,
+      percent: row.progressPercent
+    },
+    worker_id: row.workerId,
+    attempt: row.attempt,
+    max_attempts: row.maxAttempts,
+    timeout_seconds: row.timeoutSeconds,
+    error_code: row.errorCode,
+    error_message: row.errorMessage,
+    result_id: resultId,
+    cancel_requested_at: row.cancelRequestedAt ? row.cancelRequestedAt.toISOString() : null,
+    next_run_at: row.nextRunAt.toISOString(),
+    created_at: row.createdAt.toISOString(),
+    started_at: row.startedAt ? row.startedAt.toISOString() : null,
+    finished_at: row.finishedAt ? row.finishedAt.toISOString() : null
+  };
+}
+
+function serializeJobEvent(row: typeof jobEvents.$inferSelect): JobEvent {
+  return {
+    id: row.id,
+    job_id: row.jobId,
+    sequence: row.sequence,
+    event_type: row.eventType,
+    progress_stage: row.progressStage,
+    progress_percent: row.progressPercent,
+    message_code: row.messageCode,
+    details: row.detailsJson,
+    created_at: row.createdAt.toISOString()
+  };
+}
+
+export function serializeAnalysisResult(row: typeof analysisResults.$inferSelect): AnalysisResult {
+  return {
+    id: row.id,
+    job_id: row.jobId,
+    workspace_id: row.workspaceId,
+    project_id: row.projectId,
+    schema_version: row.schemaVersion,
+    status: row.status as AnalysisResult['status'],
+    payload: row.payloadJson,
+    quality: row.qualityJson,
+    limitations: row.limitationsJson,
+    execution: row.executionJson,
+    created_at: row.createdAt.toISOString()
+  };
+}
+
+async function appendJobEvent(
+  tx: DbExecutor,
+  jobId: string,
+  eventType: string,
+  messageCode: string,
+  opts?: {
+    progressStage?: string | null;
+    progressPercent?: number | null;
+    details?: Record<string, unknown>;
+    createdAt?: Date;
+  }
+): Promise<JobEvent> {
+  const maxRes = await tx.execute<{ max_seq: number }>(
+    sql`SELECT COALESCE(MAX(sequence), 0)::int AS max_seq FROM job_events WHERE job_id = ${jobId}`
+  );
+  const nextSeq = Number(maxRes.rows[0]?.max_seq ?? 0) + 1;
+  const now = opts?.createdAt ?? new Date();
+  const [inserted] = await tx
+    .insert(jobEvents)
+    .values({
+      id: `jevt_${crypto.randomUUID()}`,
+      jobId,
+      sequence: nextSeq,
+      eventType,
+      progressStage: opts?.progressStage ?? null,
+      progressPercent: opts?.progressPercent ?? null,
+      messageCode,
+      detailsJson: opts?.details ?? {},
+      createdAt: now
+    })
+    .returning();
+  return serializeJobEvent(inserted!);
+}
+
+async function getResultIdMap(db: DbExecutor, jobIds: string[]): Promise<Map<string, string>> {
+  const map = new Map<string, string>();
+  if (jobIds.length === 0) return map;
+  const rows = await db
+    .select({ id: analysisResults.id, jobId: analysisResults.jobId })
+    .from(analysisResults)
+    .where(inArray(analysisResults.jobId, jobIds));
+  for (const row of rows) {
+    map.set(row.jobId, row.id);
+  }
+  return map;
+}
+
+export class JobOrchestrationService {
+  private readonly maxActivePerWorkspace: number;
+  private readonly maxActiveTotal: number;
+  private readonly retryBaseDelayMs: number;
+
+  constructor(
+    private readonly db: AppDb,
+    private readonly transferHub?: TransferEventHub,
+    opts?: JobOrchestrationOptions
+  ) {
+    this.maxActivePerWorkspace = opts?.maxActivePerWorkspace ?? 50;
+    this.maxActiveTotal = opts?.maxActiveTotal ?? 100;
+    this.retryBaseDelayMs = opts?.retryBaseDelayMs ?? 2000;
+  }
+
+  async getJobById(jobId: string): Promise<AnalysisJob | null> {
+    const rows = await this.db
+      .select()
+      .from(analysisJobs)
+      .where(eq(analysisJobs.id, jobId))
+      .limit(1);
+    const job = rows[0];
+    if (!job) return null;
+    const resMap = await getResultIdMap(this.db, [job.id]);
+    return serializeJob(job, resMap.get(job.id) ?? null);
+  }
+
+  async listProjectJobs(projectId: string, limit = 50): Promise<AnalysisJob[]> {
+    const rows = await this.db
+      .select()
+      .from(analysisJobs)
+      .where(eq(analysisJobs.projectId, projectId))
+      .orderBy(desc(analysisJobs.createdAt))
+      .limit(limit);
+    const resMap = await getResultIdMap(
+      this.db,
+      rows.map((r) => r.id)
+    );
+    return rows.map((row) => serializeJob(row, resMap.get(row.id) ?? null));
+  }
+
+  async listJobEvents(jobId: string): Promise<JobEvent[]> {
+    const rows = await this.db
+      .select()
+      .from(jobEvents)
+      .where(eq(jobEvents.jobId, jobId))
+      .orderBy(jobEvents.sequence);
+    return rows.map(serializeJobEvent);
+  }
+
+  async createJob(input: {
+    workspaceId: string;
+    projectId: string;
+    requestedBy: string;
+    body: CreateAnalysisJobRequest;
+  }): Promise<{ job: AnalysisJob; deduplicated: boolean }> {
+    const uniqueAssetIds = Array.from(new Set(input.body.input_asset_ids));
+    const idempotencyKey = input.body.client_request_id?.trim() || null;
+
+    if (idempotencyKey) {
+      const existing = await this.db
+        .select()
+        .from(analysisJobs)
+        .where(
+          and(
+            eq(analysisJobs.projectId, input.projectId),
+            eq(analysisJobs.idempotencyKey, idempotencyKey)
+          )
+        )
+        .limit(1);
+      if (existing[0]) {
+        const resMap = await getResultIdMap(this.db, [existing[0].id]);
+        return {
+          job: serializeJob(existing[0], resMap.get(existing[0].id) ?? null),
+          deduplicated: true
+        };
+      }
+    }
+
+    // Check active queue bounds before inserting
+    const activeStatesSql = sql.join(
+      ACTIVE_JOB_STATES.map((s) => sql`${s}`),
+      sql`, `
+    );
+    const countsRes = await this.db.execute<{ ws_active: number; total_active: number }>(sql`
+      SELECT
+        COUNT(*) FILTER (WHERE workspace_id = ${input.workspaceId} AND state IN (${activeStatesSql}))::int AS ws_active,
+        COUNT(*) FILTER (WHERE state IN (${activeStatesSql}))::int AS total_active
+      FROM analysis_jobs
+    `);
+    const counts = countsRes.rows[0];
+    if ((counts?.ws_active ?? 0) >= this.maxActivePerWorkspace) {
+      throw new AppError(
+        429,
+        'QUEUE_FULL',
+        `Workspace active job queue limit (${this.maxActivePerWorkspace}) reached`
+      );
+    }
+    if ((counts?.total_active ?? 0) >= this.maxActiveTotal) {
+      throw new AppError(
+        429,
+        'QUEUE_FULL',
+        `Local node active job queue limit (${this.maxActiveTotal}) reached`
+      );
+    }
+
+    // Verify all referenced input assets belong to this project & workspace and are ready
+    const assetRows = await this.db
+      .select()
+      .from(mediaAssets)
+      .where(
+        and(
+          eq(mediaAssets.projectId, input.projectId),
+          eq(mediaAssets.workspaceId, input.workspaceId),
+          eq(mediaAssets.state, 'ready'),
+          inArray(mediaAssets.id, uniqueAssetIds)
+        )
+      );
+
+    if (assetRows.length !== uniqueAssetIds.length) {
+      throw new AppError(
+        400,
+        'ASSET_NOT_AVAILABLE',
+        'One or more input_asset_ids are missing, deleted, or outside this project'
+      );
+    }
+
+    const assetById = new Map(assetRows.map((a) => [a.id, a]));
+    const manifest: JobInputManifestItem[] = uniqueAssetIds.map((assetId) => {
+      const asset = assetById.get(assetId)!;
+      return {
+        asset_id: asset.id,
+        sha256: asset.sha256,
+        mime_type: asset.mimeType,
+        byte_size: asset.byteSize
+      };
+    });
+
+    const jobId = `job_${crypto.randomUUID()}`;
+    const now = new Date();
+
+    try {
+      const created = await this.db.transaction(async (tx) => {
+        const [inserted] = await tx
+          .insert(analysisJobs)
+          .values({
+            id: jobId,
+            workspaceId: input.workspaceId,
+            projectId: input.projectId,
+            taskPackId: input.body.task_pack_id.trim(),
+            taskPackVersion: input.body.task_pack_version.trim(),
+            requestedBy: input.requestedBy,
+            idempotencyKey,
+            state: 'queued',
+            priority: input.body.priority ?? 0,
+            parametersJson: input.body.parameters ?? {},
+            inputManifestJson: manifest as unknown as Array<Record<string, unknown>>,
+            progressStage: 'queued',
+            progressPercent: 0,
+            nextRunAt: now,
+            timeoutSeconds: input.body.timeout_seconds ?? 300,
+            attempt: 0,
+            maxAttempts: input.body.max_attempts ?? 3,
+            createdAt: now
+          })
+          .returning();
+
+        for (let i = 0; i < uniqueAssetIds.length; i += 1) {
+          await tx.insert(jobInputs).values({
+            jobId,
+            mediaAssetId: uniqueAssetIds[i]!,
+            role: 'primary',
+            inputOrder: i
+          });
+        }
+
+        await appendJobEvent(tx, jobId, 'job.queued', 'JOB_QUEUED', {
+          progressStage: 'queued',
+          progressPercent: 0,
+          details: {
+            task_pack_id: inserted!.taskPackId,
+            task_pack_version: inserted!.taskPackVersion,
+            asset_count: uniqueAssetIds.length
+          },
+          createdAt: now
+        });
+
+        await tx.insert(auditEvents).values({
+          id: `aud_${crypto.randomUUID()}`,
+          workspaceId: input.workspaceId,
+          actorUserId: input.requestedBy,
+          action: 'analysis.job.created',
+          resourceType: 'analysis_job',
+          resourceId: jobId,
+          detailsJson: {
+            project_id: input.projectId,
+            task_pack_id: inserted!.taskPackId,
+            task_pack_version: inserted!.taskPackVersion
+          }
+        });
+
+        return inserted!;
+      });
+
+      const serialized = serializeJob(created, null);
+      this.transferHub?.publish(input.workspaceId, 'job.queued', jobId, {
+        project_id: input.projectId,
+        task_pack_id: serialized.task_pack_id,
+        state: 'queued'
+      });
+
+      return { job: serialized, deduplicated: false };
+    } catch (err) {
+      // Handle concurrent idempotency race safely
+      const pgCode = (err as { code?: string } | null)?.code;
+      if (pgCode === '23505' && idempotencyKey) {
+        const existing = await this.db
+          .select()
+          .from(analysisJobs)
+          .where(
+            and(
+              eq(analysisJobs.projectId, input.projectId),
+              eq(analysisJobs.idempotencyKey, idempotencyKey)
+            )
+          )
+          .limit(1);
+        if (existing[0]) {
+          const resMap = await getResultIdMap(this.db, [existing[0].id]);
+          return {
+            job: serializeJob(existing[0], resMap.get(existing[0].id) ?? null),
+            deduplicated: true
+          };
+        }
+      }
+      throw err;
+    }
+  }
+
+  async reclaimExpiredAndPromoteDue(now = new Date()): Promise<ReclaimJobsResponse> {
+    const publishedFailures: Array<{ workspaceId: string; jobId: string; errorCode: string }> = [];
+    const publishedQueues: Array<{ workspaceId: string; jobId: string; projectId: string }> = [];
+
+    const summary = await this.db.transaction(async (tx) => {
+      // 1. Promote due retry_wait jobs back to queued
+      const dueRetries = await tx
+        .select()
+        .from(analysisJobs)
+        .where(and(eq(analysisJobs.state, 'retry_wait'), lte(analysisJobs.nextRunAt, now)));
+
+      let promotedCount = 0;
+      for (const job of dueRetries) {
+        assertValidJobTransition('retry_wait', 'queued');
+        await tx
+          .update(analysisJobs)
+          .set({
+            state: 'queued',
+            progressStage: 'queued',
+            progressPercent: 0
+          })
+          .where(and(eq(analysisJobs.id, job.id), eq(analysisJobs.state, 'retry_wait')));
+
+        await appendJobEvent(tx, job.id, 'job.queued', 'RETRY_DUE', {
+          progressStage: 'queued',
+          progressPercent: 0,
+          details: { attempt: job.attempt, max_attempts: job.maxAttempts },
+          createdAt: now
+        });
+
+        publishedQueues.push({
+          workspaceId: job.workspaceId,
+          jobId: job.id,
+          projectId: job.projectId
+        });
+        promotedCount += 1;
+      }
+
+      // 2. Reclaim expired leases or timed-out running jobs safely using SKIP LOCKED
+      interface RawExpiredJobRow extends Record<string, unknown> {
+        id: string;
+        workspace_id: string;
+        requested_by: string;
+        state: string;
+        progress_percent: number;
+        started_at: Date | string | null;
+        timeout_seconds: number;
+        attempt: number;
+        max_attempts: number;
+      }
+
+      const expiredRes = await tx.execute<RawExpiredJobRow>(sql`
+        SELECT id, workspace_id, requested_by, state, progress_percent, started_at, timeout_seconds, attempt, max_attempts
+        FROM analysis_jobs
+        WHERE state IN ('leased', 'running')
+          AND (
+            lease_expires_at <= ${now}
+            OR (
+              started_at IS NOT NULL
+              AND started_at + (timeout_seconds * INTERVAL '1 second') <= ${now}
+            )
+          )
+        FOR UPDATE SKIP LOCKED
+      `);
+
+      let reclaimedToRetryCount = 0;
+      let timedOutFailedCount = 0;
+
+      for (const rawRow of expiredRes.rows) {
+        const currentState = rawRow.state as JobState;
+        const startedAt = rawRow.started_at ? new Date(rawRow.started_at) : null;
+        const timeoutSeconds = Number(rawRow.timeout_seconds);
+        const isTimedOut =
+          startedAt !== null && startedAt.getTime() + timeoutSeconds * 1000 <= now.getTime();
+        const reasonCode = isTimedOut ? 'JOB_TIMEOUT' : 'LEASE_EXPIRED';
+        const reasonMessage = isTimedOut
+          ? `Job exceeded timeout_seconds (${timeoutSeconds}s)`
+          : 'Worker lease expired before heartbeat or completion';
+
+        const attempt = Number(rawRow.attempt);
+        const maxAttempts = Number(rawRow.max_attempts);
+
+        if (attempt < maxAttempts) {
+          assertValidJobTransition(currentState, 'retry_wait');
+          const backoffMs = computeRetryBackoffMs(attempt, this.retryBaseDelayMs);
+          const nextRunAt = new Date(now.getTime() + backoffMs);
+
+          await tx
+            .update(analysisJobs)
+            .set({
+              state: 'retry_wait',
+              workerId: null,
+              leaseToken: null,
+              leaseExpiresAt: null,
+              heartbeatAt: null,
+              nextRunAt,
+              errorCode: reasonCode,
+              errorMessage: reasonMessage,
+              progressStage: 'retry_wait'
+            })
+            .where(eq(analysisJobs.id, rawRow.id));
+
+          await appendJobEvent(tx, rawRow.id, 'job.lease_reclaimed', reasonCode, {
+            progressStage: 'retry_wait',
+            progressPercent: Number(rawRow.progress_percent),
+            details: {
+              attempt,
+              max_attempts: maxAttempts,
+              next_run_at: nextRunAt.toISOString()
+            },
+            createdAt: now
+          });
+
+          reclaimedToRetryCount += 1;
+        } else {
+          assertValidJobTransition(currentState, 'failed');
+          await tx
+            .update(analysisJobs)
+            .set({
+              state: 'failed',
+              workerId: null,
+              leaseToken: null,
+              leaseExpiresAt: null,
+              heartbeatAt: null,
+              finishedAt: now,
+              errorCode: reasonCode,
+              errorMessage: reasonMessage,
+              progressStage: 'failed'
+            })
+            .where(eq(analysisJobs.id, rawRow.id));
+
+          await appendJobEvent(tx, rawRow.id, 'job.failed', reasonCode, {
+            progressStage: 'failed',
+            progressPercent: Number(rawRow.progress_percent),
+            details: { attempt, max_attempts: maxAttempts },
+            createdAt: now
+          });
+
+          await tx.insert(auditEvents).values({
+            id: `aud_${crypto.randomUUID()}`,
+            workspaceId: rawRow.workspace_id,
+            actorUserId: rawRow.requested_by,
+            action: 'analysis.job.failed',
+            resourceType: 'analysis_job',
+            resourceId: rawRow.id,
+            detailsJson: { error_code: reasonCode, attempt }
+          });
+
+          publishedFailures.push({
+            workspaceId: rawRow.workspace_id,
+            jobId: rawRow.id,
+            errorCode: reasonCode
+          });
+          timedOutFailedCount += 1;
+        }
+      }
+
+      return {
+        promoted_count: promotedCount,
+        reclaimed_to_retry_count: reclaimedToRetryCount,
+        timed_out_failed_count: timedOutFailedCount
+      };
+    });
+
+    for (const q of publishedQueues) {
+      this.transferHub?.publish(q.workspaceId, 'job.queued', q.jobId, {
+        project_id: q.projectId,
+        state: 'queued'
+      });
+    }
+    for (const f of publishedFailures) {
+      this.transferHub?.publish(f.workspaceId, 'job.failed', f.jobId, {
+        error_code: f.errorCode
+      });
+    }
+
+    return summary;
+  }
+
+  async claimNextJob(workerId: string, leaseSeconds = 60): Promise<WorkerClaimedJob | null> {
+    await this.reclaimExpiredAndPromoteDue();
+    const now = new Date();
+    const leaseExpiresAt = new Date(now.getTime() + leaseSeconds * 1000);
+    const leaseToken = `lease_${crypto.randomUUID()}`;
+
+    const claimed = await this.db.transaction(async (tx) => {
+      const candidate = await tx.execute<{ id: string }>(sql`
+        SELECT id FROM analysis_jobs
+        WHERE state = 'queued' AND next_run_at <= ${now}
+        ORDER BY priority DESC, created_at ASC
+        FOR UPDATE SKIP LOCKED
+        LIMIT 1
+      `);
+      const targetId = candidate.rows[0]?.id;
+      if (!targetId) {
+        return null;
+      }
+
+      assertValidJobTransition('queued', 'leased');
+      const [updated] = await tx
+        .update(analysisJobs)
+        .set({
+          state: 'leased',
+          workerId,
+          leaseToken,
+          leaseExpiresAt,
+          heartbeatAt: now,
+          attempt: sql`${analysisJobs.attempt} + 1`,
+          progressStage: 'leased',
+          errorCode: null,
+          errorMessage: null
+        })
+        .where(eq(analysisJobs.id, targetId))
+        .returning();
+
+      await appendJobEvent(tx, targetId, 'job.leased', 'JOB_LEASED', {
+        progressStage: 'leased',
+        progressPercent: updated!.progressPercent,
+        details: { worker_id: workerId, attempt: updated!.attempt },
+        createdAt: now
+      });
+
+      return updated!;
+    });
+
+    if (!claimed) {
+      return null;
+    }
+
+    return {
+      job: serializeJob(claimed, null),
+      lease_token: leaseToken,
+      lease_expires_at: leaseExpiresAt.toISOString()
+    };
+  }
+
+  async heartbeatJob(
+    jobId: string,
+    workerId: string,
+    leaseToken: string,
+    opts?: { leaseSeconds?: number; progressStage?: string; progressPercent?: number }
+  ): Promise<WorkerHeartbeatResponse> {
+    const now = new Date();
+    const leaseSeconds = opts?.leaseSeconds ?? 60;
+    const newLeaseExpiry = new Date(now.getTime() + leaseSeconds * 1000);
+
+    const outcome = await this.db.transaction(async (tx) => {
+      const rows = await tx.select().from(analysisJobs).where(eq(analysisJobs.id, jobId)).limit(1);
+      const job = rows[0];
+      if (!job) {
+        throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Analysis job not found');
+      }
+      if (job.state === 'cancelled' || job.cancelRequestedAt !== null) {
+        throw new AppError(409, 'JOB_CANCELLED', 'Job was cancelled');
+      }
+      if (
+        (job.state !== 'leased' && job.state !== 'running') ||
+        job.workerId !== workerId ||
+        job.leaseToken !== leaseToken ||
+        (job.leaseExpiresAt && job.leaseExpiresAt.getTime() <= now.getTime())
+      ) {
+        throw new AppError(409, 'LEASE_LOST', 'Worker does not hold an active lease for this job');
+      }
+
+      const wasLeased = job.state === 'leased';
+      if (wasLeased) {
+        assertValidJobTransition('leased', 'running');
+      }
+
+      const nextStage = opts?.progressStage ?? (wasLeased ? 'running' : job.progressStage);
+      const nextPercent = opts?.progressPercent ?? job.progressPercent;
+      const progressChanged =
+        wasLeased || nextStage !== job.progressStage || nextPercent !== job.progressPercent;
+
+      await tx
+        .update(analysisJobs)
+        .set({
+          state: 'running',
+          startedAt: job.startedAt ?? now,
+          heartbeatAt: now,
+          leaseExpiresAt: newLeaseExpiry,
+          progressStage: nextStage,
+          progressPercent: nextPercent
+        })
+        .where(eq(analysisJobs.id, job.id));
+
+      if (wasLeased) {
+        await appendJobEvent(tx, job.id, 'job.started', 'JOB_STARTED', {
+          progressStage: nextStage,
+          progressPercent: nextPercent,
+          details: { worker_id: workerId },
+          createdAt: now
+        });
+      } else if (progressChanged) {
+        await appendJobEvent(tx, job.id, 'job.progress', 'JOB_PROGRESS', {
+          progressStage: nextStage,
+          progressPercent: nextPercent,
+          details: { worker_id: workerId },
+          createdAt: now
+        });
+      }
+
+      return {
+        workspaceId: job.workspaceId,
+        projectId: job.projectId,
+        progressChanged,
+        nextStage,
+        nextPercent
+      };
+    });
+
+    if (outcome.progressChanged) {
+      this.transferHub?.publish(outcome.workspaceId, 'job.progress', jobId, {
+        project_id: outcome.projectId,
+        stage: outcome.nextStage,
+        percent: outcome.nextPercent
+      });
+    }
+
+    return {
+      ok: true,
+      cancel_requested: false,
+      lease_expires_at: newLeaseExpiry.toISOString()
+    };
+  }
+
+  async completeJob(
+    jobId: string,
+    body: WorkerCompleteJobRequest
+  ): Promise<{ job: AnalysisJob; result: AnalysisResult }> {
+    const now = new Date();
+    const resultId = `res_${crypto.randomUUID()}`;
+
+    const completed = await this.db.transaction(async (tx) => {
+      const rows = await tx.select().from(analysisJobs).where(eq(analysisJobs.id, jobId)).limit(1);
+      const job = rows[0];
+      if (!job) {
+        throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Analysis job not found');
+      }
+      if (job.state === 'cancelled' || job.cancelRequestedAt !== null) {
+        throw new AppError(409, 'JOB_CANCELLED', 'Job was cancelled before completion');
+      }
+      if (
+        (job.state !== 'leased' && job.state !== 'running') ||
+        job.workerId !== body.worker_id ||
+        job.leaseToken !== body.lease_token ||
+        (job.leaseExpiresAt && job.leaseExpiresAt.getTime() <= now.getTime())
+      ) {
+        throw new AppError(409, 'LEASE_LOST', 'Worker does not hold an active lease for this job');
+      }
+
+      if (job.state === 'leased') {
+        assertValidJobTransition('leased', 'running');
+      }
+      assertValidJobTransition('running', 'succeeded');
+
+      const [insertedResult] = await tx
+        .insert(analysisResults)
+        .values({
+          id: resultId,
+          jobId: job.id,
+          workspaceId: job.workspaceId,
+          projectId: job.projectId,
+          schemaVersion: body.result.schema_version ?? '1.0',
+          status: body.result.status,
+          payloadJson: body.result.payload,
+          qualityJson: body.result.quality ?? {},
+          limitationsJson: body.result.limitations ?? [],
+          executionJson: body.result.execution,
+          createdAt: now
+        })
+        .returning();
+
+      const [updatedJob] = await tx
+        .update(analysisJobs)
+        .set({
+          state: 'succeeded',
+          startedAt: job.startedAt ?? now,
+          finishedAt: now,
+          progressStage: 'completed',
+          progressPercent: 100,
+          leaseToken: null,
+          leaseExpiresAt: null
+        })
+        .where(eq(analysisJobs.id, job.id))
+        .returning();
+
+      await appendJobEvent(tx, job.id, 'job.succeeded', 'JOB_SUCCEEDED', {
+        progressStage: 'completed',
+        progressPercent: 100,
+        details: { result_id: resultId, status: body.result.status },
+        createdAt: now
+      });
+
+      await tx.insert(auditEvents).values({
+        id: `aud_${crypto.randomUUID()}`,
+        workspaceId: job.workspaceId,
+        actorUserId: job.requestedBy,
+        action: 'analysis.job.succeeded',
+        resourceType: 'analysis_job',
+        resourceId: job.id,
+        detailsJson: { result_id: resultId, status: body.result.status }
+      });
+
+      return { job: updatedJob!, result: insertedResult! };
+    });
+
+    this.transferHub?.publish(completed.job.workspaceId, 'job.completed', jobId, {
+      project_id: completed.job.projectId,
+      result_id: completed.result.id,
+      status: completed.result.status
+    });
+
+    return {
+      job: serializeJob(completed.job, completed.result.id),
+      result: serializeAnalysisResult(completed.result)
+    };
+  }
+
+  async failJob(
+    jobId: string,
+    input: {
+      workerId: string;
+      leaseToken: string;
+      errorCode: string;
+      errorMessage: string;
+      retryable: boolean;
+    }
+  ): Promise<AnalysisJob> {
+    const now = new Date();
+
+    const updated = await this.db.transaction(async (tx) => {
+      const rows = await tx.select().from(analysisJobs).where(eq(analysisJobs.id, jobId)).limit(1);
+      const job = rows[0];
+      if (!job) {
+        throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Analysis job not found');
+      }
+      if (job.state === 'cancelled' || job.cancelRequestedAt !== null) {
+        throw new AppError(409, 'JOB_CANCELLED', 'Job was already cancelled');
+      }
+      if (
+        (job.state !== 'leased' && job.state !== 'running') ||
+        job.workerId !== input.workerId ||
+        job.leaseToken !== input.leaseToken ||
+        (job.leaseExpiresAt && job.leaseExpiresAt.getTime() <= now.getTime())
+      ) {
+        throw new AppError(409, 'LEASE_LOST', 'Worker does not hold an active lease for this job');
+      }
+
+      const currentState = job.state as JobState;
+      const shouldRetry = input.retryable && job.attempt < job.maxAttempts;
+
+      if (shouldRetry) {
+        assertValidJobTransition(currentState, 'retry_wait');
+        const nextRunAt = new Date(
+          now.getTime() + computeRetryBackoffMs(job.attempt, this.retryBaseDelayMs)
+        );
+        const [saved] = await tx
+          .update(analysisJobs)
+          .set({
+            state: 'retry_wait',
+            workerId: null,
+            leaseToken: null,
+            leaseExpiresAt: null,
+            heartbeatAt: null,
+            nextRunAt,
+            errorCode: input.errorCode,
+            errorMessage: input.errorMessage,
+            progressStage: 'retry_wait'
+          })
+          .where(eq(analysisJobs.id, job.id))
+          .returning();
+
+        await appendJobEvent(tx, job.id, 'job.retry_scheduled', input.errorCode, {
+          progressStage: 'retry_wait',
+          progressPercent: job.progressPercent,
+          details: {
+            attempt: job.attempt,
+            max_attempts: job.maxAttempts,
+            next_run_at: nextRunAt.toISOString()
+          },
+          createdAt: now
+        });
+        return saved!;
+      }
+
+      assertValidJobTransition(currentState, 'failed');
+      const [saved] = await tx
+        .update(analysisJobs)
+        .set({
+          state: 'failed',
+          workerId: null,
+          leaseToken: null,
+          leaseExpiresAt: null,
+          heartbeatAt: null,
+          finishedAt: now,
+          errorCode: input.errorCode,
+          errorMessage: input.errorMessage,
+          progressStage: 'failed'
+        })
+        .where(eq(analysisJobs.id, job.id))
+        .returning();
+
+      await appendJobEvent(tx, job.id, 'job.failed', input.errorCode, {
+        progressStage: 'failed',
+        progressPercent: job.progressPercent,
+        details: { attempt: job.attempt, max_attempts: job.maxAttempts },
+        createdAt: now
+      });
+
+      await tx.insert(auditEvents).values({
+        id: `aud_${crypto.randomUUID()}`,
+        workspaceId: job.workspaceId,
+        actorUserId: job.requestedBy,
+        action: 'analysis.job.failed',
+        resourceType: 'analysis_job',
+        resourceId: job.id,
+        detailsJson: { error_code: input.errorCode, attempt: job.attempt }
+      });
+
+      return saved!;
+    });
+
+    if (updated.state === 'failed') {
+      this.transferHub?.publish(updated.workspaceId, 'job.failed', updated.id, {
+        project_id: updated.projectId,
+        error_code: updated.errorCode
+      });
+    }
+
+    return serializeJob(updated, null);
+  }
+
+  async cancelJob(jobId: string, actorUserId: string): Promise<AnalysisJob> {
+    const now = new Date();
+    const cancelled = await this.db.transaction(async (tx) => {
+      const rows = await tx.select().from(analysisJobs).where(eq(analysisJobs.id, jobId)).limit(1);
+      const job = rows[0];
+      if (!job) {
+        throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Analysis job not found');
+      }
+
+      if (job.state === 'cancelled') {
+        return { job, newlyCancelled: false };
+      }
+
+      assertValidJobTransition(job.state as JobState, 'cancelled');
+      const [saved] = await tx
+        .update(analysisJobs)
+        .set({
+          state: 'cancelled',
+          cancelRequestedAt: now,
+          finishedAt: now,
+          workerId: null,
+          leaseToken: null,
+          leaseExpiresAt: null,
+          progressStage: 'cancelled'
+        })
+        .where(eq(analysisJobs.id, job.id))
+        .returning();
+
+      await appendJobEvent(tx, job.id, 'job.cancelled', 'JOB_CANCELLED', {
+        progressStage: 'cancelled',
+        progressPercent: job.progressPercent,
+        details: { cancelled_by: actorUserId },
+        createdAt: now
+      });
+
+      await tx.insert(auditEvents).values({
+        id: `aud_${crypto.randomUUID()}`,
+        workspaceId: job.workspaceId,
+        actorUserId,
+        action: 'analysis.job.cancelled',
+        resourceType: 'analysis_job',
+        resourceId: job.id,
+        detailsJson: { previous_state: job.state }
+      });
+
+      return { job: saved!, newlyCancelled: true };
+    });
+
+    if (cancelled.newlyCancelled) {
+      this.transferHub?.publish(cancelled.job.workspaceId, 'job.cancelled', jobId, {
+        project_id: cancelled.job.projectId
+      });
+    }
+
+    return serializeJob(cancelled.job, null);
+  }
+
+  async retryJob(jobId: string, actorUserId: string): Promise<AnalysisJob> {
+    const now = new Date();
+    const retried = await this.db.transaction(async (tx) => {
+      const rows = await tx.select().from(analysisJobs).where(eq(analysisJobs.id, jobId)).limit(1);
+      const job = rows[0];
+      if (!job) {
+        throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Analysis job not found');
+      }
+
+      assertValidJobTransition(job.state as JobState, 'queued', { allowManualRetry: true });
+
+      const activeStatesSql = sql.join(
+        ACTIVE_JOB_STATES.map((s) => sql`${s}`),
+        sql`, `
+      );
+      const countsRes = await tx.execute<{ ws_active: number; total_active: number }>(sql`
+        SELECT
+          COUNT(*) FILTER (WHERE workspace_id = ${job.workspaceId} AND state IN (${activeStatesSql}))::int AS ws_active,
+          COUNT(*) FILTER (WHERE state IN (${activeStatesSql}))::int AS total_active
+        FROM analysis_jobs
+      `);
+      const counts = countsRes.rows[0];
+      if (
+        (counts?.ws_active ?? 0) >= this.maxActivePerWorkspace ||
+        (counts?.total_active ?? 0) >= this.maxActiveTotal
+      ) {
+        throw new AppError(429, 'QUEUE_FULL', 'Active job queue limit reached');
+      }
+
+      const [saved] = await tx
+        .update(analysisJobs)
+        .set({
+          state: 'queued',
+          attempt: 0,
+          workerId: null,
+          leaseToken: null,
+          leaseExpiresAt: null,
+          heartbeatAt: null,
+          nextRunAt: now,
+          errorCode: null,
+          errorMessage: null,
+          cancelRequestedAt: null,
+          startedAt: null,
+          finishedAt: null,
+          progressStage: 'queued',
+          progressPercent: 0
+        })
+        .where(eq(analysisJobs.id, job.id))
+        .returning();
+
+      await appendJobEvent(tx, job.id, 'job.retried', 'JOB_MANUALLY_RETRIED', {
+        progressStage: 'queued',
+        progressPercent: 0,
+        details: { retried_by: actorUserId, previous_state: job.state },
+        createdAt: now
+      });
+
+      await tx.insert(auditEvents).values({
+        id: `aud_${crypto.randomUUID()}`,
+        workspaceId: job.workspaceId,
+        actorUserId,
+        action: 'analysis.job.retried',
+        resourceType: 'analysis_job',
+        resourceId: job.id,
+        detailsJson: { previous_state: job.state }
+      });
+
+      return saved!;
+    });
+
+    this.transferHub?.publish(retried.workspaceId, 'job.queued', retried.id, {
+      project_id: retried.projectId,
+      state: 'queued'
+    });
+
+    return serializeJob(retried, null);
+  }
+}

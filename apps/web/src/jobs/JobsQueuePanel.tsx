@@ -1,0 +1,339 @@
+import type { AnalysisJob, JobEvent, MediaAsset } from '@camera-intel/api-contracts';
+import { type FormEvent, useCallback, useEffect, useId, useState } from 'react';
+import {
+  ApiClientError,
+  cancelAnalysisJob,
+  createAnalysisJob,
+  listJobEvents,
+  listProjectAnalysisJobs,
+  retryAnalysisJob
+} from '../lib/api.js';
+
+export interface JobsQueuePanelProps {
+  projectId: string;
+  assets: MediaAsset[];
+  canSubmitJobs: boolean;
+  refreshSignal?: number;
+}
+
+function getErrorText(err: unknown): string {
+  if (err instanceof ApiClientError) {
+    return `${err.message} (${err.code})`;
+  }
+  if (err instanceof Error) {
+    return err.message;
+  }
+  return 'Unexpected error';
+}
+
+function makeClientRequestId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `ui-${crypto.randomUUID()}`;
+  }
+  return `ui-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+const ACTIVE_STATES = new Set(['queued', 'leased', 'running', 'retry_wait']);
+
+export function JobsQueuePanel({
+  projectId,
+  assets,
+  canSubmitJobs,
+  refreshSignal = 0
+}: JobsQueuePanelProps) {
+  const packInputId = useId();
+  const [jobs, setJobs] = useState<AnalysisJob[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  const [selectedAssetIds, setSelectedAssetIds] = useState<string[]>([]);
+  const [taskPackId, setTaskPackId] = useState('baseline-inspection');
+  const [submitting, setSubmitting] = useState(false);
+
+  const [expandedEvents, setExpandedEvents] = useState<Record<string, JobEvent[]>>({});
+
+  const loadJobs = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const list = await listProjectAnalysisJobs(projectId);
+      setJobs(list);
+    } catch (err) {
+      setError(getErrorText(err));
+    } finally {
+      setLoading(false);
+    }
+  }, [projectId]);
+
+  useEffect(() => {
+    setExpandedEvents({});
+    setStatusMessage(null);
+    void loadJobs();
+  }, [loadJobs]);
+
+  useEffect(() => {
+    if (refreshSignal > 0) {
+      void loadJobs();
+    }
+  }, [loadJobs, refreshSignal]);
+
+  // Keep selectedAssetIds pruned to valid assets in this project
+  useEffect(() => {
+    const validIds = new Set(assets.map((a) => a.id));
+    setSelectedAssetIds((prev) => prev.filter((id) => validIds.has(id)));
+  }, [assets]);
+
+  const toggleAssetSelection = (assetId: string) => {
+    setSelectedAssetIds((prev) =>
+      prev.includes(assetId) ? prev.filter((id) => id !== assetId) : [...prev, assetId]
+    );
+  };
+
+  async function handleSubmitJob(e: FormEvent) {
+    e.preventDefault();
+    if (selectedAssetIds.length === 0 || !taskPackId.trim()) return;
+    setSubmitting(true);
+    setError(null);
+    setStatusMessage(null);
+    try {
+      const created = await createAnalysisJob(projectId, {
+        task_pack_id: taskPackId.trim(),
+        task_pack_version: '0.1.0',
+        input_asset_ids: selectedAssetIds,
+        client_request_id: makeClientRequestId()
+      });
+      setStatusMessage(`Queued job ${created.id} (${created.state})`);
+      await loadJobs();
+    } catch (err) {
+      setError(getErrorText(err));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleCancel(jobId: string) {
+    setError(null);
+    setStatusMessage(null);
+    try {
+      const updated = await cancelAnalysisJob(jobId);
+      setStatusMessage(`Cancelled job ${updated.id}`);
+      await loadJobs();
+      if (expandedEvents[jobId]) {
+        const evts = await listJobEvents(jobId);
+        setExpandedEvents((prev) => ({ ...prev, [jobId]: evts }));
+      }
+    } catch (err) {
+      setError(getErrorText(err));
+    }
+  }
+
+  async function handleRetry(jobId: string) {
+    setError(null);
+    setStatusMessage(null);
+    try {
+      const updated = await retryAnalysisJob(jobId);
+      setStatusMessage(`Re-queued job ${updated.id} (${updated.state})`);
+      await loadJobs();
+      if (expandedEvents[jobId]) {
+        const evts = await listJobEvents(jobId);
+        setExpandedEvents((prev) => ({ ...prev, [jobId]: evts }));
+      }
+    } catch (err) {
+      setError(getErrorText(err));
+    }
+  }
+
+  async function handleToggleEvents(jobId: string) {
+    if (expandedEvents[jobId]) {
+      setExpandedEvents((prev) => {
+        const next = { ...prev };
+        delete next[jobId];
+        return next;
+      });
+      return;
+    }
+    try {
+      const evts = await listJobEvents(jobId);
+      setExpandedEvents((prev) => ({ ...prev, [jobId]: evts }));
+    } catch (err) {
+      setError(getErrorText(err));
+    }
+  }
+
+  return (
+    <section className="card" aria-label="Analysis Job Queue">
+      <div className="row-between">
+        <h2>Analysis Job Queue</h2>
+        <button
+          type="button"
+          className="btn-secondary"
+          onClick={() => void loadJobs()}
+          disabled={loading}
+        >
+          {loading ? 'Refreshing...' : 'Refresh Jobs'}
+        </button>
+      </div>
+
+      {error && (
+        <div className="alert error" role="alert">
+          {error}
+        </div>
+      )}
+      {statusMessage && (
+        <p className="muted small" data-testid="jobs-status-message">
+          {statusMessage}
+        </p>
+      )}
+
+      {canSubmitJobs && (
+        <form className="form" onSubmit={(e) => void handleSubmitJob(e)}>
+          <div className="camera-select-group">
+            <label htmlFor={packInputId}>Task Pack (baseline workflow identifier)</label>
+            <input
+              id={packInputId}
+              type="text"
+              value={taskPackId}
+              onChange={(e) => setTaskPackId(e.target.value)}
+              required
+            />
+          </div>
+
+          <div>
+            <span className="muted small">Select 1 or more project assets for job input:</span>
+            {assets.length === 0 ? (
+              <p className="muted small">Upload or capture an asset first to submit a job.</p>
+            ) : (
+              <ul className="list" data-testid="job-asset-selector">
+                {assets.map((asset) => {
+                  const checked = selectedAssetIds.includes(asset.id);
+                  return (
+                    <li key={asset.id} className="project-item">
+                      <label className="checkbox-row">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleAssetSelection(asset.id)}
+                        />
+                        <span>
+                          <strong>{asset.original_filename}</strong>{' '}
+                          <span className="muted small">({asset.sha256.slice(0, 12)})</span>
+                        </span>
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+
+          <div>
+            <button
+              type="submit"
+              disabled={submitting || selectedAssetIds.length === 0 || !taskPackId.trim()}
+            >
+              {submitting ? 'Queueing...' : 'Queue Analysis Job'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      <div className="pairing-devices-block">
+        <h3>Durable Jobs</h3>
+        {jobs.length === 0 ? (
+          <p className="muted small">No analysis jobs queued for this project yet.</p>
+        ) : (
+          <ul className="list" data-testid="jobs-list">
+            {jobs.map((job) => {
+              const isActive = ACTIVE_STATES.has(job.state);
+              const canRetry = job.state === 'failed' || job.state === 'cancelled';
+              const evts = expandedEvents[job.id];
+              return (
+                <li key={job.id} className="job-card">
+                  <div className="row-between">
+                    <div>
+                      <strong>{job.task_pack_id}</strong>{' '}
+                      <span className="muted small">
+                        v{job.task_pack_version} · {job.id}
+                      </span>
+                    </div>
+                    <div className="inline-actions">
+                      <span
+                        className={`pill ${
+                          job.state === 'succeeded'
+                            ? 'indicator-live'
+                            : job.state === 'failed'
+                              ? 'indicator-recording'
+                              : ''
+                        }`}
+                      >
+                        {job.state}
+                      </span>
+                      <span className="muted small">
+                        attempt {job.attempt}/{job.max_attempts}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="progress-row">
+                    <progress value={job.progress.percent} max={100} />
+                    <span className="muted small">
+                      {job.progress.stage} ({job.progress.percent}%)
+                    </span>
+                  </div>
+
+                  {job.error_code && (
+                    <p className="muted small">
+                      Error: {job.error_code} — {job.error_message}
+                    </p>
+                  )}
+
+                  <div className="inline-actions">
+                    {canSubmitJobs && isActive && (
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => void handleCancel(job.id)}
+                      >
+                        Cancel
+                      </button>
+                    )}
+                    {canSubmitJobs && canRetry && (
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => void handleRetry(job.id)}
+                      >
+                        Retry
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => void handleToggleEvents(job.id)}
+                    >
+                      {evts ? 'Hide Events' : 'Event History'}
+                    </button>
+                  </div>
+
+                  {evts && (
+                    <ul className="list" data-testid={`job-events-${job.id}`}>
+                      {evts.map((ev) => (
+                        <li key={ev.id} className="project-item small">
+                          <span>
+                            #{ev.sequence} {ev.event_type} ({ev.message_code})
+                          </span>
+                          <span className="muted">{ev.progress_percent ?? 0}%</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    </section>
+  );
+}

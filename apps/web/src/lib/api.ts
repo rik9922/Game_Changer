@@ -1,9 +1,13 @@
 import type {
+  AnalysisJob,
+  AnalysisJobListResponse,
+  AnalysisResult,
   AssignableWorkspaceRole,
   AuditEvent,
   AuditEventListResponse,
   CaptureSession,
   CaptureSessionListResponse,
+  CreateAnalysisJobRequest,
   CreateCaptureSessionRequest,
   CreatePairingSessionRequest,
   Device,
@@ -15,6 +19,8 @@ import type {
   ExchangePairingTokenResponse,
   FinalizeUploadResponse,
   HealthReadyResponse,
+  JobEvent,
+  JobEventListResponse,
   MeResponse,
   MediaAsset,
   MediaAssetListResponse,
@@ -341,5 +347,67 @@ export async function getPairedDeviceMe(deviceToken: string): Promise<DeviceMeRe
   const res = await requestJson<DeviceMeResponse>('/api/v1/device/me', {
     deviceToken
   });
+  return res.data;
+}
+
+export async function createAnalysisJob(
+  projectId: string,
+  body: CreateAnalysisJobRequest
+): Promise<AnalysisJob> {
+  const res = await requestJson<AnalysisJob>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/analysis-jobs`,
+    {
+      method: 'POST',
+      body: JSON.stringify(body)
+    }
+  );
+  return res.data;
+}
+
+export async function listProjectAnalysisJobs(projectId: string): Promise<AnalysisJob[]> {
+  const res = await requestJson<AnalysisJobListResponse>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/analysis-jobs`
+  );
+  return res.data.jobs;
+}
+
+export async function getAnalysisJob(jobId: string): Promise<AnalysisJob> {
+  const res = await requestJson<AnalysisJob>(`/api/v1/analysis-jobs/${encodeURIComponent(jobId)}`);
+  return res.data;
+}
+
+export async function listJobEvents(jobId: string): Promise<JobEvent[]> {
+  const res = await requestJson<JobEventListResponse>(
+    `/api/v1/analysis-jobs/${encodeURIComponent(jobId)}/events`
+  );
+  return res.data.events;
+}
+
+export async function cancelAnalysisJob(jobId: string): Promise<AnalysisJob> {
+  const res = await requestJson<AnalysisJob>(
+    `/api/v1/analysis-jobs/${encodeURIComponent(jobId)}/cancel`,
+    {
+      method: 'POST',
+      body: JSON.stringify({})
+    }
+  );
+  return res.data;
+}
+
+export async function retryAnalysisJob(jobId: string): Promise<AnalysisJob> {
+  const res = await requestJson<AnalysisJob>(
+    `/api/v1/analysis-jobs/${encodeURIComponent(jobId)}/retry`,
+    {
+      method: 'POST',
+      body: JSON.stringify({})
+    }
+  );
+  return res.data;
+}
+
+export async function getAnalysisResult(resultId: string): Promise<AnalysisResult> {
+  const res = await requestJson<AnalysisResult>(
+    `/api/v1/analysis-results/${encodeURIComponent(resultId)}`
+  );
   return res.data;
 }

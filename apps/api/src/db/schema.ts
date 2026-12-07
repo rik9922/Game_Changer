@@ -220,3 +220,92 @@ export const deviceSessions = pgTable('device_sessions', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow()
 });
+
+export const analysisJobs = pgTable('analysis_jobs', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .notNull()
+    .references(() => workspaces.id, { onDelete: 'cascade' }),
+  projectId: text('project_id')
+    .notNull()
+    .references(() => projects.id, { onDelete: 'cascade' }),
+  taskPackId: text('task_pack_id').notNull(),
+  taskPackVersion: text('task_pack_version').notNull(),
+  requestedBy: text('requested_by')
+    .notNull()
+    .references(() => users.id, { onDelete: 'restrict' }),
+  idempotencyKey: text('idempotency_key'),
+  state: text('state').notNull().default('queued'),
+  priority: integer('priority').notNull().default(0),
+  parametersJson: jsonb('parameters_json').$type<Record<string, unknown>>().notNull().default({}),
+  inputManifestJson: jsonb('input_manifest_json')
+    .$type<Array<Record<string, unknown>>>()
+    .notNull()
+    .default([]),
+  progressStage: text('progress_stage').notNull().default('queued'),
+  progressPercent: integer('progress_percent').notNull().default(0),
+  workerId: text('worker_id'),
+  leaseToken: text('lease_token'),
+  leaseExpiresAt: timestamp('lease_expires_at', { withTimezone: true }),
+  heartbeatAt: timestamp('heartbeat_at', { withTimezone: true }),
+  nextRunAt: timestamp('next_run_at', { withTimezone: true }).notNull().defaultNow(),
+  timeoutSeconds: integer('timeout_seconds').notNull().default(300),
+  attempt: integer('attempt').notNull().default(0),
+  maxAttempts: integer('max_attempts').notNull().default(3),
+  errorCode: text('error_code'),
+  errorMessage: text('error_message'),
+  cancelRequestedAt: timestamp('cancel_requested_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  startedAt: timestamp('started_at', { withTimezone: true }),
+  finishedAt: timestamp('finished_at', { withTimezone: true })
+});
+
+export const jobInputs = pgTable(
+  'job_inputs',
+  {
+    jobId: text('job_id')
+      .notNull()
+      .references(() => analysisJobs.id, { onDelete: 'cascade' }),
+    mediaAssetId: text('media_asset_id')
+      .notNull()
+      .references(() => mediaAssets.id, { onDelete: 'restrict' }),
+    role: text('role').notNull().default('primary'),
+    inputOrder: integer('input_order').notNull().default(0)
+  },
+  (table) => [primaryKey({ columns: [table.jobId, table.mediaAssetId] })]
+);
+
+export const jobEvents = pgTable('job_events', {
+  id: text('id').primaryKey(),
+  jobId: text('job_id')
+    .notNull()
+    .references(() => analysisJobs.id, { onDelete: 'cascade' }),
+  sequence: integer('sequence').notNull(),
+  eventType: text('event_type').notNull(),
+  progressStage: text('progress_stage'),
+  progressPercent: integer('progress_percent'),
+  messageCode: text('message_code').notNull(),
+  detailsJson: jsonb('details_json').$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const analysisResults = pgTable('analysis_results', {
+  id: text('id').primaryKey(),
+  jobId: text('job_id')
+    .notNull()
+    .unique()
+    .references(() => analysisJobs.id, { onDelete: 'cascade' }),
+  workspaceId: text('workspace_id')
+    .notNull()
+    .references(() => workspaces.id, { onDelete: 'cascade' }),
+  projectId: text('project_id')
+    .notNull()
+    .references(() => projects.id, { onDelete: 'cascade' }),
+  schemaVersion: text('schema_version').notNull().default('1.0'),
+  status: text('status').notNull(),
+  payloadJson: jsonb('payload_json').$type<Record<string, unknown>>().notNull().default({}),
+  qualityJson: jsonb('quality_json').$type<Record<string, unknown>>().notNull().default({}),
+  limitationsJson: jsonb('limitations_json').$type<string[]>().notNull().default([]),
+  executionJson: jsonb('execution_json').$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});

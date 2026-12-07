@@ -76,7 +76,12 @@ export const TransferProgressEventTypeSchema = Type.Union([
   Type.Literal('device.revoked'),
   Type.Literal('upload.initiated'),
   Type.Literal('upload.chunk_received'),
-  Type.Literal('upload.completed')
+  Type.Literal('upload.completed'),
+  Type.Literal('job.queued'),
+  Type.Literal('job.progress'),
+  Type.Literal('job.completed'),
+  Type.Literal('job.failed'),
+  Type.Literal('job.cancelled')
 ]);
 
 export const TransferProgressEventSchema = Type.Object({
