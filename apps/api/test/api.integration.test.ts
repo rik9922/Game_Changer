@@ -79,7 +79,10 @@ beforeAll(async () => {
     migrationsDir,
     sessionSecret: 'test-session-secret-with-more-than-32-chars',
     minFreeDiskMb: 1,
-    logLevel: 'silent'
+    logLevel: 'silent',
+    nodeName: 'test-node',
+    shutdownTimeoutMs: 5000,
+    workerHeartbeatStaleMs: 30000
   };
 
   const mediaStorage = new LocalFilesystemMediaStorage(tempVarRoot);

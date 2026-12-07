@@ -41,5 +41,14 @@ db-seed:
 health:
     pnpm health
 
+dev-start:
+    pnpm dev:start
+
+dev-stop:
+    pnpm dev:stop
+
+diagnostics:
+    pnpm diagnostics
+
 security:
     gitleaks detect --no-banner --source .

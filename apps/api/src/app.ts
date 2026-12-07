@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import type { Writable } from 'node:stream';
 import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
@@ -21,25 +22,34 @@ export interface BuildAppDeps {
   db: AppDb;
   pool: Pool;
   mediaStorage: MediaStorageAdapter;
+  loggerStream?: Writable;
 }
 
 export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
+  const loggerOptions = {
+    level: deps.config.logLevel,
+    redact: [
+      'req.headers.cookie',
+      'req.headers["x-csrf-token"]',
+      'req.headers.authorization',
+      '*.password',
+      '*.passwordHash',
+      '*.token',
+      '*.csrfToken',
+      '*.sessionSecret',
+      '*.databaseUrl'
+    ],
+    ...(deps.loggerStream ? { stream: deps.loggerStream } : {})
+  };
+
   const app = Fastify({
     genReqId: () => `req_${crypto.randomUUID()}`,
-    logger:
-      deps.config.nodeEnv === 'test'
-        ? false
-        : {
-            level: deps.config.logLevel,
-            redact: [
-              'req.headers.cookie',
-              'req.headers["x-csrf-token"]',
-              '*.password',
-              '*.token',
-              '*.sessionSecret'
-            ]
-          }
+    logger: deps.config.nodeEnv === 'test' && !deps.loggerStream ? false : loggerOptions
   }).withTypeProvider<TypeBoxTypeProvider>();
+
+  app.addHook('onSend', async (request, reply) => {
+    reply.header('x-request-id', request.id);
+  });
 
   await app.register(cookie);
   await app.register(cors, {
@@ -93,7 +103,8 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
   await app.register(healthRoutes, {
     config: deps.config,
     pool: deps.pool,
-    mediaStorage: deps.mediaStorage
+    mediaStorage: deps.mediaStorage,
+    requireAuth
   });
 
   await app.register(authRoutes, {

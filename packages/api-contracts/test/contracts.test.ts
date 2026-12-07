@@ -10,7 +10,8 @@ import {
   ErrorEnvelopeSchema,
   HealthLiveResponseSchema,
   HealthReadyResponseSchema,
-  LoginRequestSchema
+  LoginRequestSchema,
+  NodeDiagnosticsResponseSchema
 } from '../src/index.js';
 
 describe('api-contracts TypeBox schemas', () => {
@@ -78,5 +79,30 @@ describe('api-contracts TypeBox schemas', () => {
 
     expect(Value.Check(CreateWorkspaceRequestSchema, { name: 'Lab A' })).toBe(true);
     expect(Value.Check(CreateWorkspaceRequestSchema, { name: '' })).toBe(false);
+  });
+
+  it('validates NodeDiagnosticsResponseSchema', () => {
+    expect(
+      Value.Check(NodeDiagnosticsResponseSchema, {
+        node_name: 'local-node',
+        version: '0.1.0',
+        environment: 'development',
+        uptime_seconds: 12.5,
+        node_version: 'v26.7.0',
+        memory: { rss_bytes: 50000000, heap_used_bytes: 20000000 },
+        database: { status: 'ok', latency_ms: 2.1 },
+        migrations: { applied_count: 1, pending_count: 0 },
+        storage: { writable: true, free_bytes: 100000000, threshold_bytes: 1024 },
+        worker: { status: 'not_configured' },
+        timestamp: '2026-12-07T00:00:00.000Z'
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(NodeDiagnosticsResponseSchema, {
+        node_name: 'local-node',
+        worker: { status: 'bogus' }
+      })
+    ).toBe(false);
   });
 });

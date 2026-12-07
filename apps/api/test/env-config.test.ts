@@ -9,7 +9,7 @@ function makeValidEnv(overrides: Record<string, string | undefined> = {}): NodeJ
     WEB_ORIGIN: 'http://localhost:5173',
     DATABASE_URL: 'postgres://ritik@127.0.0.1:5432/camera_intel_test',
     VAR_ROOT: './var',
-    SESSION_SECRET: '0123456789abcdef0123456789abcdef0123456789abcdef',
+    SESSION_SECRET: 'test-only-secret-'.padEnd(40, 'a'),
     MIN_FREE_DISK_MB: '512',
     LOG_LEVEL: 'info',
     ...overrides
@@ -44,5 +44,30 @@ describe('loadConfig', () => {
     expect(() => loadConfig(makeValidEnv({ API_PORT: '0' }))).toThrow('Invalid API_PORT value');
     expect(() => loadConfig(makeValidEnv({ API_PORT: '99999' }))).toThrow('Invalid API_PORT value');
     expect(() => loadConfig(makeValidEnv({ API_PORT: 'abc' }))).toThrow('Invalid API_PORT value');
+  });
+
+  it('applies safe defaults and rejects out-of-range runtime timeouts', () => {
+    const defaults = loadConfig(makeValidEnv());
+    expect(defaults.nodeName.length).toBeGreaterThan(0);
+    expect(defaults.shutdownTimeoutMs).toBe(10000);
+    expect(defaults.workerHeartbeatStaleMs).toBe(30000);
+
+    const custom = loadConfig(
+      makeValidEnv({
+        NODE_NAME: 'm5-lab-node',
+        SHUTDOWN_TIMEOUT_MS: '5000',
+        WORKER_HEARTBEAT_STALE_MS: '15000'
+      })
+    );
+    expect(custom.nodeName).toBe('m5-lab-node');
+    expect(custom.shutdownTimeoutMs).toBe(5000);
+    expect(custom.workerHeartbeatStaleMs).toBe(15000);
+
+    expect(() => loadConfig(makeValidEnv({ SHUTDOWN_TIMEOUT_MS: '100' }))).toThrow(
+      'Invalid SHUTDOWN_TIMEOUT_MS value'
+    );
+    expect(() => loadConfig(makeValidEnv({ WORKER_HEARTBEAT_STALE_MS: '500' }))).toThrow(
+      'Invalid WORKER_HEARTBEAT_STALE_MS value'
+    );
   });
 });

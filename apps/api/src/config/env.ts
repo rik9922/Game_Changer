@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
@@ -14,6 +15,9 @@ export interface AppConfig {
   sessionSecret: string;
   minFreeDiskMb: number;
   logLevel: string;
+  nodeName: string;
+  shutdownTimeoutMs: number;
+  workerHeartbeatStaleMs: number;
 }
 
 /** Resolve the monorepo root from the current module path. */
@@ -54,6 +58,14 @@ function parsePositiveInt(raw: string, key: string): number {
   return Math.floor(num);
 }
 
+function parseIntInRange(raw: string, key: string, min: number, max: number): number {
+  const num = Number(raw);
+  if (!Number.isInteger(num) || num < min || num > max) {
+    throw new Error(`Invalid ${key} value: ${raw} (expected integer ${min}..${max})`);
+  }
+  return num;
+}
+
 /** Validate and return typed runtime configuration. */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   loadRootEnv();
@@ -70,6 +82,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const varRootRaw = requireNonEmpty(env, 'VAR_ROOT', './var');
   const varRoot = path.isAbsolute(varRootRaw) ? varRootRaw : path.resolve(repoRoot, varRootRaw);
 
+  const nodeName = requireNonEmpty(env, 'NODE_NAME', os.hostname()).slice(0, 120);
+
   return {
     nodeEnv,
     apiHost: requireNonEmpty(env, 'API_HOST', '127.0.0.1'),
@@ -83,6 +97,19 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       requireNonEmpty(env, 'MIN_FREE_DISK_MB', '1024'),
       'MIN_FREE_DISK_MB'
     ),
-    logLevel: requireNonEmpty(env, 'LOG_LEVEL', 'info')
+    logLevel: requireNonEmpty(env, 'LOG_LEVEL', 'info'),
+    nodeName,
+    shutdownTimeoutMs: parseIntInRange(
+      requireNonEmpty(env, 'SHUTDOWN_TIMEOUT_MS', '10000'),
+      'SHUTDOWN_TIMEOUT_MS',
+      500,
+      60000
+    ),
+    workerHeartbeatStaleMs: parseIntInRange(
+      requireNonEmpty(env, 'WORKER_HEARTBEAT_STALE_MS', '30000'),
+      'WORKER_HEARTBEAT_STALE_MS',
+      1000,
+      300000
+    )
   };
 }

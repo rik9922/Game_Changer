@@ -6,8 +6,8 @@
 | Phase | Name | Module(s) | Status | Notes / Pre-existing Baseline Mapping |
 | :--- | :--- | :--- | :--- | :--- |
 | `P00` | Repository Discovery & Baseline | `M00` | `ACCEPTED` | Approved by owner; baseline audited at `1f012cb`. |
-| `P01` | Engineering Foundation | `M01` | `READY_FOR_REVIEW` | Biome lint/format, Python 3.12 `uv`/`ruff`/`pyright`/`pytest`, `.pre-commit-config.yaml`, `justfile`, CI workflow, contract/env tests, and regression docs complete; awaiting owner approval to unlock `P02`. |
-| `P02` | Local Node & Runtime | `M02` | `NOT_STARTED (LOCKED)` | Baseline env validation, Pino logging, `/health/*`, and graceful shutdown exist; still needs worker lifecycle, port-conflict diagnostics, and start/stop/recovery docs. |
+| `P01` | Engineering Foundation | `M01` | `ACCEPTED` | Approved by owner; Biome, Python 3.12 `uv`/`ruff`/`pyright`/`pytest`, `justfile`, CI, contract/env tests, and `.gitleaksignore` complete. |
+| `P02` | Local Node & Runtime | `M02` | `READY_FOR_REVIEW` | Runtime config validation, `startApiServer` port-conflict safety & graceful shutdown, worker heartbeat reader, `x-request-id` correlation IDs, Pino redaction, `/api/v1/node/diagnostics`, lifecycle scripts (`start.sh`/`stop.sh`/`diagnostics.sh`), and `LOCAL_NODE_OPERATIONS.md` complete; awaiting owner approval to unlock `P03`. |
 | `P03` | Identity & Workspace | `M03` | `NOT_STARTED (LOCKED)` | Baseline `scrypt` login, HTTP-only session cookies, CSRF, workspaces/projects, and audit events exist; still needs membership/role endpoints and owner recovery flows. |
 | `P04` | Media Storage & Ingestion | `M04` | `NOT_STARTED (LOCKED)` | Baseline `LocalFilesystemMediaStorage` + `0001_initial_core.sql` tables exist; upload endpoints, streaming chunk promotion, derivatives, and orphan reconciliation are not yet implemented. |
 | `P05` | Camera Capture | `M05` | `NOT_STARTED (LOCKED)` | Not implemented (`apps/web` currently has auth/workspace/project shell only). |

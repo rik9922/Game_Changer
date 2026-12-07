@@ -1,21 +1,24 @@
-import os from 'node:os';
 import {
   type CheckResult,
+  ErrorEnvelopeSchema,
   HealthLiveResponseSchema,
   HealthReadyResponseSchema,
+  NodeDiagnosticsResponseSchema,
   NodeSummaryResponseSchema
 } from '@camera-intel/api-contracts';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
-import type { FastifyPluginAsync } from 'fastify';
+import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import type { AppConfig } from '../../config/env.js';
 import { getMigrationStatus } from '../../db/migrations.js';
+import { readWorkerHeartbeat } from '../../runtime/worker-heartbeat.js';
 import type { MediaStorageAdapter } from '../../storage/media-storage.js';
 
 export interface HealthRoutesOptions {
   config: AppConfig;
   pool: Pool;
   mediaStorage: MediaStorageAdapter;
+  requireAuth: (request: FastifyRequest) => Promise<void>;
 }
 
 export const healthRoutes: FastifyPluginAsync<HealthRoutesOptions> = async (fastify, opts) => {
@@ -113,9 +116,12 @@ export const healthRoutes: FastifyPluginAsync<HealthRoutesOptions> = async (fast
       }
     },
     async () => {
-      const storageReport = await opts.mediaStorage.checkHealth(minFreeBytes);
+      const [storageReport, worker] = await Promise.all([
+        opts.mediaStorage.checkHealth(minFreeBytes),
+        readWorkerHeartbeat(opts.config.varRoot, opts.config.workerHeartbeatStaleMs)
+      ]);
       return {
-        node_name: os.hostname(),
+        node_name: opts.config.nodeName,
         version: '0.1.0',
         environment: opts.config.nodeEnv,
         storage: {
@@ -126,7 +132,78 @@ export const healthRoutes: FastifyPluginAsync<HealthRoutesOptions> = async (fast
         capabilities: {
           media_ingest: true,
           local_auth: true,
-          vision_worker_connected: false
+          vision_worker_connected: worker.status === 'healthy'
+        },
+        timestamp: new Date().toISOString()
+      };
+    }
+  );
+
+  app.get(
+    '/api/v1/node/diagnostics',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        response: {
+          200: NodeDiagnosticsResponseSchema,
+          401: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async () => {
+      const dbStart = performance.now();
+      let dbStatus: 'ok' | 'fail' = 'ok';
+      try {
+        await opts.pool.query('SELECT 1');
+      } catch {
+        dbStatus = 'fail';
+      }
+      const dbLatencyMs = Number((performance.now() - dbStart).toFixed(2));
+
+      let appliedCount = 0;
+      let pendingCount = 0;
+      if (dbStatus === 'ok') {
+        try {
+          const migStatus = await getMigrationStatus(opts.pool, opts.config.migrationsDir);
+          appliedCount = migStatus.applied.length;
+          pendingCount = migStatus.pending.length;
+        } catch {
+          pendingCount = -1;
+        }
+      }
+
+      const [storageReport, worker] = await Promise.all([
+        opts.mediaStorage.checkHealth(minFreeBytes),
+        readWorkerHeartbeat(opts.config.varRoot, opts.config.workerHeartbeatStaleMs)
+      ]);
+      const mem = process.memoryUsage();
+
+      return {
+        node_name: opts.config.nodeName,
+        version: '0.1.0',
+        environment: opts.config.nodeEnv,
+        uptime_seconds: Number(process.uptime().toFixed(2)),
+        node_version: process.version,
+        memory: {
+          rss_bytes: mem.rss,
+          heap_used_bytes: mem.heapUsed
+        },
+        database: {
+          status: dbStatus,
+          latency_ms: dbLatencyMs
+        },
+        migrations: {
+          applied_count: appliedCount,
+          pending_count: pendingCount
+        },
+        storage: {
+          writable: storageReport.writable,
+          free_bytes: storageReport.freeBytes,
+          threshold_bytes: minFreeBytes
+        },
+        worker: {
+          status: worker.status,
+          ...(worker.ageMs !== undefined ? { age_ms: worker.ageMs } : {})
         },
         timestamp: new Date().toISOString()
       };
