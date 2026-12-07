@@ -26,3 +26,4 @@ data/local/
 storage/
 models/weights/
 tmp/
+var/

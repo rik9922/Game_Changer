@@ -24,6 +24,13 @@ The first engineering milestone is the camera-capture and wireless-connectivity 
 8. `docs/poc/POC_05_LOCAL_AI_RUNTIME.md`
 9. `docs/poc/POC_06_COLLABORATION_SYNC.md`
 
+## Full System Design Specification (`docs/system-design/`)
+
+- `docs/system-design/README.md` — Reading order & status definitions
+- `docs/system-design/AGENT_IMPLEMENTATION_GUIDE.md` — Vertical-slice implementation guide
+- `docs/system-design/DIAGRAMS_AND_STATE_MACHINES.md` — Diagrams & state machines
+- `docs/system-design/01_PRODUCT_AND_SCOPE.md` through `15_OPEN_DECISIONS_AND_RESEARCH_REGISTER.md`
+
 ## AI Agent Context Kit
 
 This package gives coding agents the product context, architectural constraints, engineering rules, validation strategy, and working protocol for the Camera Intelligence Platform.
