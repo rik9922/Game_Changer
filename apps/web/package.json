@@ -13,7 +13,8 @@
   "dependencies": {
     "@camera-intel/api-contracts": "workspace:*",
     "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+    "react-dom": "^19.1.0",
+    "uqr": "^0.1.3"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",

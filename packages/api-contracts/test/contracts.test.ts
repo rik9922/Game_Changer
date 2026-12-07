@@ -11,9 +11,14 @@ import {
   CaptureSessionListResponseSchema,
   CaptureSessionSchema,
   CreateCaptureSessionRequestSchema,
+  CreatePairingSessionRequestSchema,
   CreateUploadRequestSchema,
   CreateWorkspaceRequestSchema,
+  DeviceListResponseSchema,
+  DeviceMeResponseSchema,
   ErrorEnvelopeSchema,
+  ExchangePairingTokenRequestSchema,
+  ExchangePairingTokenResponseSchema,
   FinalizeUploadRequestSchema,
   FinalizeUploadResponseSchema,
   HealthLiveResponseSchema,
@@ -21,6 +26,8 @@ import {
   LoginRequestSchema,
   MediaVerifyResponseSchema,
   NodeDiagnosticsResponseSchema,
+  PairingSessionResponseSchema,
+  TransferProgressEventSchema,
   UpdateWorkspaceMemberRoleRequestSchema,
   WorkspaceMemberListResponseSchema
 } from '../src/index.js';
@@ -275,6 +282,103 @@ describe('api-contracts TypeBox schemas', () => {
     expect(
       Value.Check(FinalizeUploadRequestSchema, {
         expected_sha256: 'too-short'
+      })
+    ).toBe(false);
+  });
+
+  it('validates P06 device pairing and transfer progress event contracts', () => {
+    expect(
+      Value.Check(CreatePairingSessionRequestSchema, {
+        project_id: 'prj_1',
+        ttl_seconds: 180
+      })
+    ).toBe(true);
+    expect(
+      Value.Check(CreatePairingSessionRequestSchema, {
+        ttl_seconds: 10
+      })
+    ).toBe(false);
+
+    expect(
+      Value.Check(PairingSessionResponseSchema, {
+        id: 'pair_1',
+        workspace_id: 'ws_1',
+        project_id: 'prj_1',
+        pairing_token: 'tok_sample_1234567890abcdef',
+        pairing_url: 'http://localhost:5173/?pair=tok_sample_1234567890abcdef',
+        state: 'pending',
+        expires_at: '2026-12-07T18:15:00.000Z',
+        created_at: '2026-12-07T18:10:00.000Z'
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(ExchangePairingTokenRequestSchema, {
+        pairing_token: 'tok_sample_1234567890abcdef',
+        device_label: 'Field Phone',
+        platform: 'iOS',
+        browser: 'Mobile Safari'
+      })
+    ).toBe(true);
+    expect(
+      Value.Check(ExchangePairingTokenRequestSchema, {
+        pairing_token: 'short',
+        device_label: ''
+      })
+    ).toBe(false);
+
+    const validDevice = {
+      id: 'dev_1',
+      workspace_id: 'ws_1',
+      label: 'Field Phone',
+      platform: 'iOS',
+      browser: 'Mobile Safari',
+      capabilities: { camera: true },
+      status: 'active',
+      created_at: '2026-12-07T18:10:00.000Z',
+      last_seen_at: '2026-12-07T18:10:00.000Z',
+      revoked_at: null
+    };
+
+    expect(
+      Value.Check(ExchangePairingTokenResponseSchema, {
+        device: validDevice,
+        device_token: 'devtok_sample_value_only',
+        expires_at: '2026-12-08T18:10:00.000Z',
+        workspace_id: 'ws_1',
+        project_id: null
+      })
+    ).toBe(true);
+
+    expect(Value.Check(DeviceListResponseSchema, { devices: [validDevice] })).toBe(true);
+    expect(
+      Value.Check(DeviceMeResponseSchema, {
+        device: validDevice,
+        workspace_id: 'ws_1',
+        projects: [{ id: 'prj_1', name: 'Batch A', description: null, status: 'active' }]
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(TransferProgressEventSchema, {
+        event_id: 'evt_1',
+        sequence: 1,
+        type: 'upload.chunk_received',
+        occurred_at: '2026-12-07T18:10:05.000Z',
+        workspace_id: 'ws_1',
+        resource_id: 'upl_1',
+        payload: { chunk_index: 0, received_bytes: 512 }
+      })
+    ).toBe(true);
+    expect(
+      Value.Check(TransferProgressEventSchema, {
+        event_id: 'evt_1',
+        sequence: 0,
+        type: 'unknown.event',
+        occurred_at: '2026-12-07T18:10:05.000Z',
+        workspace_id: 'ws_1',
+        resource_id: 'upl_1',
+        payload: {}
       })
     ).toBe(false);
   });

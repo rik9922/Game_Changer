@@ -10,6 +10,8 @@ import type {
 } from '@camera-intel/api-contracts';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { CameraCapturePanel } from './camera/CameraCapturePanel.js';
+import { DevicePairingPanel } from './devices/DevicePairingPanel.js';
+import { MobileCompanionView, PAIRED_DEVICE_STORAGE_KEY } from './devices/MobileCompanionView.js';
 import {
   ApiClientError,
   addWorkspaceMember,
@@ -48,6 +50,18 @@ function getErrorMessage(err: unknown): string {
 }
 
 export function App() {
+  const [initialPairingToken] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return new URLSearchParams(window.location.search).get('pair');
+  });
+  const [companionMode, setCompanionMode] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return Boolean(
+      new URLSearchParams(window.location.search).get('pair') ||
+        window.sessionStorage.getItem(PAIRED_DEVICE_STORAGE_KEY)
+    );
+  });
+
   const [healthLoading, setHealthLoading] = useState(true);
   const [healthError, setHealthError] = useState<string | null>(null);
   const [readyState, setReadyState] = useState<HealthReadyResponse | null>(null);
@@ -364,6 +378,15 @@ export function App() {
     }
   }
 
+  if (companionMode) {
+    return (
+      <MobileCompanionView
+        initialPairingToken={initialPairingToken}
+        onExitCompanion={() => setCompanionMode(false)}
+      />
+    );
+  }
+
   return (
     <div className="container">
       <header className="header">
@@ -624,6 +647,15 @@ export function App() {
         </section>
       )}
 
+      {user && selectedWorkspaceId && (
+        <DevicePairingPanel
+          workspaceId={selectedWorkspaceId}
+          projectId={selectedProjectId}
+          canManageDevices={selectedWorkspace?.role !== 'viewer'}
+          onTransferCompleted={() => loadAssets(selectedProjectId)}
+        />
+      )}
+
       {user && selectedProjectId && selectedWorkspace?.role !== 'viewer' && (
         <CameraCapturePanel
           projectId={selectedProjectId}
@@ -691,8 +723,8 @@ export function App() {
       )}
 
       <footer className="card muted small">
-        <strong>P05</strong> local browser camera capture active · Wireless device pairing will be
-        added in <strong>P06</strong>.
+        <strong>P06</strong> wireless device pairing & resumable transfer active · Job orchestration
+        will be added in <strong>P07</strong>.
       </footer>
     </div>
   );

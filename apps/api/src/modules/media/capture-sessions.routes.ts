@@ -16,12 +16,14 @@ import { AppError } from '../../common/errors.js';
 import type { AppDb } from '../../db/client.js';
 import { auditEvents, captureSessions, memberships, projects } from '../../db/schema.js';
 import { getAuthContext } from '../auth/auth.plugin.js';
+import { type ActorContext, getActorContext } from '../devices/device-auth.js';
 import { canCreateProject } from '../workspaces/workspaces.policy.js';
 import { normalizeRole } from '../workspaces/workspaces.routes.js';
 
 export interface CaptureSessionRoutesOptions {
   db: AppDb;
   requireAuth: (request: FastifyRequest) => Promise<void>;
+  requireUserOrDeviceAuth?: (request: FastifyRequest) => Promise<void>;
 }
 
 function serializeCaptureSession(row: typeof captureSessions.$inferSelect): CaptureSession {
@@ -66,11 +68,72 @@ async function requireProjectMembership(
   return { project: row.project, role: normalizeRole(row.role) };
 }
 
-async function requireCaptureSessionMembership(
+async function requireProjectAccessForActor(
+  db: AppDb,
+  projectId: string,
+  actor: ActorContext
+): Promise<{
+  project: typeof projects.$inferSelect;
+  role: WorkspaceRole;
+  actorUserId: string;
+  deviceId: string | null;
+}> {
+  if (actor.kind === 'device') {
+    const rows = await db
+      .select()
+      .from(projects)
+      .where(and(eq(projects.id, projectId), eq(projects.workspaceId, actor.workspaceId)))
+      .limit(1);
+
+    const project = rows[0];
+    if (!project) {
+      throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Project not found');
+    }
+    return {
+      project,
+      role: 'member',
+      actorUserId: actor.actorUserId,
+      deviceId: actor.deviceId
+    };
+  }
+
+  const access = await requireProjectMembership(db, projectId, actor.userId);
+  return {
+    ...access,
+    actorUserId: actor.userId,
+    deviceId: null
+  };
+}
+
+async function requireCaptureSessionForActor(
   db: AppDb,
   sessionId: string,
-  userId: string
-): Promise<{ session: typeof captureSessions.$inferSelect; role: WorkspaceRole }> {
+  actor: ActorContext
+): Promise<{
+  session: typeof captureSessions.$inferSelect;
+  role: WorkspaceRole;
+  actorUserId: string;
+}> {
+  if (actor.kind === 'device') {
+    const rows = await db
+      .select()
+      .from(captureSessions)
+      .where(
+        and(eq(captureSessions.id, sessionId), eq(captureSessions.workspaceId, actor.workspaceId))
+      )
+      .limit(1);
+
+    const session = rows[0];
+    if (!session) {
+      throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Capture session not found');
+    }
+    return {
+      session,
+      role: 'member',
+      actorUserId: actor.actorUserId
+    };
+  }
+
   const rows = await db
     .select({
       session: captureSessions,
@@ -81,7 +144,7 @@ async function requireCaptureSessionMembership(
       memberships,
       and(
         eq(memberships.workspaceId, captureSessions.workspaceId),
-        eq(memberships.userId, userId),
+        eq(memberships.userId, actor.userId),
         eq(memberships.status, 'active')
       )
     )
@@ -92,7 +155,11 @@ async function requireCaptureSessionMembership(
   if (!row) {
     throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Capture session not found');
   }
-  return { session: row.session, role: normalizeRole(row.role) };
+  return {
+    session: row.session,
+    role: normalizeRole(row.role),
+    actorUserId: actor.userId
+  };
 }
 
 export const captureSessionRoutes: FastifyPluginAsync<CaptureSessionRoutesOptions> = async (
@@ -100,11 +167,12 @@ export const captureSessionRoutes: FastifyPluginAsync<CaptureSessionRoutesOption
   opts
 ) => {
   const app = fastify.withTypeProvider<TypeBoxTypeProvider>();
+  const actorPreHandler = opts.requireUserOrDeviceAuth ?? opts.requireAuth;
 
   app.post(
     '/api/v1/projects/:projectId/capture-sessions',
     {
-      preHandler: opts.requireAuth,
+      preHandler: actorPreHandler,
       schema: {
         params: Type.Object({ projectId: Type.String({ minLength: 1 }) }),
         body: Type.Optional(CreateCaptureSessionRequestSchema),
@@ -118,19 +186,20 @@ export const captureSessionRoutes: FastifyPluginAsync<CaptureSessionRoutesOption
       }
     },
     async (request, reply) => {
-      const auth = getAuthContext(request);
-      const { project, role } = await requireProjectMembership(
-        opts.db,
-        request.params.projectId,
-        auth.user.id
-      );
+      const actor = getActorContext(request);
+      const {
+        project,
+        role,
+        actorUserId,
+        deviceId: pairedDeviceId
+      } = await requireProjectAccessForActor(opts.db, request.params.projectId, actor);
 
       if (!canCreateProject(role)) {
         throw new AppError(403, 'FORBIDDEN', 'Viewers cannot start capture sessions');
       }
 
       const sessionId = `cap_${crypto.randomUUID()}`;
-      const deviceId = request.body?.device_id ?? null;
+      const deviceId = pairedDeviceId ?? request.body?.device_id ?? null;
       const captureContext = request.body?.capture_context ?? {};
       const now = new Date();
 
@@ -142,7 +211,7 @@ export const captureSessionRoutes: FastifyPluginAsync<CaptureSessionRoutesOption
             workspaceId: project.workspaceId,
             projectId: project.id,
             deviceId,
-            operatorUserId: auth.user.id,
+            operatorUserId: actorUserId,
             startedAt: now,
             endedAt: null,
             captureContextJson: captureContext
@@ -152,7 +221,7 @@ export const captureSessionRoutes: FastifyPluginAsync<CaptureSessionRoutesOption
         await tx.insert(auditEvents).values({
           id: `aud_${crypto.randomUUID()}`,
           workspaceId: project.workspaceId,
-          actorUserId: auth.user.id,
+          actorUserId,
           action: 'capture.session.started',
           resourceType: 'capture_session',
           resourceId: sessionId,
@@ -207,7 +276,7 @@ export const captureSessionRoutes: FastifyPluginAsync<CaptureSessionRoutesOption
   app.post(
     '/api/v1/capture-sessions/:sessionId/end',
     {
-      preHandler: opts.requireAuth,
+      preHandler: actorPreHandler,
       schema: {
         params: Type.Object({ sessionId: Type.String({ minLength: 1 }) }),
         body: Type.Optional(EndCaptureSessionRequestSchema),
@@ -221,12 +290,12 @@ export const captureSessionRoutes: FastifyPluginAsync<CaptureSessionRoutesOption
       }
     },
     async (request) => {
-      const auth = getAuthContext(request);
-      const { session: existing, role } = await requireCaptureSessionMembership(
-        opts.db,
-        request.params.sessionId,
-        auth.user.id
-      );
+      const actor = getActorContext(request);
+      const {
+        session: existing,
+        role,
+        actorUserId
+      } = await requireCaptureSessionForActor(opts.db, request.params.sessionId, actor);
 
       if (!canCreateProject(role)) {
         throw new AppError(403, 'FORBIDDEN', 'Viewers cannot end capture sessions');
@@ -250,7 +319,7 @@ export const captureSessionRoutes: FastifyPluginAsync<CaptureSessionRoutesOption
         await tx.insert(auditEvents).values({
           id: `aud_${crypto.randomUUID()}`,
           workspaceId: existing.workspaceId,
-          actorUserId: auth.user.id,
+          actorUserId,
           action: 'capture.session.ended',
           resourceType: 'capture_session',
           resourceId: existing.id,

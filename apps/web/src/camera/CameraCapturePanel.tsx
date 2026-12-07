@@ -5,6 +5,7 @@ import {
   startCaptureSession,
   uploadProjectFile
 } from '../lib/api.js';
+import { ResumableUploadHttpError } from '../transfer/resumable-upload.js';
 import {
   type CameraErrorInfo,
   type ImageQualityReport,
@@ -18,6 +19,7 @@ import {
 
 export interface CameraCapturePanelProps {
   projectId: string;
+  deviceToken?: string;
   onAssetSaved: () => Promise<void> | void;
 }
 
@@ -46,7 +48,7 @@ function formatDurationMs(ms: number): string {
 }
 
 function getErrorText(err: unknown): string {
-  if (err instanceof ApiClientError) {
+  if (err instanceof ApiClientError || err instanceof ResumableUploadHttpError) {
     return `${err.message} (${err.code})`;
   }
   if (err instanceof Error) {
@@ -55,7 +57,11 @@ function getErrorText(err: unknown): string {
   return 'Unexpected error';
 }
 
-export function CameraCapturePanel({ projectId, onAssetSaved }: CameraCapturePanelProps) {
+export function CameraCapturePanel({
+  projectId,
+  deviceToken,
+  onAssetSaved
+}: CameraCapturePanelProps) {
   const deviceSelectId = useId();
   const fallbackInputId = useId();
 
@@ -91,6 +97,16 @@ export function CameraCapturePanel({ projectId, onAssetSaved }: CameraCapturePan
   );
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [interruptedUpload, setInterruptedUpload] = useState<{
+    uploadId: string;
+    file: File;
+    captureSessionId?: string;
+    width?: number;
+    height?: number;
+    durationMs?: number;
+    capturedAt: string;
+    metadata: Record<string, unknown>;
+  } | null>(null);
 
   const clearRecordingTimer = useCallback(() => {
     if (recordingTimerRef.current !== null) {
@@ -139,10 +155,10 @@ export function CameraCapturePanel({ projectId, onAssetSaved }: CameraCapturePan
       if (endSession && captureSessionIdRef.current) {
         const sessionToEnd = captureSessionIdRef.current;
         captureSessionIdRef.current = null;
-        void endCaptureSession(sessionToEnd).catch(() => undefined);
+        void endCaptureSession(sessionToEnd, {}, deviceToken).catch(() => undefined);
       }
     },
-    [clearRecordingTimer]
+    [clearRecordingTimer, deviceToken]
   );
 
   // Release camera tracks and capture sessions on page hide or component unmount
@@ -164,6 +180,7 @@ export function CameraCapturePanel({ projectId, onAssetSaved }: CameraCapturePan
       activeProjectIdRef.current = projectId;
       stopCameraResources(true);
       clearPendingCapture();
+      setInterruptedUpload(null);
     }
   }, [clearPendingCapture, projectId, stopCameraResources]);
 
@@ -454,20 +471,36 @@ export function CameraCapturePanel({ projectId, onAssetSaved }: CameraCapturePan
     setSaving(true);
     setSaveError(null);
     setSaveMessage(null);
+    setInterruptedUpload(null);
     setUploadProgress({ loaded: 0, total: pendingCapture.blob.size });
 
+    let createdUploadId: string | undefined;
+    let activeCaptureSessionId = captureSessionIdRef.current;
+    let captureFile: File | null = null;
+    const captureMeta: Record<string, unknown> = {
+      source: deviceToken ? 'paired_device_camera' : 'web_camera',
+      capture_kind: pendingCapture.kind,
+      device_label: activeDeviceLabel || 'unknown',
+      facing_mode: facingMode,
+      ...(pendingCapture.qualityReport ? { quality_report: pendingCapture.qualityReport } : {}),
+      user_agent: typeof navigator !== 'undefined' ? navigator.userAgent : ''
+    };
+
     try {
-      let captureSessionId = captureSessionIdRef.current;
-      if (!captureSessionId) {
-        const session = await startCaptureSession(projectId, {
-          device_id: activeDeviceLabel || selectedDeviceId || 'web-camera',
-          capture_context: {
-            source: 'web_camera',
-            facing_mode: facingMode,
-            device_count: devices.length
-          }
-        });
-        captureSessionId = session.id;
+      if (!activeCaptureSessionId) {
+        const session = await startCaptureSession(
+          projectId,
+          {
+            device_id: activeDeviceLabel || selectedDeviceId || 'web-camera',
+            capture_context: {
+              source: deviceToken ? 'paired_device_camera' : 'web_camera',
+              facing_mode: facingMode,
+              device_count: devices.length
+            }
+          },
+          deviceToken
+        );
+        activeCaptureSessionId = session.id;
         captureSessionIdRef.current = session.id;
       }
 
@@ -476,29 +509,75 @@ export function CameraCapturePanel({ projectId, onAssetSaved }: CameraCapturePan
         pendingCapture.mimeType,
         pendingCapture.capturedAt
       );
-      const file = new File([pendingCapture.blob], filename, { type: pendingCapture.mimeType });
-      const result = await uploadProjectFile(projectId, file, {
-        captureSessionId,
+      captureFile = new File([pendingCapture.blob], filename, { type: pendingCapture.mimeType });
+      const result = await uploadProjectFile(projectId, captureFile, {
+        captureSessionId: activeCaptureSessionId,
         width: pendingCapture.width,
         height: pendingCapture.height,
         durationMs: pendingCapture.kind === 'video' ? pendingCapture.durationMs : undefined,
         capturedAt: pendingCapture.capturedAt,
-        metadata: {
-          source: 'web_camera',
-          capture_kind: pendingCapture.kind,
-          device_label: activeDeviceLabel || 'unknown',
-          facing_mode: facingMode,
-          ...(pendingCapture.qualityReport ? { quality_report: pendingCapture.qualityReport } : {}),
-          user_agent: typeof navigator !== 'undefined' ? navigator.userAgent : ''
+        deviceToken,
+        metadata: captureMeta,
+        onUploadSessionCreated: (uploadId) => {
+          createdUploadId = uploadId;
         },
         onProgress: (loaded, total) => setUploadProgress({ loaded, total })
       });
 
       clearPendingCapture();
+      setInterruptedUpload(null);
       setSaveMessage(
         result.duplicate
           ? `Captured frame matched existing asset ${result.asset.id}`
           : `Saved capture ${result.asset.original_filename} (sha256:${result.asset.sha256.slice(0, 12)})`
+      );
+      await onAssetSaved();
+    } catch (err) {
+      if (createdUploadId && captureFile) {
+        setInterruptedUpload({
+          uploadId: createdUploadId,
+          file: captureFile,
+          captureSessionId: activeCaptureSessionId ?? undefined,
+          width: pendingCapture.width,
+          height: pendingCapture.height,
+          durationMs: pendingCapture.kind === 'video' ? pendingCapture.durationMs : undefined,
+          capturedAt: pendingCapture.capturedAt,
+          metadata: captureMeta
+        });
+      }
+      setSaveError(getErrorText(err));
+    } finally {
+      setSaving(false);
+      setUploadProgress(null);
+    }
+  };
+
+  const handleResumeInterruptedUpload = async () => {
+    if (!interruptedUpload) return;
+    setSaving(true);
+    setSaveError(null);
+    setSaveMessage(null);
+    setUploadProgress({ loaded: 0, total: interruptedUpload.file.size });
+
+    try {
+      const result = await uploadProjectFile(projectId, interruptedUpload.file, {
+        existingUploadId: interruptedUpload.uploadId,
+        captureSessionId: interruptedUpload.captureSessionId,
+        width: interruptedUpload.width,
+        height: interruptedUpload.height,
+        durationMs: interruptedUpload.durationMs,
+        capturedAt: interruptedUpload.capturedAt,
+        deviceToken,
+        metadata: interruptedUpload.metadata,
+        onProgress: (loaded, total) => setUploadProgress({ loaded, total })
+      });
+
+      clearPendingCapture();
+      setInterruptedUpload(null);
+      setSaveMessage(
+        result.duplicate
+          ? `Resumed upload matched existing asset ${result.asset.id}`
+          : `Resumed & saved ${result.asset.original_filename} (sha256:${result.asset.sha256.slice(0, 12)})`
       );
       await onAssetSaved();
     } catch (err) {
@@ -517,27 +596,42 @@ export function CameraCapturePanel({ projectId, onAssetSaved }: CameraCapturePan
     setSaving(true);
     setSaveError(null);
     setSaveMessage(null);
+    setInterruptedUpload(null);
     setUploadProgress({ loaded: 0, total: file.size });
 
+    let createdUploadId: string | undefined;
+    let sessionId: string | undefined;
+    const fallbackAt = new Date().toISOString();
+    const fallbackMeta = {
+      source: deviceToken ? 'paired_device_file_fallback' : 'file_capture_fallback',
+      user_agent: typeof navigator !== 'undefined' ? navigator.userAgent : ''
+    };
+
     try {
-      const session = await startCaptureSession(projectId, {
-        device_id: 'fallback-file-picker',
-        capture_context: {
-          source: 'file_capture_fallback'
-        }
-      });
+      const session = await startCaptureSession(
+        projectId,
+        {
+          device_id: 'fallback-file-picker',
+          capture_context: {
+            source: fallbackMeta.source
+          }
+        },
+        deviceToken
+      );
+      sessionId = session.id;
 
       const result = await uploadProjectFile(projectId, file, {
         captureSessionId: session.id,
-        capturedAt: new Date().toISOString(),
-        metadata: {
-          source: 'file_capture_fallback',
-          user_agent: typeof navigator !== 'undefined' ? navigator.userAgent : ''
+        capturedAt: fallbackAt,
+        deviceToken,
+        metadata: fallbackMeta,
+        onUploadSessionCreated: (uploadId) => {
+          createdUploadId = uploadId;
         },
         onProgress: (loaded, total) => setUploadProgress({ loaded, total })
       });
 
-      await endCaptureSession(session.id).catch(() => undefined);
+      await endCaptureSession(session.id, {}, deviceToken).catch(() => undefined);
       setSaveMessage(
         result.duplicate
           ? `Fallback file matched existing asset ${result.asset.id}`
@@ -545,6 +639,15 @@ export function CameraCapturePanel({ projectId, onAssetSaved }: CameraCapturePan
       );
       await onAssetSaved();
     } catch (err) {
+      if (createdUploadId) {
+        setInterruptedUpload({
+          uploadId: createdUploadId,
+          file,
+          captureSessionId: sessionId,
+          capturedAt: fallbackAt,
+          metadata: fallbackMeta
+        });
+      }
       setSaveError(getErrorText(err));
     } finally {
       setSaving(false);
@@ -770,7 +873,16 @@ export function CameraCapturePanel({ projectId, onAssetSaved }: CameraCapturePan
       )}
       {saveError && (
         <div className="alert error" role="alert">
-          {saveError}
+          <span>{saveError}</span>
+          {interruptedUpload && (
+            <button
+              type="button"
+              onClick={() => void handleResumeInterruptedUpload()}
+              disabled={saving}
+            >
+              Resume Interrupted Upload
+            </button>
+          )}
         </div>
       )}
 

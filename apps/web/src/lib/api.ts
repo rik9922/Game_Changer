@@ -5,8 +5,14 @@ import type {
   CaptureSession,
   CaptureSessionListResponse,
   CreateCaptureSessionRequest,
+  CreatePairingSessionRequest,
+  Device,
+  DeviceListResponse,
+  DeviceMeResponse,
   EndCaptureSessionRequest,
   ErrorEnvelope,
+  ExchangePairingTokenRequest,
+  ExchangePairingTokenResponse,
   FinalizeUploadResponse,
   HealthReadyResponse,
   MeResponse,
@@ -14,16 +20,16 @@ import type {
   MediaAssetListResponse,
   MediaVerifyResponse,
   NodeSummaryResponse,
+  PairingSessionResponse,
   Project,
   ProjectListResponse,
   SessionResponse,
-  UploadChunkResponse,
-  UploadSessionResponse,
   Workspace,
   WorkspaceListResponse,
   WorkspaceMember,
   WorkspaceMemberListResponse
 } from '@camera-intel/api-contracts';
+import { uploadWithResume } from '../transfer/resumable-upload.js';
 
 export class ApiClientError extends Error {
   constructor(
@@ -42,30 +48,36 @@ export function setCsrfToken(token: string | null): void {
   csrfToken = token;
 }
 
+export function getCsrfToken(): string | null {
+  return csrfToken;
+}
+
 async function requestJson<T>(
   path: string,
-  options: RequestInit & { expectedStatuses?: number[] } = {}
+  options: RequestInit & { expectedStatuses?: number[]; deviceToken?: string } = {}
 ): Promise<{ status: number; data: T }> {
-  const headers = new Headers(options.headers);
-  if (options.body && !headers.has('Content-Type')) {
+  const { expectedStatuses, deviceToken, ...fetchOpts } = options;
+  const headers = new Headers(fetchOpts.headers);
+  if (fetchOpts.body && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-  const method = (options.method ?? 'GET').toUpperCase();
-  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && csrfToken) {
+  const method = (fetchOpts.method ?? 'GET').toUpperCase();
+  if (deviceToken) {
+    headers.set('Authorization', `Bearer ${deviceToken}`);
+  } else if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && csrfToken) {
     headers.set('x-csrf-token', csrfToken);
   }
 
   const response = await fetch(path, {
-    ...options,
+    ...fetchOpts,
     headers,
-    credentials: 'include'
+    credentials: deviceToken ? 'omit' : 'include'
   });
 
   const text = await response.text();
   const parsed = text ? (JSON.parse(text) as unknown) : {};
 
-  const allowed = options.expectedStatuses;
-  if (!response.ok && (!allowed || !allowed.includes(response.status))) {
+  if (!response.ok && (!expectedStatuses || !expectedStatuses.includes(response.status))) {
     const errEnv = parsed as Partial<ErrorEnvelope>;
     const code = errEnv.error?.code ?? `HTTP_${response.status}`;
     const message = errEnv.error?.message ?? `Request failed with status ${response.status}`;
@@ -201,18 +213,23 @@ export interface UploadFileOptions {
   durationMs?: number;
   capturedAt?: string;
   metadata?: Record<string, unknown>;
+  deviceToken?: string;
+  existingUploadId?: string;
+  onUploadSessionCreated?: (uploadId: string) => void;
   onProgress?: (uploadedBytes: number, totalBytes: number) => void;
 }
 
 export async function startCaptureSession(
   projectId: string,
-  body: CreateCaptureSessionRequest = {}
+  body: CreateCaptureSessionRequest = {},
+  deviceToken?: string
 ): Promise<CaptureSession> {
   const res = await requestJson<CaptureSession>(
     `/api/v1/projects/${encodeURIComponent(projectId)}/capture-sessions`,
     {
       method: 'POST',
-      body: JSON.stringify(body)
+      body: JSON.stringify(body),
+      deviceToken
     }
   );
   return res.data;
@@ -227,13 +244,15 @@ export async function listCaptureSessions(projectId: string): Promise<CaptureSes
 
 export async function endCaptureSession(
   sessionId: string,
-  body: EndCaptureSessionRequest = {}
+  body: EndCaptureSessionRequest = {},
+  deviceToken?: string
 ): Promise<CaptureSession> {
   const res = await requestJson<CaptureSession>(
     `/api/v1/capture-sessions/${encodeURIComponent(sessionId)}/end`,
     {
       method: 'POST',
-      body: JSON.stringify(body)
+      body: JSON.stringify(body),
+      deviceToken
     }
   );
   return res.data;
@@ -246,61 +265,26 @@ export async function uploadProjectFile(
 ): Promise<FinalizeUploadResponse> {
   const options: UploadFileOptions =
     typeof chunkSizeOrOptions === 'number' ? { chunkSize: chunkSizeOrOptions } : chunkSizeOrOptions;
-  const chunkSize = options.chunkSize ?? 1024 * 1024;
 
-  const initRes = await requestJson<UploadSessionResponse>(
-    `/api/v1/projects/${encodeURIComponent(projectId)}/uploads`,
-    {
-      method: 'POST',
-      body: JSON.stringify({
-        original_filename: file.name,
-        mime_type: file.type || 'application/octet-stream',
-        expected_size: file.size,
-        chunk_size: chunkSize,
-        width: options.width,
-        height: options.height,
-        duration_ms: options.durationMs,
-        captured_at: options.capturedAt,
-        metadata: options.metadata
-      })
-    }
-  );
-
-  const session = initRes.data;
-  options.onProgress?.(0, file.size);
-  let uploadedBytes = 0;
-
-  for (let i = 0; i < session.total_chunks; i++) {
-    const start = i * chunkSize;
-    const end = Math.min(file.size, start + chunkSize);
-    const slice = file.slice(start, end);
-    await requestJson<UploadChunkResponse>(
-      `/api/v1/uploads/${encodeURIComponent(session.id)}/chunks/${i}`,
-      {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/octet-stream' },
-        body: slice
-      }
-    );
-    uploadedBytes = end;
-    options.onProgress?.(uploadedBytes, file.size);
-  }
-
-  const finalRes = await requestJson<FinalizeUploadResponse>(
-    `/api/v1/uploads/${encodeURIComponent(session.id)}/finalize`,
-    {
-      method: 'POST',
-      body: JSON.stringify({
-        ...(options.captureSessionId ? { capture_session_id: options.captureSessionId } : {}),
-        ...(options.width !== undefined ? { width: options.width } : {}),
-        ...(options.height !== undefined ? { height: options.height } : {}),
-        ...(options.durationMs !== undefined ? { duration_ms: options.durationMs } : {}),
-        ...(options.capturedAt ? { captured_at: options.capturedAt } : {}),
-        ...(options.metadata ? { metadata: options.metadata } : {})
-      })
-    }
-  );
-  return finalRes.data;
+  return uploadWithResume({
+    projectId,
+    file,
+    authMode: options.deviceToken
+      ? { kind: 'device', deviceToken: options.deviceToken }
+      : { kind: 'operator', csrfToken },
+    existingUploadId: options.existingUploadId,
+    chunkSize: options.chunkSize,
+    captureSessionId: options.captureSessionId,
+    width: options.width,
+    height: options.height,
+    durationMs: options.durationMs,
+    capturedAt: options.capturedAt,
+    metadata: options.metadata,
+    onUploadSessionCreated: options.onUploadSessionCreated,
+    onProgress: options.onProgress
+      ? (p) => options.onProgress?.(p.uploadedBytes, p.totalBytes)
+      : undefined
+  });
 }
 
 export async function verifyAssetIntegrity(assetId: string): Promise<MediaVerifyResponse> {
@@ -314,4 +298,48 @@ export async function deleteAsset(assetId: string): Promise<void> {
   await requestJson<{ ok: true }>(`/api/v1/assets/${encodeURIComponent(assetId)}`, {
     method: 'DELETE'
   });
+}
+
+export async function createPairingSession(
+  workspaceId: string,
+  body: CreatePairingSessionRequest = {}
+): Promise<PairingSessionResponse> {
+  const res = await requestJson<PairingSessionResponse>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/pairing-sessions`,
+    {
+      method: 'POST',
+      body: JSON.stringify(body)
+    }
+  );
+  return res.data;
+}
+
+export async function exchangePairingToken(
+  body: ExchangePairingTokenRequest
+): Promise<ExchangePairingTokenResponse> {
+  const res = await requestJson<ExchangePairingTokenResponse>('/api/v1/device-pairing/exchange', {
+    method: 'POST',
+    body: JSON.stringify(body)
+  });
+  return res.data;
+}
+
+export async function listWorkspaceDevices(workspaceId: string): Promise<Device[]> {
+  const res = await requestJson<DeviceListResponse>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/devices`
+  );
+  return res.data.devices;
+}
+
+export async function revokeWorkspaceDevice(deviceId: string): Promise<void> {
+  await requestJson<{ ok: true }>(`/api/v1/devices/${encodeURIComponent(deviceId)}`, {
+    method: 'DELETE'
+  });
+}
+
+export async function getPairedDeviceMe(deviceToken: string): Promise<DeviceMeResponse> {
+  const res = await requestJson<DeviceMeResponse>('/api/v1/device/me', {
+    deviceToken
+  });
+  return res.data;
 }

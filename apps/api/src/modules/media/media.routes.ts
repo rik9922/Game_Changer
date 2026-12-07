@@ -34,6 +34,8 @@ import {
 } from '../../db/schema.js';
 import { ChunkSizeExceededError, type MediaStorageAdapter } from '../../storage/media-storage.js';
 import { getAuthContext } from '../auth/auth.plugin.js';
+import { type ActorContext, getActorContext } from '../devices/device-auth.js';
+import type { TransferEventHub } from '../devices/transfer-events.js';
 import { canCreateProject } from '../workspaces/workspaces.policy.js';
 import { normalizeRole } from '../workspaces/workspaces.routes.js';
 import {
@@ -44,11 +46,15 @@ import {
   sanitizeFilename,
   validateMediaSignature
 } from './media-validation.js';
+import type { UploadConcurrencyLimiter } from './upload-concurrency.js';
 
 export interface MediaRoutesOptions {
   db: AppDb;
   mediaStorage: MediaStorageAdapter;
   requireAuth: (request: FastifyRequest) => Promise<void>;
+  requireUserOrDeviceAuth?: (request: FastifyRequest) => Promise<void>;
+  transferHub?: TransferEventHub;
+  concurrencyLimiter?: UploadConcurrencyLimiter;
 }
 
 const UPLOAD_SESSION_TTL_MS = 60 * 60 * 1000;
@@ -120,11 +126,74 @@ async function requireProjectAccess(
   return { project: row.project, role: normalizeRole(row.role) };
 }
 
-async function requireUploadAccess(
+async function requireProjectAccessForActor(
+  db: AppDb,
+  projectId: string,
+  actor: ActorContext
+): Promise<{
+  project: typeof projects.$inferSelect;
+  role: WorkspaceRole;
+  actorUserId: string;
+  deviceId: string | null;
+}> {
+  if (actor.kind === 'device') {
+    const rows = await db
+      .select()
+      .from(projects)
+      .where(and(eq(projects.id, projectId), eq(projects.workspaceId, actor.workspaceId)))
+      .limit(1);
+
+    const project = rows[0];
+    if (!project) {
+      throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Project not found');
+    }
+    return {
+      project,
+      role: 'member',
+      actorUserId: actor.actorUserId,
+      deviceId: actor.deviceId
+    };
+  }
+
+  const access = await requireProjectAccess(db, projectId, actor.userId);
+  return {
+    ...access,
+    actorUserId: actor.userId,
+    deviceId: null
+  };
+}
+
+async function requireUploadAccessForActor(
   db: AppDb,
   uploadId: string,
-  userId: string
-): Promise<{ upload: typeof uploadSessions.$inferSelect; role: WorkspaceRole }> {
+  actor: ActorContext
+): Promise<{
+  upload: typeof uploadSessions.$inferSelect;
+  role: WorkspaceRole;
+  actorUserId: string;
+  deviceId: string | null;
+}> {
+  if (actor.kind === 'device') {
+    const rows = await db
+      .select()
+      .from(uploadSessions)
+      .where(
+        and(eq(uploadSessions.id, uploadId), eq(uploadSessions.workspaceId, actor.workspaceId))
+      )
+      .limit(1);
+
+    const upload = rows[0];
+    if (!upload) {
+      throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Upload session not found');
+    }
+    return {
+      upload,
+      role: 'member',
+      actorUserId: actor.actorUserId,
+      deviceId: actor.deviceId
+    };
+  }
+
   const rows = await db
     .select({
       upload: uploadSessions,
@@ -135,7 +204,7 @@ async function requireUploadAccess(
       memberships,
       and(
         eq(memberships.workspaceId, uploadSessions.workspaceId),
-        eq(memberships.userId, userId),
+        eq(memberships.userId, actor.userId),
         eq(memberships.status, 'active')
       )
     )
@@ -146,7 +215,12 @@ async function requireUploadAccess(
   if (!row) {
     throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Upload session not found');
   }
-  return { upload: row.upload, role: normalizeRole(row.role) };
+  return {
+    upload: row.upload,
+    role: normalizeRole(row.role),
+    actorUserId: actor.userId,
+    deviceId: null
+  };
 }
 
 async function requireAssetAccess(
@@ -184,11 +258,12 @@ function getTotalChunks(expectedSize: number, chunkSize: number): number {
 
 export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastify, opts) => {
   const app = fastify.withTypeProvider<TypeBoxTypeProvider>();
+  const actorPreHandler = opts.requireUserOrDeviceAuth ?? opts.requireAuth;
 
   app.post(
     '/api/v1/projects/:projectId/uploads',
     {
-      preHandler: opts.requireAuth,
+      preHandler: actorPreHandler,
       schema: {
         params: Type.Object({ projectId: Type.String({ minLength: 1 }) }),
         body: CreateUploadRequestSchema,
@@ -203,11 +278,11 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
       }
     },
     async (request, reply) => {
-      const auth = getAuthContext(request);
-      const { project, role } = await requireProjectAccess(
+      const actor = getActorContext(request);
+      const { project, role, actorUserId, deviceId } = await requireProjectAccessForActor(
         opts.db,
         request.params.projectId,
-        auth.user.id
+        actor
       );
 
       if (!canCreateProject(role)) {
@@ -242,6 +317,7 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
       const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
       const now = new Date();
       const expiresAt = new Date(now.getTime() + UPLOAD_SESSION_TTL_MS);
+      const totalChunks = getTotalChunks(request.body.expected_size, request.body.chunk_size);
 
       await opts.db.transaction(async (tx) => {
         await tx.insert(uploadSessions).values({
@@ -249,7 +325,7 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
           workspaceId: project.workspaceId,
           projectId: project.id,
           assetId: null,
-          createdBy: auth.user.id,
+          createdBy: actorUserId,
           uploadTokenHash: tokenHash,
           expectedSize: request.body.expected_size,
           chunkSize: request.body.chunk_size,
@@ -264,16 +340,25 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
         await tx.insert(auditEvents).values({
           id: `aud_${crypto.randomUUID()}`,
           workspaceId: project.workspaceId,
-          actorUserId: auth.user.id,
+          actorUserId,
           action: 'media.upload.initiated',
           resourceType: 'upload_session',
           resourceId: uploadId,
           detailsJson: {
             project_id: project.id,
             mime_type: normalizedMime,
-            expected_size: request.body.expected_size
+            expected_size: request.body.expected_size,
+            ...(deviceId ? { device_id: deviceId } : {})
           }
         });
+      });
+
+      opts.transferHub?.publish(project.workspaceId, 'upload.initiated', uploadId, {
+        project_id: project.id,
+        original_filename: safeName,
+        total_chunks: totalChunks,
+        expected_size: request.body.expected_size,
+        ...(deviceId ? { device_id: deviceId } : {})
       });
 
       reply.code(201);
@@ -286,7 +371,7 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
         mime_type: normalizedMime,
         expected_size: request.body.expected_size,
         chunk_size: request.body.chunk_size,
-        total_chunks: getTotalChunks(request.body.expected_size, request.body.chunk_size),
+        total_chunks: totalChunks,
         received_bytes: 0,
         received_chunks: [],
         state: 'open',
@@ -299,7 +384,7 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
   app.get(
     '/api/v1/uploads/:uploadId',
     {
-      preHandler: opts.requireAuth,
+      preHandler: actorPreHandler,
       schema: {
         params: Type.Object({ uploadId: Type.String({ minLength: 1 }) }),
         response: {
@@ -310,8 +395,8 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
       }
     },
     async (request) => {
-      const auth = getAuthContext(request);
-      const { upload } = await requireUploadAccess(opts.db, request.params.uploadId, auth.user.id);
+      const actor = getActorContext(request);
+      const { upload } = await requireUploadAccessForActor(opts.db, request.params.uploadId, actor);
       const chunks = await opts.db
         .select({ chunkIndex: uploadChunks.chunkIndex })
         .from(uploadChunks)
@@ -340,7 +425,7 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
   app.put(
     '/api/v1/uploads/:uploadId/chunks/:chunkIndex',
     {
-      preHandler: opts.requireAuth,
+      preHandler: actorPreHandler,
       bodyLimit: MAX_CHUNK_BYTES + 4096,
       schema: {
         params: Type.Object({
@@ -355,16 +440,17 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
           404: ErrorEnvelopeSchema,
           409: ErrorEnvelopeSchema,
           410: ErrorEnvelopeSchema,
-          413: ErrorEnvelopeSchema
+          413: ErrorEnvelopeSchema,
+          429: ErrorEnvelopeSchema
         }
       }
     },
-    async (request) => {
-      const auth = getAuthContext(request);
-      const { upload, role } = await requireUploadAccess(
+    async (request, reply) => {
+      const actor = getActorContext(request);
+      const { upload, role, deviceId } = await requireUploadAccessForActor(
         opts.db,
         request.params.uploadId,
-        auth.user.id
+        actor
       );
 
       if (!canCreateProject(role)) {
@@ -390,19 +476,32 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
         throw new AppError(400, 'MISSING_CHUNK_BODY', 'Binary chunk payload is required');
       }
 
+      if (opts.concurrencyLimiter && !opts.concurrencyLimiter.tryAcquire()) {
+        reply.header('Retry-After', '1');
+        throw new AppError(
+          429,
+          'TOO_MANY_CONCURRENT_UPLOADS',
+          'Server upload concurrency limit reached; retry shortly'
+        );
+      }
+
       let storedChunk: { byteSize: number; sha256: string };
       try {
-        storedChunk = await opts.mediaStorage.writeUploadChunk(
-          upload.id,
-          chunkIndex,
-          bodyStream,
-          upload.chunkSize
-        );
-      } catch (err) {
-        if (err instanceof ChunkSizeExceededError) {
-          throw new AppError(413, 'CHUNK_TOO_LARGE', err.message);
+        try {
+          storedChunk = await opts.mediaStorage.writeUploadChunk(
+            upload.id,
+            chunkIndex,
+            bodyStream,
+            upload.chunkSize
+          );
+        } catch (err) {
+          if (err instanceof ChunkSizeExceededError) {
+            throw new AppError(413, 'CHUNK_TOO_LARGE', err.message);
+          }
+          throw err;
         }
-        throw err;
+      } finally {
+        opts.concurrencyLimiter?.release();
       }
 
       if (storedChunk.byteSize <= 0) {
@@ -456,6 +555,15 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
         };
       });
 
+      opts.transferHub?.publish(upload.workspaceId, 'upload.chunk_received', upload.id, {
+        project_id: upload.projectId,
+        chunk_index: chunkIndex,
+        total_chunks: totalChunks,
+        received_bytes: result.receivedBytes,
+        expected_size: upload.expectedSize,
+        ...(deviceId ? { device_id: deviceId } : {})
+      });
+
       return {
         upload_id: upload.id,
         chunk_index: chunkIndex,
@@ -470,7 +578,7 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
   app.post(
     '/api/v1/uploads/:uploadId/finalize',
     {
-      preHandler: opts.requireAuth,
+      preHandler: actorPreHandler,
       schema: {
         params: Type.Object({ uploadId: Type.String({ minLength: 1 }) }),
         body: Type.Optional(FinalizeUploadRequestSchema),
@@ -487,11 +595,11 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
       }
     },
     async (request, reply) => {
-      const auth = getAuthContext(request);
-      const { upload, role } = await requireUploadAccess(
+      const actor = getActorContext(request);
+      const { upload, role, actorUserId, deviceId } = await requireUploadAccessForActor(
         opts.db,
         request.params.uploadId,
-        auth.user.id
+        actor
       );
 
       if (!canCreateProject(role)) {
@@ -607,12 +715,25 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
           await tx.insert(auditEvents).values({
             id: `aud_${crypto.randomUUID()}`,
             workspaceId: upload.workspaceId,
-            actorUserId: auth.user.id,
+            actorUserId,
             action: 'media.asset.duplicate_detected',
             resourceType: 'media_asset',
             resourceId: existingAsset.id,
-            detailsJson: { upload_id: upload.id, sha256: assembled.sha256 }
+            detailsJson: {
+              upload_id: upload.id,
+              sha256: assembled.sha256,
+              ...(deviceId ? { device_id: deviceId } : {})
+            }
           });
+        });
+
+        opts.transferHub?.publish(upload.workspaceId, 'upload.completed', existingAsset.id, {
+          project_id: upload.projectId,
+          asset_id: existingAsset.id,
+          duplicate: true,
+          sha256: assembled.sha256,
+          byte_size: existingAsset.byteSize,
+          ...(deviceId ? { device_id: deviceId } : {})
         });
 
         reply.code(200);
@@ -658,7 +779,7 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
         await tx.insert(auditEvents).values({
           id: `aud_${crypto.randomUUID()}`,
           workspaceId: upload.workspaceId,
-          actorUserId: auth.user.id,
+          actorUserId,
           action: 'media.asset.ingested',
           resourceType: 'media_asset',
           resourceId: assetId,
@@ -666,7 +787,8 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
             upload_id: upload.id,
             capture_session_id: requestedCaptureSessionId,
             sha256: assembled.sha256,
-            byte_size: assembled.byteSize
+            byte_size: assembled.byteSize,
+            ...(deviceId ? { device_id: deviceId } : {})
           }
         });
 
@@ -674,6 +796,15 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
       });
 
       await opts.mediaStorage.cleanupUploadStaging(upload.id).catch(() => undefined);
+
+      opts.transferHub?.publish(upload.workspaceId, 'upload.completed', assetId, {
+        project_id: upload.projectId,
+        asset_id: assetId,
+        duplicate: false,
+        sha256: assembled.sha256,
+        byte_size: assembled.byteSize,
+        ...(deviceId ? { device_id: deviceId } : {})
+      });
 
       reply.code(201);
       return {

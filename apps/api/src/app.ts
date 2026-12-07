@@ -4,6 +4,7 @@ import cookie from '@fastify/cookie';
 import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
+import websocket from '@fastify/websocket';
 import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { AppError, buildErrorEnvelope } from './common/errors.js';
@@ -12,9 +13,16 @@ import type { AppDb } from './db/client.js';
 import { createRequireAuth } from './modules/auth/auth.plugin.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
 import { AuthService } from './modules/auth/auth.service.js';
+import {
+  createRequireDeviceAuth,
+  createRequireUserOrDeviceAuth
+} from './modules/devices/device-auth.js';
+import { devicesRoutes } from './modules/devices/devices.routes.js';
+import { TransferEventHub } from './modules/devices/transfer-events.js';
 import { healthRoutes } from './modules/health/health.routes.js';
 import { captureSessionRoutes } from './modules/media/capture-sessions.routes.js';
 import { mediaRoutes } from './modules/media/media.routes.js';
+import { UploadConcurrencyLimiter } from './modules/media/upload-concurrency.js';
 import { projectRoutes } from './modules/projects/projects.routes.js';
 import { workspaceRoutes } from './modules/workspaces/workspaces.routes.js';
 import type { MediaStorageAdapter } from './storage/media-storage.js';
@@ -25,6 +33,7 @@ export interface BuildAppDeps {
   pool: Pool;
   mediaStorage: MediaStorageAdapter;
   loggerStream?: Writable;
+  maxConcurrentChunkWrites?: number;
 }
 
 export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
@@ -37,6 +46,8 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
       '*.password',
       '*.passwordHash',
       '*.token',
+      '*.device_token',
+      '*.pairing_token',
       '*.csrfToken',
       '*.sessionSecret',
       '*.databaseUrl'
@@ -61,6 +72,7 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
   await app.register(rateLimit, {
     global: false
   });
+  await app.register(websocket);
 
   app.addContentTypeParser('application/octet-stream', (_request, payload, done) => {
     done(null, payload);
@@ -105,6 +117,10 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
 
   const authService = new AuthService(deps.db);
   const requireAuth = createRequireAuth(authService);
+  const requireDeviceAuth = createRequireDeviceAuth(deps.db);
+  const requireUserOrDeviceAuth = createRequireUserOrDeviceAuth(requireAuth, requireDeviceAuth);
+  const transferHub = new TransferEventHub();
+  const concurrencyLimiter = new UploadConcurrencyLimiter(deps.maxConcurrentChunkWrites ?? 4);
 
   await app.register(healthRoutes, {
     config: deps.config,
@@ -132,12 +148,25 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
   await app.register(mediaRoutes, {
     db: deps.db,
     mediaStorage: deps.mediaStorage,
-    requireAuth
+    requireAuth,
+    requireUserOrDeviceAuth,
+    transferHub,
+    concurrencyLimiter
   });
 
   await app.register(captureSessionRoutes, {
     db: deps.db,
-    requireAuth
+    requireAuth,
+    requireUserOrDeviceAuth
+  });
+
+  await app.register(devicesRoutes, {
+    db: deps.db,
+    authService,
+    webOrigin: deps.config.webOrigin,
+    requireAuth,
+    requireDeviceAuth,
+    transferHub
   });
 
   return app;
