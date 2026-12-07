@@ -4,6 +4,7 @@ import {
   CreateUploadRequestSchema,
   DerivativeKindSchema,
   ErrorEnvelopeSchema,
+  FinalizeUploadRequestSchema,
   FinalizeUploadResponseSchema,
   type MediaAsset,
   MediaAssetListResponseSchema,
@@ -23,6 +24,7 @@ import { AppError } from '../../common/errors.js';
 import type { AppDb } from '../../db/client.js';
 import {
   auditEvents,
+  captureSessions,
   mediaAssets,
   mediaDerivatives,
   memberships,
@@ -72,6 +74,7 @@ function serializeAsset(
     id: row.id,
     workspace_id: row.workspaceId,
     project_id: row.projectId,
+    capture_session_id: row.captureSessionId,
     asset_kind: row.assetKind as MediaAsset['asset_kind'],
     original_filename: row.originalFilename,
     mime_type: row.mimeType,
@@ -470,16 +473,7 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
       preHandler: opts.requireAuth,
       schema: {
         params: Type.Object({ uploadId: Type.String({ minLength: 1 }) }),
-        body: Type.Optional(
-          Type.Object({
-            expected_sha256: Type.Optional(Type.String({ minLength: 64, maxLength: 64 })),
-            width: Type.Optional(Type.Integer({ minimum: 1 })),
-            height: Type.Optional(Type.Integer({ minimum: 1 })),
-            duration_ms: Type.Optional(Type.Integer({ minimum: 0 })),
-            captured_at: Type.Optional(Type.String()),
-            metadata: Type.Optional(Type.Record(Type.String(), Type.Unknown()))
-          })
-        ),
+        body: Type.Optional(FinalizeUploadRequestSchema),
         response: {
           200: FinalizeUploadResponseSchema,
           201: FinalizeUploadResponseSchema,
@@ -533,6 +527,25 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
       const spec = getAllowedMediaSpec(upload.mimeType);
       if (!spec) {
         throw new AppError(400, 'UNSUPPORTED_MEDIA_TYPE', 'Unsupported media MIME type');
+      }
+
+      const requestedCaptureSessionId = request.body?.capture_session_id ?? null;
+      if (requestedCaptureSessionId) {
+        const capRows = await opts.db
+          .select({ id: captureSessions.id })
+          .from(captureSessions)
+          .where(
+            and(
+              eq(captureSessions.id, requestedCaptureSessionId),
+              eq(captureSessions.projectId, upload.projectId),
+              eq(captureSessions.workspaceId, upload.workspaceId)
+            )
+          )
+          .limit(1);
+
+        if (capRows.length === 0) {
+          throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Capture session not found');
+        }
       }
 
       await opts.db
@@ -620,7 +633,7 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
             id: assetId,
             workspaceId: upload.workspaceId,
             projectId: upload.projectId,
-            captureSessionId: null,
+            captureSessionId: requestedCaptureSessionId,
             parentAssetId: null,
             assetKind: spec.assetKind,
             storageKey,
@@ -651,6 +664,7 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
           resourceId: assetId,
           detailsJson: {
             upload_id: upload.id,
+            capture_session_id: requestedCaptureSessionId,
             sha256: assembled.sha256,
             byte_size: assembled.byteSize
           }

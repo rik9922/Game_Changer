@@ -193,3 +193,111 @@ button:disabled {
   background: #1e293b;
   color: #cbd5e1;
 }
+
+.indicator-live {
+  background: rgba(16, 185, 129, 0.2);
+  color: #6ee7b7;
+  border: 1px solid rgba(16, 185, 129, 0.45);
+}
+
+.indicator-recording {
+  background: rgba(239, 68, 68, 0.22);
+  color: #fecaca;
+  border: 1px solid rgba(239, 68, 68, 0.55);
+}
+
+.btn-danger {
+  background: #dc2626;
+}
+
+.alert.warn,
+.alert.warn-list {
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #fde68a;
+}
+
+.alert.warn-list {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0.75rem 0;
+  padding: 0.65rem 1.25rem;
+}
+
+.camera-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+}
+
+.camera-select-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+}
+
+.camera-stage {
+  margin-top: 0.85rem;
+  display: grid;
+  gap: 0.65rem;
+}
+
+.camera-video,
+.camera-preview-media {
+  width: 100%;
+  max-height: 360px;
+  background: #020617;
+  border: 1px solid #1e293b;
+  border-radius: 8px;
+  object-fit: contain;
+}
+
+.capture-preview {
+  margin-top: 0.9rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid #1e293b;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.progress-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.65rem;
+}
+
+progress {
+  flex: 1;
+  height: 0.65rem;
+}
+
+.fallback-box {
+  margin-top: 0.9rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: 6px;
+  background: #0f172a;
+  border: 1px solid #1e293b;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.fallback-box.emphasized {
+  border-color: rgba(245, 158, 11, 0.6);
+}
+
+:where(button, input, select):focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 2px;
+}
+
+@media (pointer: coarse) {
+  button,
+  input,
+  select {
+    min-block-size: 44px;
+  }
+}

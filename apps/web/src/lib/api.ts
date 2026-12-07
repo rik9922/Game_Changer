@@ -2,6 +2,10 @@ import type {
   AssignableWorkspaceRole,
   AuditEvent,
   AuditEventListResponse,
+  CaptureSession,
+  CaptureSessionListResponse,
+  CreateCaptureSessionRequest,
+  EndCaptureSessionRequest,
   ErrorEnvelope,
   FinalizeUploadResponse,
   HealthReadyResponse,
@@ -189,11 +193,61 @@ export async function listProjectAssets(projectId: string): Promise<MediaAsset[]
   return res.data.assets;
 }
 
+export interface UploadFileOptions {
+  chunkSize?: number;
+  captureSessionId?: string;
+  width?: number;
+  height?: number;
+  durationMs?: number;
+  capturedAt?: string;
+  metadata?: Record<string, unknown>;
+  onProgress?: (uploadedBytes: number, totalBytes: number) => void;
+}
+
+export async function startCaptureSession(
+  projectId: string,
+  body: CreateCaptureSessionRequest = {}
+): Promise<CaptureSession> {
+  const res = await requestJson<CaptureSession>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/capture-sessions`,
+    {
+      method: 'POST',
+      body: JSON.stringify(body)
+    }
+  );
+  return res.data;
+}
+
+export async function listCaptureSessions(projectId: string): Promise<CaptureSession[]> {
+  const res = await requestJson<CaptureSessionListResponse>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/capture-sessions`
+  );
+  return res.data.sessions;
+}
+
+export async function endCaptureSession(
+  sessionId: string,
+  body: EndCaptureSessionRequest = {}
+): Promise<CaptureSession> {
+  const res = await requestJson<CaptureSession>(
+    `/api/v1/capture-sessions/${encodeURIComponent(sessionId)}/end`,
+    {
+      method: 'POST',
+      body: JSON.stringify(body)
+    }
+  );
+  return res.data;
+}
+
 export async function uploadProjectFile(
   projectId: string,
   file: File,
-  chunkSize = 1024 * 1024
+  chunkSizeOrOptions: number | UploadFileOptions = 1024 * 1024
 ): Promise<FinalizeUploadResponse> {
+  const options: UploadFileOptions =
+    typeof chunkSizeOrOptions === 'number' ? { chunkSize: chunkSizeOrOptions } : chunkSizeOrOptions;
+  const chunkSize = options.chunkSize ?? 1024 * 1024;
+
   const initRes = await requestJson<UploadSessionResponse>(
     `/api/v1/projects/${encodeURIComponent(projectId)}/uploads`,
     {
@@ -202,12 +256,20 @@ export async function uploadProjectFile(
         original_filename: file.name,
         mime_type: file.type || 'application/octet-stream',
         expected_size: file.size,
-        chunk_size: chunkSize
+        chunk_size: chunkSize,
+        width: options.width,
+        height: options.height,
+        duration_ms: options.durationMs,
+        captured_at: options.capturedAt,
+        metadata: options.metadata
       })
     }
   );
 
   const session = initRes.data;
+  options.onProgress?.(0, file.size);
+  let uploadedBytes = 0;
+
   for (let i = 0; i < session.total_chunks; i++) {
     const start = i * chunkSize;
     const end = Math.min(file.size, start + chunkSize);
@@ -220,13 +282,22 @@ export async function uploadProjectFile(
         body: slice
       }
     );
+    uploadedBytes = end;
+    options.onProgress?.(uploadedBytes, file.size);
   }
 
   const finalRes = await requestJson<FinalizeUploadResponse>(
     `/api/v1/uploads/${encodeURIComponent(session.id)}/finalize`,
     {
       method: 'POST',
-      body: JSON.stringify({})
+      body: JSON.stringify({
+        ...(options.captureSessionId ? { capture_session_id: options.captureSessionId } : {}),
+        ...(options.width !== undefined ? { width: options.width } : {}),
+        ...(options.height !== undefined ? { height: options.height } : {}),
+        ...(options.durationMs !== undefined ? { duration_ms: options.durationMs } : {}),
+        ...(options.capturedAt ? { captured_at: options.capturedAt } : {}),
+        ...(options.metadata ? { metadata: options.metadata } : {})
+      })
     }
   );
   return finalRes.data;

@@ -8,9 +8,13 @@ if (!FormatRegistry.Has('date-time')) {
 import {
   AddWorkspaceMemberRequestSchema,
   AuditEventListResponseSchema,
+  CaptureSessionListResponseSchema,
+  CaptureSessionSchema,
+  CreateCaptureSessionRequestSchema,
   CreateUploadRequestSchema,
   CreateWorkspaceRequestSchema,
   ErrorEnvelopeSchema,
+  FinalizeUploadRequestSchema,
   FinalizeUploadResponseSchema,
   HealthLiveResponseSchema,
   HealthReadyResponseSchema,
@@ -198,6 +202,7 @@ describe('api-contracts TypeBox schemas', () => {
           id: 'ast_1',
           workspace_id: 'ws_1',
           project_id: 'prj_1',
+          capture_session_id: 'cap_1',
           asset_kind: 'image',
           original_filename: 'sample.png',
           mime_type: 'image/png',
@@ -213,5 +218,64 @@ describe('api-contracts TypeBox schemas', () => {
         }
       })
     ).toBe(true);
+  });
+
+  it('validates capture session and finalize upload contracts', () => {
+    expect(
+      Value.Check(CreateCaptureSessionRequestSchema, {
+        device_id: 'cam-front',
+        capture_context: { facing_mode: 'user' }
+      })
+    ).toBe(true);
+    expect(
+      Value.Check(CreateCaptureSessionRequestSchema, {
+        device_id: ''
+      })
+    ).toBe(false);
+
+    const validSession = {
+      id: 'cap_1',
+      workspace_id: 'ws_1',
+      project_id: 'prj_1',
+      device_id: 'cam-rear',
+      operator_user_id: 'usr_1',
+      started_at: '2026-12-07T00:00:00.000Z',
+      ended_at: null,
+      capture_context: { source: 'web_camera' }
+    };
+    expect(Value.Check(CaptureSessionSchema, validSession)).toBe(true);
+    expect(
+      Value.Check(CaptureSessionSchema, {
+        ...validSession,
+        operator_user_id: undefined
+      })
+    ).toBe(false);
+
+    expect(
+      Value.Check(CaptureSessionListResponseSchema, {
+        sessions: [validSession]
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(FinalizeUploadRequestSchema, {
+        capture_session_id: 'cap_1',
+        width: 1280,
+        height: 720,
+        duration_ms: 0,
+        captured_at: '2026-12-07T00:00:00.000Z',
+        metadata: { source: 'web_camera' }
+      })
+    ).toBe(true);
+    expect(
+      Value.Check(FinalizeUploadRequestSchema, {
+        width: 0
+      })
+    ).toBe(false);
+    expect(
+      Value.Check(FinalizeUploadRequestSchema, {
+        expected_sha256: 'too-short'
+      })
+    ).toBe(false);
   });
 });

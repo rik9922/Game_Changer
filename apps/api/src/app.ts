@@ -13,6 +13,7 @@ import { createRequireAuth } from './modules/auth/auth.plugin.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
 import { AuthService } from './modules/auth/auth.service.js';
 import { healthRoutes } from './modules/health/health.routes.js';
+import { captureSessionRoutes } from './modules/media/capture-sessions.routes.js';
 import { mediaRoutes } from './modules/media/media.routes.js';
 import { projectRoutes } from './modules/projects/projects.routes.js';
 import { workspaceRoutes } from './modules/workspaces/workspaces.routes.js';
@@ -131,6 +132,11 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
   await app.register(mediaRoutes, {
     db: deps.db,
     mediaStorage: deps.mediaStorage,
+    requireAuth
+  });
+
+  await app.register(captureSessionRoutes, {
+    db: deps.db,
     requireAuth
   });
 

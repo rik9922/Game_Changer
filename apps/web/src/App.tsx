@@ -9,6 +9,7 @@ import type {
   WorkspaceMember
 } from '@camera-intel/api-contracts';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { CameraCapturePanel } from './camera/CameraCapturePanel.js';
 import {
   ApiClientError,
   addWorkspaceMember,
@@ -368,7 +369,7 @@ export function App() {
       <header className="header">
         <div>
           <h1>Camera Intelligence — Local Node</h1>
-          <p className="subtitle">Phase 1 Skeleton · Local-first visual intelligence platform</p>
+          <p className="subtitle">Local-first visual intelligence platform</p>
         </div>
         <button type="button" onClick={() => void loadHealth()} disabled={healthLoading}>
           {healthLoading ? 'Checking...' : 'Refresh Health'}
@@ -623,6 +624,13 @@ export function App() {
         </section>
       )}
 
+      {user && selectedProjectId && selectedWorkspace?.role !== 'viewer' && (
+        <CameraCapturePanel
+          projectId={selectedProjectId}
+          onAssetSaved={() => loadAssets(selectedProjectId)}
+        />
+      )}
+
       {user && selectedProjectId && (
         <section className="card" aria-label="Evidence Assets">
           <h2>Project Evidence Assets</h2>
@@ -683,7 +691,8 @@ export function App() {
       )}
 
       <footer className="card muted small">
-        Live laptop/mobile camera capture (`getUserMedia()`) will be added in <strong>P05</strong>.
+        <strong>P05</strong> local browser camera capture active · Wireless device pairing will be
+        added in <strong>P06</strong>.
       </footer>
     </div>
   );
