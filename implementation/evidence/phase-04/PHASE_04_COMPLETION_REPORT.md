@@ -28,6 +28,7 @@ Completed `P04 — Media Storage & Ingestion` (`M04`) using Expand → Migrate �
 | `packages/api-contracts/test/contracts.test.ts` | Modified | Added media contract validation tests |
 | `apps/api/src/modules/media/media-validation.ts` | Created | MIME allowlist, size limits, magic-byte checks, filename sanitizer |
 | `apps/api/src/storage/media-storage.ts` | Modified | Streamed chunk writes, atomic assembly, derivatives, read streams, hashing, key listing |
+| `.gitignore` | Modified | Root-anchored `/storage/`, `/var/`, `/tmp/`, `/data/local/`, `/models/weights/` so `apps/api/src/storage/` is tracked |
 | `apps/api/src/modules/media/media.routes.ts` | Created | Full media ingestion, verification, derivative, and deletion APIs |
 | `apps/api/src/modules/media/reconcile.ts` & `db/reconcile-media.ts` | Created | Expired upload & orphan file reconciliation (`pnpm media:reconcile`) |
 | `apps/api/src/app.ts` | Modified | Registered streaming `application/octet-stream` parser and `mediaRoutes` |

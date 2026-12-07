@@ -26,8 +26,8 @@ __pycache__/
 coverage/
 
 # Local media, model weights & temp data
-data/local/
-storage/
-models/weights/
-tmp/
-var/
+/data/local/
+/storage/
+/models/weights/
+/tmp/
+/var/
