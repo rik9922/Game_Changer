@@ -31,6 +31,13 @@ The first engineering milestone is the camera-capture and wireless-connectivity 
 - `docs/system-design/DIAGRAMS_AND_STATE_MACHINES.md` — Diagrams & state machines
 - `docs/system-design/01_PRODUCT_AND_SCOPE.md` through `15_OPEN_DECISIONS_AND_RESEARCH_REGISTER.md`
 
+## Phase-Gated Implementation Governance (`P00`–`P14`)
+
+- `docs/phases/IMPLEMENTATION_PLAN_P00_TO_P14.md` — Complete 15-phase, 15-module roadmap & strict approval rules
+- `implementation/status/PHASE_STATUS.md` — Current phase status tracker (`ACCEPTED` requires owner approval)
+- `implementation/risks/RISK_REGISTER.md` — Active technical, hardware, and compatibility risks
+- `implementation/evidence/phase-00/PHASE_00_COMPLETION_REPORT.md` — Phase 00 baseline audit & completion report
+
 ## AI Agent Context Kit
 
 This package gives coding agents the product context, architectural constraints, engineering rules, validation strategy, and working protocol for the Camera Intelligence Platform.

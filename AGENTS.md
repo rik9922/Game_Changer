@@ -127,3 +127,14 @@ A task is not done merely because code compiles or a screen renders. It is done 
 - Do not let browser clients authoritatively set identity, roles, permissions, official measurements or approval status.
 - Do not execute arbitrary third-party Task Pack code in the initial platform.
 - Do not add a dependency without checking maintenance, licence, platform compatibility, footprint and zero-cost suitability.
+
+## 9. Phase-gated execution, regression protection and evidence governance
+
+All development follows `docs/phases/IMPLEMENTATION_PLAN_P00_TO_P14.md` (`P00`–`P14`, modules `M00`–`M14`):
+
+1. **Read before working:** Before modifying the project, read `AGENTS.md`, architecture docs, `docs/phases/IMPLEMENTATION_PLAN_P00_TO_P14.md`, `implementation/status/PHASE_STATUS.md`, current phase documentation, and existing API/database contracts.
+2. **Strict phase execution:** Work on only one authorised phase at a time. Never skip a phase, start a future phase before approval, implement future-phase features prematurely, treat compilation as completion, or set a phase status to `ACCEPTED`. Only the human project owner may mark a phase `ACCEPTED`; agents set `READY_FOR_REVIEW` only with verified evidence.
+3. **Protect existing functionality:** Before changing code, record the Git commit, inspect affected interfaces, and run baseline tests. After changes, run unit, integration, API/contract, regression, security, build, and static checks. If any previously accepted functionality breaks, stop forward work immediately and repair the regression. Never delete working functionality or weaken assertions to hide failures.
+4. **Expand → Migrate → Contract compatibility:** Preserve existing public APIs and database compatibility across phases. Never execute destructive migrations without approval and verified recovery.
+5. **Mandatory evidence & honest reporting:** Produce a Phase Completion Report under `implementation/evidence/phase-XX/` using Section 10 of `docs/phases/IMPLEMENTATION_PLAN_P00_TO_P14.md`. Explicitly classify every item as `PASS`, `FAIL`, `NOT TESTED`, or `BLOCKED`; never claim untested functionality works.
+6. **Failure handling:** On any blocker, regression, security issue, or data-integrity problem, stop forward development, record evidence, propose a safe correction, and wait for human approval.
