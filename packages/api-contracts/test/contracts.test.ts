@@ -6,12 +6,16 @@ if (!FormatRegistry.Has('date-time')) {
   FormatRegistry.Set('date-time', (val) => !Number.isNaN(Date.parse(val)));
 }
 import {
+  AddWorkspaceMemberRequestSchema,
+  AuditEventListResponseSchema,
   CreateWorkspaceRequestSchema,
   ErrorEnvelopeSchema,
   HealthLiveResponseSchema,
   HealthReadyResponseSchema,
   LoginRequestSchema,
-  NodeDiagnosticsResponseSchema
+  NodeDiagnosticsResponseSchema,
+  UpdateWorkspaceMemberRoleRequestSchema,
+  WorkspaceMemberListResponseSchema
 } from '../src/index.js';
 
 describe('api-contracts TypeBox schemas', () => {
@@ -104,5 +108,55 @@ describe('api-contracts TypeBox schemas', () => {
         worker: { status: 'bogus' }
       })
     ).toBe(false);
+  });
+
+  it('validates workspace member and audit event contracts', () => {
+    expect(
+      Value.Check(AddWorkspaceMemberRequestSchema, {
+        email: 'member@local.dev',
+        role: 'member'
+      })
+    ).toBe(true);
+    expect(
+      Value.Check(AddWorkspaceMemberRequestSchema, {
+        email: 'member@local.dev',
+        role: 'owner'
+      })
+    ).toBe(false);
+
+    expect(Value.Check(UpdateWorkspaceMemberRoleRequestSchema, { role: 'viewer' })).toBe(true);
+    expect(Value.Check(UpdateWorkspaceMemberRoleRequestSchema, { role: 'superuser' })).toBe(false);
+
+    expect(
+      Value.Check(WorkspaceMemberListResponseSchema, {
+        members: [
+          {
+            user_id: 'usr_1',
+            email: 'owner@local.dev',
+            display_name: 'Owner',
+            role: 'owner',
+            status: 'active',
+            joined_at: '2026-12-07T00:00:00.000Z'
+          }
+        ]
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(AuditEventListResponseSchema, {
+        events: [
+          {
+            id: 'aud_1',
+            workspace_id: 'ws_1',
+            actor_user_id: 'usr_1',
+            action: 'workspace.created',
+            resource_type: 'workspace',
+            resource_id: 'ws_1',
+            details: { name: 'Lab' },
+            created_at: '2026-12-07T00:00:00.000Z'
+          }
+        ]
+      })
+    ).toBe(true);
   });
 });

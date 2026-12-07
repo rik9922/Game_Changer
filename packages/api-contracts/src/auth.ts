@@ -19,7 +19,21 @@ export const SessionResponseSchema = Type.Object({
 
 export const MeResponseSchema = SessionResponseSchema;
 
+export const ActiveSessionSummarySchema = Type.Object({
+  id: Type.String(),
+  created_at: Type.String(),
+  expires_at: Type.String(),
+  last_seen_at: Type.String(),
+  current: Type.Boolean()
+});
+
+export const SessionListResponseSchema = Type.Object({
+  sessions: Type.Array(ActiveSessionSummarySchema)
+});
+
 export type LoginRequest = Static<typeof LoginRequestSchema>;
 export type AuthUser = Static<typeof AuthUserSchema>;
 export type SessionResponse = Static<typeof SessionResponseSchema>;
 export type MeResponse = Static<typeof MeResponseSchema>;
+export type ActiveSessionSummary = Static<typeof ActiveSessionSummarySchema>;
+export type SessionListResponse = Static<typeof SessionListResponseSchema>;

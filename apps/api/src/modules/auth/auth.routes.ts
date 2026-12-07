@@ -2,6 +2,7 @@ import {
   ErrorEnvelopeSchema,
   LoginRequestSchema,
   MeResponseSchema,
+  SessionListResponseSchema,
   SessionResponseSchema
 } from '@camera-intel/api-contracts';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
@@ -103,6 +104,76 @@ export const authRoutes: FastifyPluginAsync<AuthRoutesOptions> = async (fastify,
         user: auth.user,
         csrf_token: auth.csrfToken
       };
+    }
+  );
+
+  app.get(
+    '/api/v1/auth/sessions',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        response: {
+          200: SessionListResponseSchema,
+          401: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const sessions = await opts.authService.listActiveSessions(auth.user.id, auth.sessionId);
+      return { sessions };
+    }
+  );
+
+  app.delete(
+    '/api/v1/auth/sessions/:sessionId',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        params: Type.Object({ sessionId: Type.String({ minLength: 1 }) }),
+        response: {
+          200: Type.Object({ ok: Type.Literal(true) }),
+          401: ErrorEnvelopeSchema,
+          403: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const revoked = await opts.authService.revokeOwnedSession(
+        auth.user.id,
+        request.params.sessionId
+      );
+      if (!revoked) {
+        throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Session not found');
+      }
+      return { ok: true as const };
+    }
+  );
+
+  app.post(
+    '/api/v1/auth/sessions/revoke-all',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        response: {
+          200: Type.Object({ ok: Type.Literal(true), revoked_count: Type.Number() }),
+          401: ErrorEnvelopeSchema,
+          403: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request, reply) => {
+      const auth = getAuthContext(request);
+      const revokedCount = await opts.authService.revokeAllUserSessions(auth.user.id, auth.user.id);
+      reply.clearCookie(SESSION_COOKIE_NAME, {
+        httpOnly: true,
+        sameSite: 'lax',
+        path: '/',
+        secure: opts.isProduction
+      });
+      return { ok: true as const, revoked_count: revokedCount };
     }
   );
 };

@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
-import type { AuthUser } from '@camera-intel/api-contracts';
-import { and, eq, gt, isNull } from 'drizzle-orm';
+import type { ActiveSessionSummary, AuthUser } from '@camera-intel/api-contracts';
+import { and, desc, eq, gt, isNull } from 'drizzle-orm';
 import type { AppDb } from '../../db/client.js';
 import { auditEvents, userSessions, users } from '../../db/schema.js';
 import { verifyPassword } from './password.js';
@@ -118,6 +118,11 @@ export class AuthService {
       return null;
     }
 
+    await this.db
+      .update(userSessions)
+      .set({ lastSeenAt: now })
+      .where(eq(userSessions.id, row.sessionId));
+
     return {
       sessionId: row.sessionId,
       csrfToken: row.csrfToken,
@@ -128,6 +133,37 @@ export class AuthService {
         status: row.userStatus
       }
     };
+  }
+
+  async listActiveSessions(
+    userId: string,
+    currentSessionId: string
+  ): Promise<ActiveSessionSummary[]> {
+    const now = new Date();
+    const rows = await this.db
+      .select({
+        id: userSessions.id,
+        createdAt: userSessions.createdAt,
+        expiresAt: userSessions.expiresAt,
+        lastSeenAt: userSessions.lastSeenAt
+      })
+      .from(userSessions)
+      .where(
+        and(
+          eq(userSessions.userId, userId),
+          isNull(userSessions.revokedAt),
+          gt(userSessions.expiresAt, now)
+        )
+      )
+      .orderBy(desc(userSessions.createdAt));
+
+    return rows.map((row) => ({
+      id: row.id,
+      created_at: row.createdAt.toISOString(),
+      expires_at: row.expiresAt.toISOString(),
+      last_seen_at: row.lastSeenAt.toISOString(),
+      current: row.id === currentSessionId
+    }));
   }
 
   async revokeSession(sessionId: string, actorUserId: string): Promise<void> {
@@ -145,6 +181,59 @@ export class AuthService {
         resourceId: sessionId,
         detailsJson: {}
       });
+    });
+  }
+
+  async revokeOwnedSession(userId: string, targetSessionId: string): Promise<boolean> {
+    return this.db.transaction(async (tx) => {
+      const updated = await tx
+        .update(userSessions)
+        .set({ revokedAt: new Date() })
+        .where(
+          and(
+            eq(userSessions.id, targetSessionId),
+            eq(userSessions.userId, userId),
+            isNull(userSessions.revokedAt)
+          )
+        )
+        .returning({ id: userSessions.id });
+
+      if (updated.length === 0) {
+        return false;
+      }
+
+      await tx.insert(auditEvents).values({
+        id: `aud_${crypto.randomUUID()}`,
+        workspaceId: null,
+        actorUserId: userId,
+        action: 'auth.session.revoked',
+        resourceType: 'user_session',
+        resourceId: targetSessionId,
+        detailsJson: { scope: 'owned' }
+      });
+      return true;
+    });
+  }
+
+  async revokeAllUserSessions(userId: string, actorUserId: string): Promise<number> {
+    return this.db.transaction(async (tx) => {
+      const updated = await tx
+        .update(userSessions)
+        .set({ revokedAt: new Date() })
+        .where(and(eq(userSessions.userId, userId), isNull(userSessions.revokedAt)))
+        .returning({ id: userSessions.id });
+
+      await tx.insert(auditEvents).values({
+        id: `aud_${crypto.randomUUID()}`,
+        workspaceId: null,
+        actorUserId,
+        action: 'auth.sessions.revoked_all',
+        resourceType: 'user',
+        resourceId: userId,
+        detailsJson: { revoked_count: updated.length }
+      });
+
+      return updated.length;
     });
   }
 }

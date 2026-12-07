@@ -13,6 +13,7 @@ import { AppError } from '../../common/errors.js';
 import type { AppDb } from '../../db/client.js';
 import { auditEvents, memberships, projects } from '../../db/schema.js';
 import { getAuthContext } from '../auth/auth.plugin.js';
+import { canCreateProject } from '../workspaces/workspaces.policy.js';
 import { requireWorkspaceMembership } from '../workspaces/workspaces.routes.js';
 
 export interface ProjectRoutesOptions {
@@ -96,7 +97,7 @@ export const projectRoutes: FastifyPluginAsync<ProjectRoutesOptions> = async (fa
         auth.user.id
       );
 
-      if (membership.role === 'viewer') {
+      if (!canCreateProject(membership.role)) {
         throw new AppError(403, 'FORBIDDEN', 'Viewers cannot create projects');
       }
 

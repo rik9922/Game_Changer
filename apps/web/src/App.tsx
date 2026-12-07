@@ -1,21 +1,26 @@
 import type {
+  AssignableWorkspaceRole,
   AuthUser,
   HealthReadyResponse,
   NodeSummaryResponse,
   Project,
-  Workspace
+  Workspace,
+  WorkspaceMember
 } from '@camera-intel/api-contracts';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import {
   ApiClientError,
+  addWorkspaceMember,
   createProject,
   createWorkspace,
   fetchNodeHealth,
   getCurrentSession,
   listProjects,
+  listWorkspaceMembers,
   listWorkspaces,
   login,
-  logout
+  logout,
+  revokeWorkspaceMember
 } from './lib/api.js';
 
 function formatBytes(bytes: number): string {
@@ -62,6 +67,13 @@ export function App() {
   const [newProjectName, setNewProjectName] = useState('');
   const [newProjectDescription, setNewProjectDescription] = useState('');
   const [creatingProject, setCreatingProject] = useState(false);
+
+  const [members, setMembers] = useState<WorkspaceMember[]>([]);
+  const [membersLoading, setMembersLoading] = useState(false);
+  const [membersError, setMembersError] = useState<string | null>(null);
+  const [newMemberEmail, setNewMemberEmail] = useState('');
+  const [newMemberRole, setNewMemberRole] = useState<AssignableWorkspaceRole>('member');
+  const [addingMember, setAddingMember] = useState(false);
 
   const loadHealth = useCallback(async () => {
     setHealthLoading(true);
@@ -132,6 +144,23 @@ export function App() {
     }
   }, []);
 
+  const loadMembers = useCallback(async (workspaceId: string | null) => {
+    if (!workspaceId) {
+      setMembers([]);
+      return;
+    }
+    setMembersLoading(true);
+    setMembersError(null);
+    try {
+      const list = await listWorkspaceMembers(workspaceId);
+      setMembers(list);
+    } catch (err) {
+      setMembersError(getErrorMessage(err));
+    } finally {
+      setMembersLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     void loadHealth();
     void loadSession();
@@ -143,7 +172,8 @@ export function App() {
 
   useEffect(() => {
     void loadProjects(selectedWorkspaceId);
-  }, [loadProjects, selectedWorkspaceId]);
+    void loadMembers(selectedWorkspaceId);
+  }, [loadMembers, loadProjects, selectedWorkspaceId]);
 
   async function handleLogin(e: FormEvent) {
     e.preventDefault();
@@ -167,6 +197,7 @@ export function App() {
       setUser(null);
       setWorkspaces([]);
       setProjects([]);
+      setMembers([]);
       setSelectedWorkspaceId(null);
     } catch (err) {
       setAuthError(getErrorMessage(err));
@@ -208,6 +239,37 @@ export function App() {
       setProjectsError(getErrorMessage(err));
     } finally {
       setCreatingProject(false);
+    }
+  }
+
+  const selectedWorkspace = workspaces.find((w) => w.id === selectedWorkspaceId) ?? null;
+  const canManageSelectedMembers =
+    selectedWorkspace?.role === 'owner' || selectedWorkspace?.role === 'admin';
+
+  async function handleAddMember(e: FormEvent) {
+    e.preventDefault();
+    if (!selectedWorkspaceId || !newMemberEmail.trim()) return;
+    setAddingMember(true);
+    setMembersError(null);
+    try {
+      await addWorkspaceMember(selectedWorkspaceId, newMemberEmail.trim(), newMemberRole);
+      setNewMemberEmail('');
+      await loadMembers(selectedWorkspaceId);
+    } catch (err) {
+      setMembersError(getErrorMessage(err));
+    } finally {
+      setAddingMember(false);
+    }
+  }
+
+  async function handleRevokeMember(userId: string) {
+    if (!selectedWorkspaceId) return;
+    setMembersError(null);
+    try {
+      await revokeWorkspaceMember(selectedWorkspaceId, userId);
+      await loadMembers(selectedWorkspaceId);
+    } catch (err) {
+      setMembersError(getErrorMessage(err));
     }
   }
 
@@ -400,9 +462,71 @@ export function App() {
         </div>
       )}
 
+      {user && selectedWorkspaceId && (
+        <section className="card" aria-label="Workspace Members">
+          <h2>Workspace Members</h2>
+          {membersError && (
+            <div className="alert error" role="alert">
+              {membersError}
+            </div>
+          )}
+          {membersLoading ? (
+            <p className="muted">Loading members...</p>
+          ) : members.length === 0 ? (
+            <p className="muted">No active members found.</p>
+          ) : (
+            <ul className="list">
+              {members.map((member) => (
+                <li key={member.user_id} className="project-item">
+                  <div>
+                    <strong>{member.display_name}</strong>{' '}
+                    <span className="muted small">({member.email})</span>
+                  </div>
+                  <div className="inline-actions">
+                    <span className="pill">{member.role}</span>
+                    {canManageSelectedMembers && member.role !== 'owner' && (
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => void handleRevokeMember(member.user_id)}
+                      >
+                        Revoke
+                      </button>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {canManageSelectedMembers && (
+            <form className="inline-form" onSubmit={(e) => void handleAddMember(e)}>
+              <input
+                type="email"
+                placeholder="Member email"
+                value={newMemberEmail}
+                onChange={(e) => setNewMemberEmail(e.target.value)}
+                required
+              />
+              <select
+                value={newMemberRole}
+                onChange={(e) => setNewMemberRole(e.target.value as AssignableWorkspaceRole)}
+                aria-label="Member role"
+              >
+                <option value="viewer">viewer</option>
+                <option value="member">member</option>
+                <option value="admin">admin</option>
+              </select>
+              <button type="submit" disabled={addingMember}>
+                {addingMember ? 'Adding...' : 'Add Member'}
+              </button>
+            </form>
+          )}
+        </section>
+      )}
+
       <footer className="card muted small">
-        Camera capture, resumable chunked evidence ingest, and quality diagnostics will be wired in{' '}
-        <strong>Phase 2 (POC-01)</strong>.
+        Media ingestion and camera capture will be wired in <strong>P04 / P05</strong>.
       </footer>
     </div>
   );

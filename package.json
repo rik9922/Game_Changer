@@ -23,6 +23,8 @@
     "db:migrate": "pnpm --filter @camera-intel/api db:migrate",
     "db:status": "pnpm --filter @camera-intel/api db:status",
     "db:seed": "pnpm --filter @camera-intel/api db:seed",
+    "auth:bootstrap": "pnpm --filter @camera-intel/api auth:bootstrap",
+    "auth:reset-password": "pnpm --filter @camera-intel/api auth:reset-password",
     "health": "bash scripts/dev/health.sh",
     "security:secrets": "gitleaks detect --no-banner --source ."
   },

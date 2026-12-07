@@ -1,4 +1,7 @@
 import type {
+  AssignableWorkspaceRole,
+  AuditEvent,
+  AuditEventListResponse,
   ErrorEnvelope,
   HealthReadyResponse,
   MeResponse,
@@ -7,7 +10,9 @@ import type {
   ProjectListResponse,
   SessionResponse,
   Workspace,
-  WorkspaceListResponse
+  WorkspaceListResponse,
+  WorkspaceMember,
+  WorkspaceMemberListResponse
 } from '@camera-intel/api-contracts';
 
 export class ApiClientError extends Error {
@@ -133,4 +138,40 @@ export async function createProject(
     }
   );
   return res.data;
+}
+
+export async function listWorkspaceMembers(workspaceId: string): Promise<WorkspaceMember[]> {
+  const res = await requestJson<WorkspaceMemberListResponse>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/members`
+  );
+  return res.data.members;
+}
+
+export async function addWorkspaceMember(
+  workspaceId: string,
+  email: string,
+  role: AssignableWorkspaceRole
+): Promise<WorkspaceMember> {
+  const res = await requestJson<WorkspaceMember>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/members`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ email, role })
+    }
+  );
+  return res.data;
+}
+
+export async function revokeWorkspaceMember(workspaceId: string, userId: string): Promise<void> {
+  await requestJson<{ ok: true }>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/members/${encodeURIComponent(userId)}`,
+    { method: 'DELETE' }
+  );
+}
+
+export async function listAuditEvents(workspaceId: string): Promise<AuditEvent[]> {
+  const res = await requestJson<AuditEventListResponse>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/audit-events`
+  );
+  return res.data.events;
 }

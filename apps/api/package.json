@@ -10,7 +10,9 @@
     "test": "vitest run",
     "db:migrate": "tsx src/db/migrate.ts",
     "db:status": "tsx src/db/status.ts",
-    "db:seed": "tsx src/db/seed.ts"
+    "db:seed": "tsx src/db/seed.ts",
+    "auth:bootstrap": "tsx src/db/bootstrap-owner.ts",
+    "auth:reset-password": "tsx src/db/reset-password.ts"
   },
   "dependencies": {
     "@camera-intel/api-contracts": "workspace:*",
