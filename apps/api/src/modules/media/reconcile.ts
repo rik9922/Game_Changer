@@ -1,11 +1,18 @@
-import { and, eq, lt, ne } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, lt, ne, notInArray } from 'drizzle-orm';
 import type { AppDb } from '../../db/client.js';
-import { mediaAssets, mediaDerivatives, uploadSessions } from '../../db/schema.js';
+import {
+  mediaAssets,
+  mediaDerivatives,
+  mediaVerificationJobs,
+  uploadSessions
+} from '../../db/schema.js';
 import type { MediaStorageAdapter } from '../../storage/media-storage.js';
+import type { MediaLifecycleService } from './media-lifecycle.service.js';
 
 export interface ReconcileOptions {
   dryRun?: boolean;
   now?: Date;
+  mediaLifecycle?: MediaLifecycleService;
 }
 
 export interface ReconcileReport {
@@ -13,9 +20,16 @@ export interface ReconcileReport {
   orphanKeys: string[];
   missingDbKeys: string[];
   removedOrphanKeys: string[];
+  recoveredPromotions: string[];
+  flaggedIntegrityAnomalies: string[];
+  enqueuedMissingDerivatives: number;
+  legacyUnverifiedCount: number;
 }
 
-/** Expire overdue open uploads and reconcile filesystem media keys against PostgreSQL records. */
+/**
+ * Expire overdue open uploads, reconcile quarantine/originals/derivatives against PostgreSQL,
+ * recover incomplete quarantine promotions, and flag storage anomalies without silent corruption.
+ */
 export async function reconcileMediaStorage(
   db: AppDb,
   mediaStorage: MediaStorageAdapter,
@@ -39,25 +53,86 @@ export async function reconcileMediaStorage(
     }
   }
 
-  const activeAssets = await db
-    .select({ storageKey: mediaAssets.storageKey })
+  // Crash recovery: quarantine/verifying asset whose quarantine file was moved to originals/ before DB commit
+  const incompletePromotions = await db
+    .select()
     .from(mediaAssets)
-    .where(ne(mediaAssets.state, 'deleted'));
+    .where(inArray(mediaAssets.state, ['quarantined', 'verifying']));
 
-  const activeDerivatives = await db
+  const recoveredPromotions: string[] = [];
+  if (!dryRun && opts.mediaLifecycle) {
+    for (const asset of incompletePromotions) {
+      const qExists = asset.quarantineStorageKey
+        ? await mediaStorage.exists(asset.quarantineStorageKey)
+        : false;
+      const origExists = await mediaStorage.exists(asset.storageKey);
+      if (!qExists && origExists) {
+        const job = await db.transaction(async (tx) =>
+          opts.mediaLifecycle!.enqueueVerificationJob(tx, {
+            assetId: asset.id,
+            workspaceId: asset.workspaceId,
+            projectId: asset.projectId,
+            mode: 'quarantine_promote',
+            requestedByUserId: null
+          })
+        );
+        const outcome = await opts.mediaLifecycle.processVerificationJobById(
+          job.id,
+          'reconcile-recovery'
+        );
+        if (outcome?.asset.verification_status === 'verified') {
+          recoveredPromotions.push(asset.id);
+        }
+      }
+    }
+  }
+
+  const activeAssets = await db
+    .select({
+      id: mediaAssets.id,
+      workspaceId: mediaAssets.workspaceId,
+      state: mediaAssets.state,
+      storageKey: mediaAssets.storageKey,
+      quarantineStorageKey: mediaAssets.quarantineStorageKey,
+      verifiedProbedAt: mediaAssets.verifiedProbedAt
+    })
+    .from(mediaAssets)
+    .where(notInArray(mediaAssets.state, ['deleted', 'purged']));
+
+  const readyDerivatives = await db
     .select({ storageKey: mediaDerivatives.storageKey })
     .from(mediaDerivatives)
     .innerJoin(mediaAssets, eq(mediaDerivatives.sourceAssetId, mediaAssets.id))
-    .where(ne(mediaAssets.state, 'deleted'));
+    .where(
+      and(
+        notInArray(mediaAssets.state, ['deleted', 'purged']),
+        isNotNull(mediaDerivatives.storageKey)
+      )
+    );
 
-  const dbKeys = new Set<string>([
-    ...activeAssets.map((r) => r.storageKey),
-    ...activeDerivatives.map((r) => r.storageKey)
-  ]);
+  const dbKeys = new Set<string>();
+  for (const a of activeAssets) {
+    if (a.state === 'quarantined' || a.state === 'verifying' || a.state === 'verification_failed') {
+      if (a.quarantineStorageKey) {
+        dbKeys.add(a.quarantineStorageKey);
+      }
+      if (await mediaStorage.exists(a.storageKey)) {
+        dbKeys.add(a.storageKey);
+      }
+    } else {
+      dbKeys.add(a.storageKey);
+    }
+  }
+  for (const d of readyDerivatives) {
+    if (d.storageKey) {
+      dbKeys.add(d.storageKey);
+    }
+  }
 
   const diskKeys = [
     ...(await mediaStorage.listStoredKeys('originals')),
-    ...(await mediaStorage.listStoredKeys('derivatives'))
+    ...(await mediaStorage.listStoredKeys('derivatives')),
+    ...(await mediaStorage.listStoredKeys('quarantine'))
   ];
   const diskSet = new Set(diskKeys);
 
@@ -72,10 +147,76 @@ export async function reconcileMediaStorage(
     }
   }
 
+  // Flag ready assets whose original is missing on disk as integrity anomaly (do not auto-delete!)
+  const flaggedIntegrityAnomalies: string[] = [];
+  for (const a of activeAssets) {
+    if ((a.state === 'ready' || a.state === 'soft_deleted') && !diskSet.has(a.storageKey)) {
+      flaggedIntegrityAnomalies.push(a.id);
+      if (!dryRun) {
+        await db
+          .update(mediaAssets)
+          .set({ integrityAnomalyCode: 'MISSING_ORIGINAL_ON_DISK' })
+          .where(eq(mediaAssets.id, a.id));
+        if (opts.mediaLifecycle) {
+          await opts.mediaLifecycle.recordRetentionEvent(db, {
+            workspaceId: a.workspaceId,
+            assetId: a.id,
+            eventType: 'asset.integrity_anomaly_detected',
+            actorUserId: null,
+            previousState: a.state,
+            newState: a.state,
+            details: { anomaly_code: 'MISSING_ORIGINAL_ON_DISK', storage_key: a.storageKey }
+          });
+        }
+      }
+    }
+  }
+
+  // Enqueue missing default derivatives for verified ready assets when lifecycle service is available
+  let enqueuedMissingDerivatives = 0;
+  if (!dryRun && opts.mediaLifecycle) {
+    const verifiedReady = await db
+      .select()
+      .from(mediaAssets)
+      .where(and(eq(mediaAssets.state, 'ready'), isNotNull(mediaAssets.verifiedProbedAt)));
+    for (const asset of verifiedReady) {
+      if (diskSet.has(asset.storageKey)) {
+        const before = await db
+          .select({ id: mediaDerivatives.id })
+          .from(mediaDerivatives)
+          .where(eq(mediaDerivatives.sourceAssetId, asset.id));
+        await opts.mediaLifecycle.ensureDefaultDerivativesForVerifiedAsset(
+          asset,
+          'reconcile-worker'
+        );
+        const after = await db
+          .select({ id: mediaDerivatives.id })
+          .from(mediaDerivatives)
+          .where(eq(mediaDerivatives.sourceAssetId, asset.id));
+        if (after.length > before.length) {
+          enqueuedMissingDerivatives += after.length - before.length;
+        }
+      }
+    }
+  }
+
+  const legacyRows = await db
+    .select({ id: mediaAssets.id })
+    .from(mediaAssets)
+    .where(and(eq(mediaAssets.state, 'ready'), isNull(mediaAssets.verifiedProbedAt)));
+
+  // Unused import keep clean
+  void ne;
+  void mediaVerificationJobs;
+
   return {
     expiredUploads: expiredRows.length,
     orphanKeys,
     missingDbKeys,
-    removedOrphanKeys
+    removedOrphanKeys,
+    recoveredPromotions,
+    flaggedIntegrityAnomalies,
+    enqueuedMissingDerivatives,
+    legacyUnverifiedCount: legacyRows.length
   };
 }

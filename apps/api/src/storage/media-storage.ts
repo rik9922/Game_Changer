@@ -39,9 +39,12 @@ export type ExportFormat = 'json' | 'csv' | 'html';
 
 export interface MediaStorageAdapter {
   ensureLayout(): Promise<void>;
+  buildQuarantineKey(assetId: string, ext: string, date?: Date): string;
   buildOriginalKey(assetId: string, ext: string, date?: Date): string;
   buildDerivativeKey(derivativeId: string, kind: DerivativeKind, ext: string): string;
   buildExportKey(exportId: string, format: ExportFormat): string;
+  resolveAbsolutePath(storageKey: string): string;
+  createTempFilePath(prefix: string, ext: string): string;
   writeOriginalAtomic(
     storageKey: string,
     input: Buffer | Readable,
@@ -52,6 +55,10 @@ export interface MediaStorageAdapter {
     input: Buffer | Readable,
     maxBytes?: number
   ): Promise<StoredMediaResult>;
+  writeDerivativeFromTempAtomic(
+    tempAbsolutePath: string,
+    derivativeKey: string
+  ): Promise<{ byteSize: number; sha256: string }>;
   writeExportAtomic(
     storageKey: string,
     input: Buffer | Readable,
@@ -68,13 +75,19 @@ export interface MediaStorageAdapter {
     chunkIndices: number[],
     targetStorageKey: string
   ): Promise<AssembledMediaResult>;
+  promoteQuarantineToOriginalAtomic(
+    quarantineKey: string,
+    originalKey: string
+  ): Promise<{ byteSize: number; sha256: string }>;
   cleanupUploadStaging(uploadId: string): Promise<void>;
   createReadStream(storageKey: string): ReadStream;
   hashStoredFile(storageKey: string): Promise<{ sha256: string; byteSize: number }>;
-  listStoredKeys(prefix: 'originals' | 'derivatives'): Promise<string[]>;
+  listStoredKeys(prefix: 'originals' | 'derivatives' | 'quarantine'): Promise<string[]>;
   read(storageKey: string): Promise<Buffer>;
   exists(storageKey: string): Promise<boolean>;
   delete(storageKey: string): Promise<void>;
+  unlinkIfExists(storageKey: string | null | undefined): Promise<void>;
+  unlinkAbsoluteIfExists(absPath: string | null | undefined): Promise<void>;
   checkHealth(minFreeBytes: number): Promise<StorageHealthReport>;
 }
 
@@ -94,10 +107,15 @@ export class LocalFilesystemMediaStorage implements MediaStorageAdapter {
   async ensureLayout(): Promise<void> {
     const dirs = [
       this.mediaRoot,
+      path.join(this.mediaRoot, 'quarantine'),
       path.join(this.mediaRoot, 'originals'),
       path.join(this.mediaRoot, 'derivatives', 'thumbnails'),
       path.join(this.mediaRoot, 'derivatives', 'previews'),
       path.join(this.mediaRoot, 'derivatives', 'overlays'),
+      path.join(this.mediaRoot, 'derivatives', 'normalizeds'),
+      path.join(this.mediaRoot, 'derivatives', 'enhanceds'),
+      path.join(this.mediaRoot, 'derivatives', 'masks'),
+      path.join(this.mediaRoot, 'derivatives', 'crops'),
       path.join(this.mediaRoot, 'exports'),
       this.tempUploadsDir,
       path.join(this.mediaRoot, 'temporary', 'processing')
@@ -121,6 +139,14 @@ export class LocalFilesystemMediaStorage implements MediaStorageAdapter {
     return cleanExt;
   }
 
+  buildQuarantineKey(assetId: string, ext: string, date = new Date()): string {
+    this.validateOpaqueId(assetId);
+    const cleanExt = this.normalizeExtension(ext);
+    const year = String(date.getUTCFullYear());
+    const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+    return `quarantine/${year}/${month}/${assetId}.${cleanExt}`;
+  }
+
   buildOriginalKey(assetId: string, ext: string, date = new Date()): string {
     this.validateOpaqueId(assetId);
     const cleanExt = this.normalizeExtension(ext);
@@ -133,6 +159,21 @@ export class LocalFilesystemMediaStorage implements MediaStorageAdapter {
     this.validateOpaqueId(derivativeId);
     const cleanExt = this.normalizeExtension(ext);
     return `derivatives/${kind}s/${derivativeId}.${cleanExt}`;
+  }
+
+  resolveAbsolutePath(storageKey: string): string {
+    return this.resolveSafePath(storageKey);
+  }
+
+  createTempFilePath(prefix: string, ext: string): string {
+    const cleanExt = this.normalizeExtension(ext);
+    const safePrefix = prefix.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 32) || 'tmp';
+    return path.join(
+      this.mediaRoot,
+      'temporary',
+      'processing',
+      `${safePrefix}_${crypto.randomUUID()}.${cleanExt}`
+    );
   }
 
   buildExportKey(exportId: string, format: ExportFormat): string {
@@ -353,6 +394,59 @@ export class LocalFilesystemMediaStorage implements MediaStorageAdapter {
     };
   }
 
+  async promoteQuarantineToOriginalAtomic(
+    quarantineKey: string,
+    originalKey: string
+  ): Promise<{ byteSize: number; sha256: string }> {
+    const srcPath = this.resolveSafePath(quarantineKey);
+    const dstPath = this.resolveSafePath(originalKey);
+    await fs.mkdir(path.dirname(dstPath), { recursive: true });
+    try {
+      await fs.rename(srcPath, dstPath);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code !== 'EXDEV') {
+        throw err;
+      }
+      const stagedPath = `${dstPath}.${crypto.randomUUID()}.tmp`;
+      try {
+        await fs.copyFile(srcPath, stagedPath);
+        const h = await fs.open(stagedPath, 'r+');
+        try {
+          await h.sync();
+        } finally {
+          await h.close();
+        }
+        await fs.rename(stagedPath, dstPath);
+        await fs.unlink(srcPath).catch(() => undefined);
+      } catch (copyErr) {
+        await fs.unlink(stagedPath).catch(() => undefined);
+        throw copyErr;
+      }
+    }
+    return this.hashStoredFile(originalKey);
+  }
+
+  async writeDerivativeFromTempAtomic(
+    tempAbsolutePath: string,
+    derivativeKey: string
+  ): Promise<{ byteSize: number; sha256: string }> {
+    await this.ensureLayout();
+    const resolvedTemp = path.resolve(tempAbsolutePath);
+    const processingDir = path.join(this.mediaRoot, 'temporary', 'processing');
+    if (!resolvedTemp.startsWith(`${processingDir}${path.sep}`)) {
+      throw new Error('Temp derivative path escapes processing directory');
+    }
+    const stat = await fs.stat(resolvedTemp);
+    if (!stat.isFile() || stat.size <= 0) {
+      throw new Error('Generated derivative file is empty or missing');
+    }
+    const dstPath = this.resolveSafePath(derivativeKey);
+    await fs.mkdir(path.dirname(dstPath), { recursive: true });
+    await fs.rename(resolvedTemp, dstPath);
+    return this.hashStoredFile(derivativeKey);
+  }
+
   async cleanupUploadStaging(uploadId: string): Promise<void> {
     this.validateOpaqueId(uploadId);
     const stagingDir = path.join(this.tempUploadsDir, uploadId);
@@ -379,7 +473,7 @@ export class LocalFilesystemMediaStorage implements MediaStorageAdapter {
     };
   }
 
-  async listStoredKeys(prefix: 'originals' | 'derivatives'): Promise<string[]> {
+  async listStoredKeys(prefix: 'originals' | 'derivatives' | 'quarantine'): Promise<string[]> {
     const startDir = path.join(this.mediaRoot, prefix);
     const results: string[] = [];
 
@@ -418,6 +512,29 @@ export class LocalFilesystemMediaStorage implements MediaStorageAdapter {
   async delete(storageKey: string): Promise<void> {
     const targetPath = this.resolveSafePath(storageKey);
     await fs.rm(targetPath, { force: true });
+  }
+
+  async unlinkIfExists(storageKey: string | null | undefined): Promise<void> {
+    if (!storageKey) {
+      return;
+    }
+    try {
+      await this.delete(storageKey);
+    } catch {
+      // ignore missing/invalid keys during cleanup
+    }
+  }
+
+  async unlinkAbsoluteIfExists(absPath: string | null | undefined): Promise<void> {
+    if (!absPath) {
+      return;
+    }
+    const resolved = path.resolve(absPath);
+    const processingDir = path.join(this.mediaRoot, 'temporary', 'processing');
+    if (!resolved.startsWith(`${processingDir}${path.sep}`)) {
+      return;
+    }
+    await fs.rm(resolved, { force: true }).catch(() => undefined);
   }
 
   async checkHealth(minFreeBytes: number): Promise<StorageHealthReport> {

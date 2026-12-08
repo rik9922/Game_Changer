@@ -27,6 +27,7 @@ import {
   taskPackVersions
 } from '../../db/schema.js';
 import type { MediaStorageAdapter } from '../../storage/media-storage.js';
+import { classifyAssetVerification } from '../media/media-lifecycle.service.js';
 
 const SENSITIVE_KEY_PATTERNS = [
   'gps',
@@ -224,18 +225,26 @@ export async function buildResultProvenance(
 
   const sourceMedia: SourceMediaProvenance[] = [];
   for (const row of inputRows) {
+    const verificationStatus = classifyAssetVerification(row.asset);
     let liveSha256: string | null = null;
     let integrityStatus: SourceMediaProvenance['integrity_status'] = 'missing';
-    try {
-      const exists = await mediaStorage.exists(row.asset.storageKey);
-      if (exists) {
-        const hashed = await mediaStorage.hashStoredFile(row.asset.storageKey);
-        liveSha256 = hashed.sha256;
-        integrityStatus = liveSha256 === row.asset.sha256 ? 'verified' : 'mismatch';
+    const isOwnerExceptionPurged =
+      row.asset.state === 'purged' && row.asset.purgeExceptionReason !== null;
+
+    if (isOwnerExceptionPurged) {
+      integrityStatus = 'purged_by_owner_exception';
+    } else {
+      try {
+        const exists = await mediaStorage.exists(row.asset.storageKey);
+        if (exists) {
+          const hashed = await mediaStorage.hashStoredFile(row.asset.storageKey);
+          liveSha256 = hashed.sha256;
+          integrityStatus = liveSha256 === row.asset.sha256 ? 'verified' : 'mismatch';
+        }
+      } catch {
+        liveSha256 = null;
+        integrityStatus = 'missing';
       }
-    } catch {
-      liveSha256 = null;
-      integrityStatus = 'missing';
     }
 
     const mergedContext = {
@@ -252,6 +261,8 @@ export async function buildResultProvenance(
       recorded_sha256: row.asset.sha256,
       live_sha256: liveSha256,
       integrity_status: integrityStatus,
+      verification_status: verificationStatus,
+      ...(isOwnerExceptionPurged ? { purge_exception_reason: row.asset.purgeExceptionReason } : {}),
       captured_at: row.asset.capturedAt ? row.asset.capturedAt.toISOString() : null,
       width: row.asset.width,
       height: row.asset.height,

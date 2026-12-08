@@ -1,4 +1,4 @@
-# Phase Status Tracker (`P00`–`P14`)
+# Phase Status Tracker (`P00`–`P19`)
 
 **Baseline commit at `P00` audit:** `1f012cb08291acde2ccd91a043afc808be25ae8a` (`main`)  
 **Rule:** Only the human project owner can mark a phase `ACCEPTED`. Agents may only set `READY_FOR_REVIEW` after completing all acceptance criteria and evidence checks.
@@ -20,3 +20,8 @@
 | `P12` | Review, Provenance & Export | `M12` | `ACCEPTED` | Approved by owner; re-verified at `c4ef334` (`just check`, 74 JS/TS tests, 14 Python tests, `0` leaks, 8 migrations). |
 | `P13` | Collaboration & Offline Synchronisation | `M13` | `ACCEPTED` | Approved by owner; re-verified at `78ae578` (`just check`, 77 JS/TS tests, 14 Python tests, `0` leaks, 9 migrations). |
 | `P14` | Security, Packaging & Release | `M14` | `ACCEPTED` | Approved by owner; re-verified at `aac5b30` (`just check`, `just security-full`, 78 JS/TS tests, 14 Python tests, `0` CVEs/leaks, 9 migrations). |
+| `P15` | Media Asset Manager | `M15` | `READY_FOR_REVIEW` | Implementation, recovery/regression suites (`86` JS/TS + `18` Python), `just security-full`, 34-table restore drill, and live Playwright E2E verified; completion report in `implementation/evidence/phase-15/PHASE_15_COMPLETION_REPORT.md`. |
+| `P16` | Quality & Restoration Engine | `M16` | `NOT_STARTED (LOCKED)` | Requires `P15` acceptance and explicit owner authorization. |
+| `P17` | Dataset Curation, Split Management & Leakage Prevention | `M17` | `NOT_STARTED (LOCKED)` | Requires `P16` acceptance and explicit owner authorization. |
+| `P18` | Model Registry, Training Orchestration & Evaluation | `M18` | `NOT_STARTED (LOCKED)` | Requires `P17` acceptance and explicit owner authorization. |
+| `P19` | Task Pack Model Deployment & Real-World Runtime Integration | `M19` | `NOT_STARTED (LOCKED)` | Requires `P18` acceptance and explicit owner authorization. |

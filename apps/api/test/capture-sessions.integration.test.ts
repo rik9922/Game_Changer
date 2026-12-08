@@ -11,6 +11,7 @@ import { runMigrations } from '../src/db/migrations.js';
 import { users } from '../src/db/schema.js';
 import { hashPassword } from '../src/modules/auth/password.js';
 import { LocalFilesystemMediaStorage } from '../src/storage/media-storage.js';
+import { makeValidPngBuffer } from './helpers/test-media.js';
 
 loadRootEnv();
 
@@ -23,8 +24,7 @@ let tempVarRoot: string;
 let mediaStorage: LocalFilesystemMediaStorage;
 
 function makePngBuffer(extraBytes = 128): Buffer {
-  const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-  return Buffer.concat([sig, Buffer.alloc(extraBytes, 0x33)]);
+  return makeValidPngBuffer(0x33, extraBytes);
 }
 
 function extractCookieValue(setCookieHeader: string | string[] | undefined): string {

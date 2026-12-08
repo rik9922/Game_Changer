@@ -27,9 +27,11 @@ import {
   CreateMeasurementRequestSchema,
   CreatePairingSessionRequestSchema,
   CreateResultCorrectionRequestSchema,
+  CreateRetentionHoldRequestSchema,
   CreateReviewRequestSchema,
   CreateUploadRequestSchema,
   CreateWorkspaceRequestSchema,
+  DeletionCheckResponseSchema,
   DeviceListResponseSchema,
   DeviceMeResponseSchema,
   ErrorEnvelopeSchema,
@@ -45,6 +47,9 @@ import {
   LoginRequestSchema,
   MeasurementListResponseSchema,
   MeasurementSchema,
+  MediaAssetSchema,
+  MediaDerivativeSchema,
+  MediaVerificationJobSchema,
   MediaVerifyResponseSchema,
   ModelArtifactListResponseSchema,
   ModelArtifactSchema,
@@ -55,16 +60,25 @@ import {
   PatchAnnotationRequestSchema,
   RegisterModelArtifactRequestSchema,
   RegisterTaskPackRequestSchema,
+  ReleaseRetentionHoldRequestSchema,
+  RequestDerivativeRequestSchema,
+  RestoreAssetRequestSchema,
   ResultComparisonResponseSchema,
   ResultCorrectionListResponseSchema,
   ResultCorrectionSchema,
   ResultProvenanceManifestSchema,
+  RetentionEventSchema,
+  RetentionHoldSchema,
   ReviewListResponseSchema,
   ReviewRecordSchema,
+  RuntimeResourceSlotListResponseSchema,
+  SafeDeleteRequestSchema,
+  SafeDeleteResponseSchema,
   TaskPackListResponseSchema,
   TaskPackManifestSchema,
   TaskPackSummarySchema,
   TransferProgressEventSchema,
+  UpdateRetentionRequestSchema,
   UpdateTaskPackStatusRequestSchema,
   UpdateWorkspaceMemberRoleRequestSchema,
   UpsertAnnotationDraftRequestSchema,
@@ -1083,6 +1097,192 @@ describe('api-contracts TypeBox schemas', () => {
             error_code: 'OFFICIAL_RECORD_REQUIRES_ONLINE_AUTHORITY',
             message: 'Official reviews require online submission',
             server_record: null
+          }
+        ]
+      })
+    ).toBe(true);
+  });
+
+  it('validates P15 media lifecycle, derivative, retention, deletion, and resource slot schemas', () => {
+    expect(
+      Value.Check(MediaAssetSchema, {
+        id: 'ast_1',
+        workspace_id: 'ws_1',
+        project_id: 'prj_1',
+        capture_session_id: null,
+        asset_kind: 'image',
+        original_filename: 'sample.png',
+        mime_type: 'image/png',
+        byte_size: 120,
+        sha256: 'a'.repeat(64),
+        width: 16,
+        height: 16,
+        duration_ms: null,
+        captured_at: null,
+        ingested_at: '2026-12-08T00:00:00.000Z',
+        state: 'ready',
+        retention_mode: 'standard',
+        verification_status: 'verified',
+        verified_probed_at: '2026-12-08T00:00:01.000Z',
+        probed_metadata: { media_kind: 'image', width: 16, height: 16 },
+        client_declared_metadata: { width: 9999 },
+        active_hold_count: 0,
+        metadata: {}
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(MediaDerivativeSchema, {
+        id: 'drv_1',
+        source_asset_id: 'ast_1',
+        derivative_kind: 'thumbnail',
+        status: 'queued',
+        mime_type: 'image/webp',
+        byte_size: null,
+        sha256: null,
+        transform_version: 'p15-thumb-v1',
+        parameters: { max_dim: 320 },
+        attempt: 0,
+        error_code: null,
+        error_message: null,
+        created_at: '2026-12-08T00:00:00.000Z',
+        updated_at: '2026-12-08T00:00:00.000Z'
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(MediaVerificationJobSchema, {
+        id: 'mvj_1',
+        workspace_id: 'ws_1',
+        project_id: 'prj_1',
+        asset_id: 'ast_1',
+        verification_mode: 'legacy_in_place',
+        state: 'queued',
+        worker_id: null,
+        attempt: 0,
+        max_attempts: 3,
+        probed_metadata: {},
+        error_code: null,
+        error_message: null,
+        requested_by_user_id: 'usr_1',
+        started_at: null,
+        finished_at: null,
+        created_at: '2026-12-08T00:00:00.000Z',
+        updated_at: '2026-12-08T00:00:00.000Z'
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(RequestDerivativeRequestSchema, {
+        derivative_kind: 'preview',
+        parameters: { max_dim: 1280 }
+      })
+    ).toBe(true);
+    expect(
+      Value.Check(UpdateRetentionRequestSchema, {
+        retention_mode: 'training_enabled',
+        retention_expires_at: null
+      })
+    ).toBe(true);
+    expect(
+      Value.Check(CreateRetentionHoldRequestSchema, {
+        hold_kind: 'legal',
+        reason: 'Preserve evidence for audit'
+      })
+    ).toBe(true);
+    expect(
+      Value.Check(ReleaseRetentionHoldRequestSchema, {
+        release_reason: 'Audit completed'
+      })
+    ).toBe(true);
+    expect(
+      Value.Check(RetentionHoldSchema, {
+        id: 'hold_1',
+        workspace_id: 'ws_1',
+        asset_id: 'ast_1',
+        hold_kind: 'review',
+        reason: 'Review in progress',
+        placed_by_user_id: 'usr_1',
+        released_at: null,
+        released_by_user_id: null,
+        release_reason: null,
+        created_at: '2026-12-08T00:00:00.000Z'
+      })
+    ).toBe(true);
+    expect(
+      Value.Check(RetentionEventSchema, {
+        id: 'revt_1',
+        workspace_id: 'ws_1',
+        asset_id: 'ast_1',
+        event_type: 'asset.quarantined',
+        actor_user_id: 'usr_1',
+        previous_state: null,
+        new_state: 'quarantined',
+        details: {},
+        created_at: '2026-12-08T00:00:00.000Z'
+      })
+    ).toBe(true);
+    expect(
+      Value.Check(DeletionCheckResponseSchema, {
+        asset_id: 'ast_1',
+        state: 'ready',
+        can_soft_delete: false,
+        can_owner_force_purge: true,
+        blockers: [
+          {
+            blocker_class: 'published_dataset',
+            resource_id: 'ds_1',
+            summary: 'Referenced by published dataset snapshot'
+          }
+        ]
+      })
+    ).toBe(true);
+    expect(
+      Value.Check(SafeDeleteRequestSchema, {
+        force_exception: true,
+        force_reason: 'Owner authorized emergency privacy purge',
+        acknowledge_provenance_impact: true
+      })
+    ).toBe(true);
+    expect(
+      Value.Check(RestoreAssetRequestSchema, {
+        reason: 'Restored after accidental delete'
+      })
+    ).toBe(true);
+    expect(
+      Value.Check(SafeDeleteResponseSchema, {
+        outcome: 'purged_by_owner_exception',
+        asset: {
+          id: 'ast_1',
+          workspace_id: 'ws_1',
+          project_id: 'prj_1',
+          asset_kind: 'image',
+          original_filename: 'sample.png',
+          mime_type: 'image/png',
+          byte_size: 120,
+          sha256: 'a'.repeat(64),
+          width: 16,
+          height: 16,
+          duration_ms: null,
+          captured_at: null,
+          ingested_at: '2026-12-08T00:00:00.000Z',
+          state: 'purged',
+          metadata: {}
+        }
+      })
+    ).toBe(true);
+    expect(
+      Value.Check(RuntimeResourceSlotListResponseSchema, {
+        slots: [
+          {
+            slot_key: 'heavy_compute_slot_0',
+            slot_class: 'heavy_compute',
+            owner_job_id: null,
+            owner_job_kind: null,
+            worker_id: null,
+            acquired_at: null,
+            heartbeat_at: null,
+            lease_expires_at: null
           }
         ]
       })

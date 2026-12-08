@@ -13,6 +13,7 @@ import { uploadSessions, users } from '../src/db/schema.js';
 import { hashPassword } from '../src/modules/auth/password.js';
 import { reconcileMediaStorage } from '../src/modules/media/reconcile.js';
 import { LocalFilesystemMediaStorage } from '../src/storage/media-storage.js';
+import { makeValidMp4Buffer, makeValidPngBuffer } from './helpers/test-media.js';
 
 loadRootEnv();
 
@@ -25,16 +26,11 @@ let tempVarRoot: string;
 let mediaStorage: LocalFilesystemMediaStorage;
 
 function makePngBuffer(extraBytes = 100): Buffer {
-  const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-  const body = Buffer.alloc(extraBytes, 0x42);
-  return Buffer.concat([sig, body]);
+  return makeValidPngBuffer(0x42, extraBytes);
 }
 
-function makeMp4Buffer(extraBytes = 64): Buffer {
-  const ftyp = Buffer.from([
-    0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d
-  ]);
-  return Buffer.concat([ftyp, Buffer.alloc(extraBytes, 0x11)]);
+function makeMp4Buffer(_extraBytes = 64): Buffer {
+  return makeValidMp4Buffer();
 }
 
 function extractCookieValue(setCookieHeader: string | string[] | undefined): string {
@@ -561,22 +557,47 @@ describe('P04 media storage & ingestion integration tests', () => {
     expect(await mediaStorage.exists('originals/2026/12/ast_orphan12345.png')).toBe(false);
     expect((await mediaStorage.listStoredKeys('originals')).length).toBe(1);
 
-    // Delete asset -> file removed and 404 thereafter
+    // Soft-delete asset -> enters soft_deleted (hidden from default list & blocked from /content), then purge unlinks files while preserving tombstone
     const delRes = await app.inject({
       method: 'DELETE',
       url: `/api/v1/assets/${assetId}`,
       headers: { cookie: alice.cookie, 'x-csrf-token': alice.csrfToken }
     });
     expect(delRes.statusCode).toBe(200);
+    expect(delRes.json<{ outcome: string }>().outcome).toBe('soft_deleted');
+
+    const defaultListAfterDelete = await app.inject({
+      method: 'GET',
+      url: `/api/v1/projects/${projectId}/assets`,
+      headers: { cookie: alice.cookie }
+    });
+    expect(defaultListAfterDelete.statusCode).toBe(200);
+    expect(defaultListAfterDelete.json<{ assets: unknown[] }>().assets).toEqual([]);
+
+    const contentAfterSoftDelete = await app.inject({
+      method: 'GET',
+      url: `/api/v1/assets/${assetId}/content`,
+      headers: { cookie: alice.cookie }
+    });
+    expect(contentAfterSoftDelete.statusCode).toBe(409);
+
+    const purgeRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/assets/${assetId}/purge?bypass_grace_window=true`,
+      headers: { cookie: alice.cookie, 'x-csrf-token': alice.csrfToken }
+    });
+    expect(purgeRes.statusCode).toBe(200);
+    expect(purgeRes.json<{ purged: boolean }>().purged).toBe(true);
     expect((await mediaStorage.listStoredKeys('originals')).length).toBe(0);
+
     expect(
       (
         await app.inject({
           method: 'GET',
-          url: `/api/v1/assets/${assetId}`,
+          url: `/api/v1/assets/${assetId}/content`,
           headers: { cookie: alice.cookie }
         })
       ).statusCode
-    ).toBe(404);
+    ).toBe(410);
   });
 });

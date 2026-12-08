@@ -97,8 +97,11 @@ export const SourceMediaProvenanceSchema = Type.Object({
   integrity_status: Type.Union([
     Type.Literal('verified'),
     Type.Literal('mismatch'),
-    Type.Literal('missing')
+    Type.Literal('missing'),
+    Type.Literal('purged_by_owner_exception')
   ]),
+  verification_status: Type.Optional(Type.String()),
+  purge_exception_reason: Type.Optional(Type.Union([Type.String(), Type.Null()])),
   captured_at: Type.Union([Type.String(), Type.Null()]),
   width: Type.Union([Type.Integer(), Type.Null()]),
   height: Type.Union([Type.Integer(), Type.Null()]),

@@ -12,6 +12,7 @@ import { runMigrations } from '../src/db/migrations.js';
 import { analysisJobs, users } from '../src/db/schema.js';
 import { hashPassword } from '../src/modules/auth/password.js';
 import { LocalFilesystemMediaStorage } from '../src/storage/media-storage.js';
+import { makeValidPngBuffer } from './helpers/test-media.js';
 
 loadRootEnv();
 
@@ -25,8 +26,7 @@ let tempVarRoot: string;
 let mediaStorage: LocalFilesystemMediaStorage;
 
 function makePngBuffer(extraBytes = 64): Buffer {
-  const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-  return Buffer.concat([sig, Buffer.alloc(extraBytes, 0x44)]);
+  return makeValidPngBuffer(0x44, extraBytes);
 }
 
 function extractCookieValue(setCookieHeader: string | string[] | undefined): string {
@@ -167,6 +167,9 @@ beforeAll(async () => {
 beforeEach(async () => {
   await dbContext.pool.query(
     'TRUNCATE TABLE audit_events, analysis_results, job_events, job_inputs, analysis_jobs, device_sessions, pairing_sessions, devices, media_derivatives, upload_chunks, upload_sessions, media_assets, capture_sessions, projects, memberships, workspaces, user_sessions, users RESTART IDENTITY CASCADE'
+  );
+  await dbContext.pool.query(
+    'UPDATE runtime_resource_slots SET owner_job_id = NULL, owner_job_kind = NULL, worker_id = NULL, lease_token = NULL, acquired_at = NULL, heartbeat_at = NULL, lease_expires_at = NULL'
   );
   await fs.rm(path.join(tempVarRoot, 'data'), { recursive: true, force: true });
   await mediaStorage.ensureLayout();

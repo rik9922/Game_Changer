@@ -5,6 +5,7 @@ import type {
   MediaAsset,
   NodeSummaryResponse,
   Project,
+  RetentionMode,
   TaskPackSummary,
   Workspace,
   WorkspaceMember
@@ -35,6 +36,7 @@ import {
   uploadProjectFile,
   verifyAssetIntegrity
 } from './lib/api.js';
+import { MediaLibraryPanel } from './media/MediaLibraryPanel.js';
 import { ReviewExportPanel } from './reviews/ReviewExportPanel.js';
 import { TaskPacksPanel } from './task-packs/TaskPacksPanel.js';
 
@@ -100,8 +102,10 @@ export function App() {
   const [assetsLoading, setAssetsLoading] = useState(false);
   const [assetsError, setAssetsError] = useState<string | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [uploadRetentionMode, setUploadRetentionMode] = useState<RetentionMode>('standard');
   const [uploadingFile, setUploadingFile] = useState(false);
   const [uploadMessage, setUploadMessage] = useState<string | null>(null);
+  const [mediaRefreshSignal, setMediaRefreshSignal] = useState(0);
 
   const [members, setMembers] = useState<WorkspaceMember[]>([]);
   const [membersLoading, setMembersLoading] = useState(false);
@@ -359,13 +363,16 @@ export function App() {
     setAssetsError(null);
     setUploadMessage(null);
     try {
-      const result = await uploadProjectFile(selectedProjectId, selectedFile);
+      const result = await uploadProjectFile(selectedProjectId, selectedFile, {
+        retentionMode: uploadRetentionMode
+      });
       setUploadMessage(
         result.duplicate
           ? `Duplicate matched existing asset ${result.asset.id}`
-          : `Uploaded ${result.asset.original_filename} (${result.asset.sha256.slice(0, 12)}...)`
+          : `Uploaded ${result.asset.original_filename} (${result.asset.sha256.slice(0, 12)}...) [${result.asset.verification_status ?? result.asset.state}]`
       );
       setSelectedFile(null);
+      setMediaRefreshSignal((n) => n + 1);
       await loadAssets(selectedProjectId);
     } catch (err) {
       setAssetsError(getErrorMessage(err));
@@ -738,12 +745,33 @@ export function App() {
                 accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime"
                 onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
               />
+              <label htmlFor="evidence-retention-mode">
+                Retention
+                <select
+                  id="evidence-retention-mode"
+                  value={uploadRetentionMode}
+                  onChange={(e) => setUploadRetentionMode(e.target.value as RetentionMode)}
+                >
+                  <option value="standard">standard</option>
+                  <option value="training_enabled">training_enabled</option>
+                  <option value="ephemeral">ephemeral</option>
+                </select>
+              </label>
               <button type="submit" disabled={uploadingFile || !selectedFile}>
                 {uploadingFile ? 'Uploading...' : 'Upload Evidence'}
               </button>
             </form>
           )}
         </section>
+      )}
+
+      {user && selectedProjectId && selectedWorkspace && (
+        <MediaLibraryPanel
+          projectId={selectedProjectId}
+          userRole={selectedWorkspace.role}
+          refreshSignal={mediaRefreshSignal}
+          onAssetsChanged={() => loadAssets(selectedProjectId)}
+        />
       )}
 
       {user && selectedProjectId && (
@@ -790,8 +818,8 @@ export function App() {
       )}
 
       <footer className="card muted small">
-        <strong>v0.1.0 (P14 Release Candidate)</strong> · Local-first visual intelligence platform (
-        <code>M00</code>–<code>M14</code>).
+        <strong>v0.1.0 (P15 Media Asset Manager)</strong> · Local-first visual intelligence platform
+        (<code>M00</code>–<code>M15</code>).
       </footer>
     </div>
   );

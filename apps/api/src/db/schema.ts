@@ -106,6 +106,7 @@ export const mediaAssets = pgTable('media_assets', {
   parentAssetId: text('parent_asset_id'),
   assetKind: text('asset_kind').notNull(),
   storageKey: text('storage_key').notNull().unique(),
+  quarantineStorageKey: text('quarantine_storage_key'),
   originalFilename: text('original_filename').notNull(),
   mimeType: text('mime_type').notNull(),
   byteSize: bigint('byte_size', { mode: 'number' }).notNull(),
@@ -116,6 +117,27 @@ export const mediaAssets = pgTable('media_assets', {
   capturedAt: timestamp('captured_at', { withTimezone: true }),
   ingestedAt: timestamp('ingested_at', { withTimezone: true }).notNull().defaultNow(),
   state: text('state').notNull().default('ready'),
+  retentionMode: text('retention_mode').notNull().default('standard'),
+  retentionExpiresAt: timestamp('retention_expires_at', { withTimezone: true }),
+  verifiedProbedAt: timestamp('verified_probed_at', { withTimezone: true }),
+  probedMetadataJson: jsonb('probed_metadata_json')
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
+  clientDeclaredMetadataJson: jsonb('client_declared_metadata_json')
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
+  verificationErrorCode: text('verification_error_code'),
+  verificationErrorMessage: text('verification_error_message'),
+  softDeletedAt: timestamp('soft_deleted_at', { withTimezone: true }),
+  softDeletedByUserId: text('soft_deleted_by_user_id').references(() => users.id),
+  softDeleteReason: text('soft_delete_reason'),
+  purgeEligibleAt: timestamp('purge_eligible_at', { withTimezone: true }),
+  purgedAt: timestamp('purged_at', { withTimezone: true }),
+  purgedByUserId: text('purged_by_user_id').references(() => users.id),
+  purgeExceptionReason: text('purge_exception_reason'),
+  integrityAnomalyCode: text('integrity_anomaly_code'),
   metadataJson: jsonb('metadata_json').$type<Record<string, unknown>>().notNull().default({})
 });
 
@@ -162,12 +184,102 @@ export const mediaDerivatives = pgTable('media_derivatives', {
     .notNull()
     .references(() => mediaAssets.id, { onDelete: 'cascade' }),
   derivativeKind: text('derivative_kind').notNull(),
-  storageKey: text('storage_key').notNull().unique(),
+  status: text('status').notNull().default('ready'),
+  storageKey: text('storage_key').unique(),
   mimeType: text('mime_type').notNull(),
-  byteSize: bigint('byte_size', { mode: 'number' }).notNull(),
-  sha256: text('sha256').notNull(),
+  byteSize: bigint('byte_size', { mode: 'number' }),
+  sha256: text('sha256'),
   transformVersion: text('transform_version').notNull(),
+  parametersJson: jsonb('parameters_json').$type<Record<string, unknown>>().notNull().default({}),
+  workerId: text('worker_id'),
+  leaseToken: text('lease_token'),
+  leaseExpiresAt: timestamp('lease_expires_at', { withTimezone: true }),
+  attempt: integer('attempt').notNull().default(0),
+  maxAttempts: integer('max_attempts').notNull().default(3),
+  errorCode: text('error_code'),
+  errorMessage: text('error_message'),
+  startedAt: timestamp('started_at', { withTimezone: true }),
+  finishedAt: timestamp('finished_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const mediaVerificationJobs = pgTable('media_verification_jobs', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .notNull()
+    .references(() => workspaces.id, { onDelete: 'restrict' }),
+  projectId: text('project_id')
+    .notNull()
+    .references(() => projects.id, { onDelete: 'restrict' }),
+  assetId: text('asset_id')
+    .notNull()
+    .references(() => mediaAssets.id, { onDelete: 'restrict' }),
+  verificationMode: text('verification_mode').notNull(),
+  state: text('state').notNull(),
+  workerId: text('worker_id'),
+  leaseToken: text('lease_token'),
+  leaseExpiresAt: timestamp('lease_expires_at', { withTimezone: true }),
+  attempt: integer('attempt').notNull().default(0),
+  maxAttempts: integer('max_attempts').notNull().default(3),
+  probedMetadataJson: jsonb('probed_metadata_json')
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
+  errorCode: text('error_code'),
+  errorMessage: text('error_message'),
+  requestedByUserId: text('requested_by_user_id').references(() => users.id),
+  startedAt: timestamp('started_at', { withTimezone: true }),
+  finishedAt: timestamp('finished_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const mediaRetentionHolds = pgTable('media_retention_holds', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .notNull()
+    .references(() => workspaces.id, { onDelete: 'restrict' }),
+  assetId: text('asset_id')
+    .notNull()
+    .references(() => mediaAssets.id, { onDelete: 'restrict' }),
+  holdKind: text('hold_kind').notNull(),
+  reason: text('reason').notNull(),
+  placedByUserId: text('placed_by_user_id')
+    .notNull()
+    .references(() => users.id),
+  releasedAt: timestamp('released_at', { withTimezone: true }),
+  releasedByUserId: text('released_by_user_id').references(() => users.id),
+  releaseReason: text('release_reason'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const mediaRetentionEvents = pgTable('media_retention_events', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .notNull()
+    .references(() => workspaces.id, { onDelete: 'restrict' }),
+  assetId: text('asset_id')
+    .notNull()
+    .references(() => mediaAssets.id, { onDelete: 'restrict' }),
+  eventType: text('event_type').notNull(),
+  actorUserId: text('actor_user_id').references(() => users.id),
+  previousState: text('previous_state'),
+  newState: text('new_state'),
+  detailsJson: jsonb('details_json').$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const runtimeResourceSlots = pgTable('runtime_resource_slots', {
+  slotKey: text('slot_key').primaryKey(),
+  slotClass: text('slot_class').notNull(),
+  ownerJobId: text('owner_job_id'),
+  ownerJobKind: text('owner_job_kind'),
+  workerId: text('worker_id'),
+  leaseToken: text('lease_token'),
+  acquiredAt: timestamp('acquired_at', { withTimezone: true }),
+  heartbeatAt: timestamp('heartbeat_at', { withTimezone: true }),
+  leaseExpiresAt: timestamp('lease_expires_at', { withTimezone: true })
 });
 
 export const auditEvents = pgTable('audit_events', {

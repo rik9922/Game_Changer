@@ -148,3 +148,68 @@ class WorkerApiClient:
         )
         self._raise_for_error(resp)
         return dict(resp.json())
+
+    def claim_media_verification(
+        self, worker_id: str, lease_seconds: int = 30
+    ) -> dict[str, Any] | None:
+        resp = self.session.post(
+            f"{self.base_url}/api/v1/worker/media-verification/claim",
+            json={"worker_id": worker_id, "lease_seconds": lease_seconds},
+            timeout=self.timeout_seconds,
+        )
+        self._raise_for_error(resp)
+        data = resp.json()
+        claim = data.get("claim")
+        return dict(claim) if isinstance(claim, dict) else None
+
+    def complete_media_verification(
+        self,
+        job_id: str,
+        worker_id: str,
+        lease_token: str,
+        probed_metadata: dict[str, Any],
+    ) -> dict[str, Any]:
+        resp = self.session.post(
+            f"{self.base_url}/api/v1/worker/media-verification/{job_id}/complete",
+            json={
+                "worker_id": worker_id,
+                "lease_token": lease_token,
+                "probed_metadata": probed_metadata,
+            },
+            timeout=self.timeout_seconds,
+        )
+        self._raise_for_error(resp)
+        return dict(resp.json())
+
+    def fail_media_verification(
+        self,
+        job_id: str,
+        worker_id: str,
+        lease_token: str,
+        *,
+        error_code: str,
+        error_message: str,
+    ) -> dict[str, Any]:
+        resp = self.session.post(
+            f"{self.base_url}/api/v1/worker/media-verification/{job_id}/fail",
+            json={
+                "worker_id": worker_id,
+                "lease_token": lease_token,
+                "error_code": error_code[:80],
+                "error_message": error_message[:500],
+            },
+            timeout=self.timeout_seconds,
+        )
+        self._raise_for_error(resp)
+        return dict(resp.json())
+
+    def claim_derivative(self, worker_id: str, lease_seconds: int = 30) -> dict[str, Any] | None:
+        resp = self.session.post(
+            f"{self.base_url}/api/v1/worker/derivatives/claim",
+            json={"worker_id": worker_id, "lease_seconds": lease_seconds},
+            timeout=self.timeout_seconds,
+        )
+        self._raise_for_error(resp)
+        data = resp.json()
+        claim = data.get("claim")
+        return dict(claim) if isinstance(claim, dict) else None

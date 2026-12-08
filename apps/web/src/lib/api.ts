@@ -20,7 +20,9 @@ import type {
   CreateMeasurementRequest,
   CreatePairingSessionRequest,
   CreateResultCorrectionRequest,
+  CreateRetentionHoldRequest,
   CreateReviewRequest,
+  DeletionCheckResponse,
   Device,
   DeviceListResponse,
   DeviceMeResponse,
@@ -39,6 +41,10 @@ import type {
   MeasurementListResponse,
   MediaAsset,
   MediaAssetListResponse,
+  MediaDerivative,
+  MediaDerivativeListResponse,
+  MediaVerificationJob,
+  MediaVerificationJobListResponse,
   MediaVerifyResponse,
   ModelArtifact,
   ModelArtifactListResponse,
@@ -50,18 +56,30 @@ import type {
   Project,
   ProjectListResponse,
   RegisterTaskPackRequest,
+  ReleaseRetentionHoldRequest,
+  RequestDerivativeRequest,
   ResultComparisonResponse,
   ResultCorrection,
   ResultCorrectionListResponse,
   ResultProvenanceManifest,
+  RetentionEvent,
+  RetentionEventListResponse,
+  RetentionHold,
+  RetentionHoldListResponse,
+  RetentionMode,
   ReviewListResponse,
   ReviewRecord,
+  RuntimeResourceSlot,
+  RuntimeResourceSlotListResponse,
+  SafeDeleteRequest,
+  SafeDeleteResponse,
   SessionResponse,
   TaskPackListResponse,
   TaskPackStatus,
   TaskPackSummary,
   TaskPackVersion,
   TaskPackVersionListResponse,
+  UpdateRetentionRequest,
   UpsertAnnotationDraftRequest,
   Workspace,
   WorkspaceListResponse,
@@ -238,9 +256,13 @@ export async function listAuditEvents(workspaceId: string): Promise<AuditEvent[]
   return res.data.events;
 }
 
-export async function listProjectAssets(projectId: string): Promise<MediaAsset[]> {
+export async function listProjectAssets(
+  projectId: string,
+  includeDeleted = false
+): Promise<MediaAsset[]> {
+  const qs = includeDeleted ? '?include_deleted=true' : '';
   const res = await requestJson<MediaAssetListResponse>(
-    `/api/v1/projects/${encodeURIComponent(projectId)}/assets`
+    `/api/v1/projects/${encodeURIComponent(projectId)}/assets${qs}`
   );
   return res.data.assets;
 }
@@ -252,6 +274,7 @@ export interface UploadFileOptions {
   height?: number;
   durationMs?: number;
   capturedAt?: string;
+  retentionMode?: RetentionMode;
   metadata?: Record<string, unknown>;
   deviceToken?: string;
   existingUploadId?: string;
@@ -319,6 +342,7 @@ export async function uploadProjectFile(
     height: options.height,
     durationMs: options.durationMs,
     capturedAt: options.capturedAt,
+    retentionMode: options.retentionMode,
     metadata: options.metadata,
     onUploadSessionCreated: options.onUploadSessionCreated,
     onProgress: options.onProgress
@@ -731,4 +755,158 @@ export async function syncOfflineBatch(
     }
   );
   return res.data;
+}
+
+export async function verifyAssetStructure(
+  assetId: string
+): Promise<{ asset: MediaAsset; job: MediaVerificationJob }> {
+  const res = await requestJson<{ asset: MediaAsset; job: MediaVerificationJob }>(
+    `/api/v1/assets/${encodeURIComponent(assetId)}/verify-structure`,
+    { method: 'POST', body: JSON.stringify({}) }
+  );
+  return res.data;
+}
+
+export async function listAssetVerificationJobs(assetId: string): Promise<MediaVerificationJob[]> {
+  const res = await requestJson<MediaVerificationJobListResponse>(
+    `/api/v1/assets/${encodeURIComponent(assetId)}/verification-jobs`
+  );
+  return res.data.jobs;
+}
+
+export async function listAssetDerivatives(assetId: string): Promise<MediaDerivative[]> {
+  const res = await requestJson<MediaDerivativeListResponse>(
+    `/api/v1/assets/${encodeURIComponent(assetId)}/derivatives`
+  );
+  return res.data.derivatives;
+}
+
+export async function generateAssetDerivative(
+  assetId: string,
+  body: RequestDerivativeRequest
+): Promise<MediaDerivative> {
+  const res = await requestJson<MediaDerivative>(
+    `/api/v1/assets/${encodeURIComponent(assetId)}/derivatives/generate`,
+    {
+      method: 'POST',
+      body: JSON.stringify(body)
+    }
+  );
+  return res.data;
+}
+
+export async function retryAssetDerivative(
+  assetId: string,
+  derivativeId: string
+): Promise<MediaDerivative> {
+  const res = await requestJson<MediaDerivative>(
+    `/api/v1/assets/${encodeURIComponent(assetId)}/derivatives/${encodeURIComponent(derivativeId)}/retry`,
+    { method: 'POST', body: JSON.stringify({}) }
+  );
+  return res.data;
+}
+
+export async function cancelAssetDerivative(
+  assetId: string,
+  derivativeId: string
+): Promise<MediaDerivative> {
+  const res = await requestJson<MediaDerivative>(
+    `/api/v1/assets/${encodeURIComponent(assetId)}/derivatives/${encodeURIComponent(derivativeId)}/cancel`,
+    { method: 'POST', body: JSON.stringify({}) }
+  );
+  return res.data;
+}
+
+export async function updateAssetRetention(
+  assetId: string,
+  body: UpdateRetentionRequest
+): Promise<MediaAsset> {
+  const res = await requestJson<MediaAsset>(
+    `/api/v1/assets/${encodeURIComponent(assetId)}/retention`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(body)
+    }
+  );
+  return res.data;
+}
+
+export async function listAssetHolds(assetId: string): Promise<RetentionHold[]> {
+  const res = await requestJson<RetentionHoldListResponse>(
+    `/api/v1/assets/${encodeURIComponent(assetId)}/holds`
+  );
+  return res.data.holds;
+}
+
+export async function createAssetHold(
+  assetId: string,
+  body: CreateRetentionHoldRequest
+): Promise<RetentionHold> {
+  const res = await requestJson<RetentionHold>(
+    `/api/v1/assets/${encodeURIComponent(assetId)}/holds`,
+    {
+      method: 'POST',
+      body: JSON.stringify(body)
+    }
+  );
+  return res.data;
+}
+
+export async function releaseAssetHold(
+  assetId: string,
+  holdId: string,
+  body: ReleaseRetentionHoldRequest
+): Promise<RetentionHold> {
+  const res = await requestJson<RetentionHold>(
+    `/api/v1/assets/${encodeURIComponent(assetId)}/holds/${encodeURIComponent(holdId)}/release`,
+    {
+      method: 'POST',
+      body: JSON.stringify(body)
+    }
+  );
+  return res.data;
+}
+
+export async function listAssetRetentionEvents(assetId: string): Promise<RetentionEvent[]> {
+  const res = await requestJson<RetentionEventListResponse>(
+    `/api/v1/assets/${encodeURIComponent(assetId)}/retention-events`
+  );
+  return res.data.events;
+}
+
+export async function checkAssetDeletion(assetId: string): Promise<DeletionCheckResponse> {
+  const res = await requestJson<DeletionCheckResponse>(
+    `/api/v1/assets/${encodeURIComponent(assetId)}/deletion-check`
+  );
+  return res.data;
+}
+
+export async function safeDeleteAsset(
+  assetId: string,
+  body: SafeDeleteRequest = {}
+): Promise<SafeDeleteResponse> {
+  const res = await requestJson<SafeDeleteResponse & { ok: true }>(
+    `/api/v1/assets/${encodeURIComponent(assetId)}`,
+    {
+      method: 'DELETE',
+      body: JSON.stringify(body)
+    }
+  );
+  return res.data;
+}
+
+export async function restoreMediaAsset(assetId: string, reason?: string): Promise<MediaAsset> {
+  const res = await requestJson<MediaAsset>(
+    `/api/v1/assets/${encodeURIComponent(assetId)}/restore`,
+    {
+      method: 'POST',
+      body: JSON.stringify(reason ? { reason } : {})
+    }
+  );
+  return res.data;
+}
+
+export async function listRuntimeResourceSlots(): Promise<RuntimeResourceSlot[]> {
+  const res = await requestJson<RuntimeResourceSlotListResponse>('/api/v1/runtime/resource-slots');
+  return res.data.slots;
 }

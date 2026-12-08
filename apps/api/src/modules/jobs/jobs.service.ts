@@ -23,6 +23,8 @@ import {
   mediaAssets
 } from '../../db/schema.js';
 import type { TransferEventHub } from '../devices/transfer-events.js';
+import type { MediaLifecycleService } from '../media/media-lifecycle.service.js';
+import type { ResourceSlotsService } from '../runtime/resource-slots.service.js';
 import type { TaskPackService } from '../task-packs/task-packs.service.js';
 import {
   ACTIVE_JOB_STATES,
@@ -161,7 +163,9 @@ export class JobOrchestrationService {
     private readonly db: AppDb,
     private readonly transferHub?: TransferEventHub,
     opts?: JobOrchestrationOptions,
-    private readonly taskPackService?: TaskPackService
+    private readonly taskPackService?: TaskPackService,
+    private readonly resourceSlots?: ResourceSlotsService,
+    private readonly mediaLifecycle?: MediaLifecycleService
   ) {
     this.maxActivePerWorkspace = opts?.maxActivePerWorkspace ?? 50;
     this.maxActiveTotal = opts?.maxActiveTotal ?? 100;
@@ -259,7 +263,7 @@ export class JobOrchestrationService {
       );
     }
 
-    // Verify all referenced input assets belong to this project & workspace and are ready
+    // Verify all referenced input assets belong to this project & workspace and pass verification gate
     const assetRows = await this.db
       .select()
       .from(mediaAssets)
@@ -267,7 +271,6 @@ export class JobOrchestrationService {
         and(
           eq(mediaAssets.projectId, input.projectId),
           eq(mediaAssets.workspaceId, input.workspaceId),
-          eq(mediaAssets.state, 'ready'),
           inArray(mediaAssets.id, uniqueAssetIds)
         )
       );
@@ -278,6 +281,18 @@ export class JobOrchestrationService {
         'ASSET_NOT_AVAILABLE',
         'One or more input_asset_ids are missing, deleted, or outside this project'
       );
+    }
+
+    for (const asset of assetRows) {
+      if (this.mediaLifecycle) {
+        this.mediaLifecycle.requireVerifiedMediaAsset(asset);
+      } else if (asset.state !== 'ready') {
+        throw new AppError(
+          409,
+          'ASSET_NOT_READY',
+          'One or more input_asset_ids are not ready for analysis'
+        );
+      }
     }
 
     const assetById = new Map(assetRows.map((a) => [a.id, a]));
@@ -404,16 +419,29 @@ export class JobOrchestrationService {
     }
   }
 
-  async reclaimExpiredAndPromoteDue(now = new Date()): Promise<ReclaimJobsResponse> {
+  async reclaimExpiredAndPromoteDue(explicitNow?: Date): Promise<ReclaimJobsResponse> {
+    const usePgNow = explicitNow === undefined;
+    const now = explicitNow ?? new Date();
     const publishedFailures: Array<{ workspaceId: string; jobId: string; errorCode: string }> = [];
     const publishedQueues: Array<{ workspaceId: string; jobId: string; projectId: string }> = [];
 
     const summary = await this.db.transaction(async (tx) => {
+      if (this.resourceSlots && usePgNow) {
+        await this.resourceSlots.reclaimExpiredSlots(tx);
+      }
+
       // 1. Promote due retry_wait jobs back to queued
-      const dueRetries = await tx
-        .select()
-        .from(analysisJobs)
-        .where(and(eq(analysisJobs.state, 'retry_wait'), lte(analysisJobs.nextRunAt, now)));
+      const dueRetries = usePgNow
+        ? await tx
+            .select()
+            .from(analysisJobs)
+            .where(
+              and(eq(analysisJobs.state, 'retry_wait'), sql`${analysisJobs.nextRunAt} <= NOW()`)
+            )
+        : await tx
+            .select()
+            .from(analysisJobs)
+            .where(and(eq(analysisJobs.state, 'retry_wait'), lte(analysisJobs.nextRunAt, now)));
 
       let promotedCount = 0;
       for (const job of dueRetries) {
@@ -455,24 +483,41 @@ export class JobOrchestrationService {
         max_attempts: number;
       }
 
-      const expiredRes = await tx.execute<RawExpiredJobRow>(sql`
-        SELECT id, workspace_id, requested_by, state, progress_percent, started_at, timeout_seconds, attempt, max_attempts
-        FROM analysis_jobs
-        WHERE state IN ('leased', 'running')
-          AND (
-            lease_expires_at <= ${now}
-            OR (
-              started_at IS NOT NULL
-              AND started_at + (timeout_seconds * INTERVAL '1 second') <= ${now}
-            )
-          )
-        FOR UPDATE SKIP LOCKED
-      `);
+      const expiredRes = usePgNow
+        ? await tx.execute<RawExpiredJobRow>(sql`
+            SELECT id, workspace_id, requested_by, state, progress_percent, started_at, timeout_seconds, attempt, max_attempts
+            FROM analysis_jobs
+            WHERE state IN ('leased', 'running')
+              AND (
+                lease_expires_at <= NOW()
+                OR (
+                  started_at IS NOT NULL
+                  AND started_at + (timeout_seconds * INTERVAL '1 second') <= NOW()
+                )
+              )
+            FOR UPDATE SKIP LOCKED
+          `)
+        : await tx.execute<RawExpiredJobRow>(sql`
+            SELECT id, workspace_id, requested_by, state, progress_percent, started_at, timeout_seconds, attempt, max_attempts
+            FROM analysis_jobs
+            WHERE state IN ('leased', 'running')
+              AND (
+                lease_expires_at <= ${now}
+                OR (
+                  started_at IS NOT NULL
+                  AND started_at + (timeout_seconds * INTERVAL '1 second') <= ${now}
+                )
+              )
+            FOR UPDATE SKIP LOCKED
+          `);
 
       let reclaimedToRetryCount = 0;
       let timedOutFailedCount = 0;
 
       for (const rawRow of expiredRes.rows) {
+        if (this.resourceSlots) {
+          await this.resourceSlots.releaseSlot(tx, { ownerJobId: rawRow.id });
+        }
         const currentState = rawRow.state as JobState;
         const startedAt = rawRow.started_at ? new Date(rawRow.started_at) : null;
         const timeoutSeconds = Number(rawRow.timeout_seconds);
@@ -585,21 +630,55 @@ export class JobOrchestrationService {
 
   async claimNextJob(workerId: string, leaseSeconds = 60): Promise<WorkerClaimedJob | null> {
     await this.reclaimExpiredAndPromoteDue();
-    const now = new Date();
-    const leaseExpiresAt = new Date(now.getTime() + leaseSeconds * 1000);
+    const safeLeaseSeconds = Math.max(1, Math.floor(leaseSeconds));
     const leaseToken = `lease_${crypto.randomUUID()}`;
 
     const claimed = await this.db.transaction(async (tx) => {
+      // Canonical lock order: acquire runtime_resource_slots BEFORE selecting/locking analysis_jobs
+      const probeJobKey = `job_probe_${crypto.randomUUID()}`;
+      const acquiredSlot = this.resourceSlots
+        ? await this.resourceSlots.acquireSlot(tx, {
+            slotClass: 'heavy_compute',
+            ownerJobId: probeJobKey,
+            ownerJobKind: 'analysis_job',
+            workerId,
+            leaseToken,
+            leaseSeconds: safeLeaseSeconds
+          })
+        : null;
+
+      if (this.resourceSlots && !acquiredSlot) {
+        return null;
+      }
+
       const candidate = await tx.execute<{ id: string }>(sql`
         SELECT id FROM analysis_jobs
-        WHERE state = 'queued' AND next_run_at <= ${now}
-        ORDER BY priority DESC, created_at ASC
+        WHERE state = 'queued' AND next_run_at <= NOW()
+        ORDER BY
+          (priority + LEAST(10, FLOOR(EXTRACT(EPOCH FROM (NOW() - created_at)) / 60))) DESC,
+          created_at ASC
         FOR UPDATE SKIP LOCKED
         LIMIT 1
       `);
       const targetId = candidate.rows[0]?.id;
       if (!targetId) {
+        if (this.resourceSlots && acquiredSlot) {
+          await this.resourceSlots.releaseSlot(tx, {
+            ownerJobId: probeJobKey,
+            workerId,
+            leaseToken
+          });
+        }
         return null;
+      }
+
+      if (this.resourceSlots && acquiredSlot) {
+        await tx.execute(sql`
+          UPDATE runtime_resource_slots
+          SET owner_job_id = ${targetId}
+          WHERE slot_key = ${acquiredSlot.slotKey}
+            AND lease_token = ${leaseToken}
+        `);
       }
 
       assertValidJobTransition('queued', 'leased');
@@ -609,8 +688,8 @@ export class JobOrchestrationService {
           state: 'leased',
           workerId,
           leaseToken,
-          leaseExpiresAt,
-          heartbeatAt: now,
+          leaseExpiresAt: sql`NOW() + (${safeLeaseSeconds} * INTERVAL '1 second')`,
+          heartbeatAt: sql`NOW()`,
           attempt: sql`${analysisJobs.attempt} + 1`,
           progressStage: 'leased',
           errorCode: null,
@@ -622,8 +701,7 @@ export class JobOrchestrationService {
       await appendJobEvent(tx, targetId, 'job.leased', 'JOB_LEASED', {
         progressStage: 'leased',
         progressPercent: updated!.progressPercent,
-        details: { worker_id: workerId, attempt: updated!.attempt },
-        createdAt: now
+        details: { worker_id: workerId, attempt: updated!.attempt }
       });
 
       return updated!;
@@ -636,7 +714,9 @@ export class JobOrchestrationService {
     return {
       job: serializeJob(claimed, null),
       lease_token: leaseToken,
-      lease_expires_at: leaseExpiresAt.toISOString()
+      lease_expires_at: claimed.leaseExpiresAt
+        ? claimed.leaseExpiresAt.toISOString()
+        : new Date(Date.now() + safeLeaseSeconds * 1000).toISOString()
     };
   }
 
@@ -646,9 +726,7 @@ export class JobOrchestrationService {
     leaseToken: string,
     opts?: { leaseSeconds?: number; progressStage?: string; progressPercent?: number }
   ): Promise<WorkerHeartbeatResponse> {
-    const now = new Date();
-    const leaseSeconds = opts?.leaseSeconds ?? 60;
-    const newLeaseExpiry = new Date(now.getTime() + leaseSeconds * 1000);
+    const safeLeaseSeconds = Math.max(1, Math.floor(opts?.leaseSeconds ?? 60));
 
     const outcome = await this.db.transaction(async (tx) => {
       const rows = await tx.select().from(analysisJobs).where(eq(analysisJobs.id, jobId)).limit(1);
@@ -662,10 +740,27 @@ export class JobOrchestrationService {
       if (
         (job.state !== 'leased' && job.state !== 'running') ||
         job.workerId !== workerId ||
-        job.leaseToken !== leaseToken ||
-        (job.leaseExpiresAt && job.leaseExpiresAt.getTime() <= now.getTime())
+        job.leaseToken !== leaseToken
       ) {
         throw new AppError(409, 'LEASE_LOST', 'Worker does not hold an active lease for this job');
+      }
+
+      const activeCheck = await tx.execute<{ alive: boolean }>(sql`
+        SELECT (lease_expires_at IS NULL OR lease_expires_at > NOW()) AS alive
+        FROM analysis_jobs
+        WHERE id = ${job.id}
+      `);
+      if (!activeCheck.rows[0]?.alive) {
+        throw new AppError(409, 'LEASE_LOST', 'Worker job lease has expired');
+      }
+
+      if (this.resourceSlots) {
+        await this.resourceSlots.renewSlotLease(tx, {
+          ownerJobId: job.id,
+          workerId,
+          leaseToken,
+          leaseSeconds: safeLeaseSeconds
+        });
       }
 
       const wasLeased = job.state === 'leased';
@@ -678,31 +773,40 @@ export class JobOrchestrationService {
       const progressChanged =
         wasLeased || nextStage !== job.progressStage || nextPercent !== job.progressPercent;
 
-      await tx
+      const [updatedRow] = await tx
         .update(analysisJobs)
         .set({
           state: 'running',
-          startedAt: job.startedAt ?? now,
-          heartbeatAt: now,
-          leaseExpiresAt: newLeaseExpiry,
+          startedAt: job.startedAt ?? sql`NOW()`,
+          heartbeatAt: sql`NOW()`,
+          leaseExpiresAt: sql`NOW() + (${safeLeaseSeconds} * INTERVAL '1 second')`,
           progressStage: nextStage,
           progressPercent: nextPercent
         })
-        .where(eq(analysisJobs.id, job.id));
+        .where(
+          and(
+            eq(analysisJobs.id, job.id),
+            eq(analysisJobs.workerId, workerId),
+            eq(analysisJobs.leaseToken, leaseToken)
+          )
+        )
+        .returning();
+
+      if (!updatedRow) {
+        throw new AppError(409, 'LEASE_LOST', 'Worker lease lost during heartbeat update');
+      }
 
       if (wasLeased) {
         await appendJobEvent(tx, job.id, 'job.started', 'JOB_STARTED', {
           progressStage: nextStage,
           progressPercent: nextPercent,
-          details: { worker_id: workerId },
-          createdAt: now
+          details: { worker_id: workerId }
         });
       } else if (progressChanged) {
         await appendJobEvent(tx, job.id, 'job.progress', 'JOB_PROGRESS', {
           progressStage: nextStage,
           progressPercent: nextPercent,
-          details: { worker_id: workerId },
-          createdAt: now
+          details: { worker_id: workerId }
         });
       }
 
@@ -711,7 +815,8 @@ export class JobOrchestrationService {
         projectId: job.projectId,
         progressChanged,
         nextStage,
-        nextPercent
+        nextPercent,
+        leaseExpiresAt: updatedRow.leaseExpiresAt ?? new Date(Date.now() + safeLeaseSeconds * 1000)
       };
     });
 
@@ -726,7 +831,7 @@ export class JobOrchestrationService {
     return {
       ok: true,
       cancel_requested: false,
-      lease_expires_at: newLeaseExpiry.toISOString()
+      lease_expires_at: outcome.leaseExpiresAt.toISOString()
     };
   }
 
@@ -734,7 +839,6 @@ export class JobOrchestrationService {
     jobId: string,
     body: WorkerCompleteJobRequest
   ): Promise<{ job: AnalysisJob; result: AnalysisResult }> {
-    const now = new Date();
     const resultId = `res_${crypto.randomUUID()}`;
 
     const completed = await this.db.transaction(async (tx) => {
@@ -749,10 +853,26 @@ export class JobOrchestrationService {
       if (
         (job.state !== 'leased' && job.state !== 'running') ||
         job.workerId !== body.worker_id ||
-        job.leaseToken !== body.lease_token ||
-        (job.leaseExpiresAt && job.leaseExpiresAt.getTime() <= now.getTime())
+        job.leaseToken !== body.lease_token
       ) {
         throw new AppError(409, 'LEASE_LOST', 'Worker does not hold an active lease for this job');
+      }
+
+      const activeCheck = await tx.execute<{ alive: boolean }>(sql`
+        SELECT (lease_expires_at IS NULL OR lease_expires_at > NOW()) AS alive
+        FROM analysis_jobs
+        WHERE id = ${job.id}
+      `);
+      if (!activeCheck.rows[0]?.alive) {
+        throw new AppError(409, 'LEASE_LOST', 'Worker job lease has expired');
+      }
+
+      if (this.resourceSlots) {
+        await this.resourceSlots.assertActiveSlotLease(tx, {
+          ownerJobId: job.id,
+          workerId: body.worker_id,
+          leaseToken: body.lease_token
+        });
       }
 
       if (job.state === 'leased') {
@@ -773,6 +893,30 @@ export class JobOrchestrationService {
         ...(job.manifestSha256 ? { manifest_sha256: job.manifestSha256 } : {})
       };
 
+      const [updatedJob] = await tx
+        .update(analysisJobs)
+        .set({
+          state: 'succeeded',
+          startedAt: job.startedAt ?? sql`NOW()`,
+          finishedAt: sql`NOW()`,
+          progressStage: 'completed',
+          progressPercent: 100,
+          leaseToken: null,
+          leaseExpiresAt: null
+        })
+        .where(
+          and(
+            eq(analysisJobs.id, job.id),
+            eq(analysisJobs.workerId, body.worker_id),
+            eq(analysisJobs.leaseToken, body.lease_token)
+          )
+        )
+        .returning();
+
+      if (!updatedJob) {
+        throw new AppError(409, 'LEASE_LOST', 'Worker lease lost during job completion');
+      }
+
       const [insertedResult] = await tx
         .insert(analysisResults)
         .values({
@@ -785,30 +929,14 @@ export class JobOrchestrationService {
           payloadJson: body.result.payload,
           qualityJson: body.result.quality ?? {},
           limitationsJson: body.result.limitations ?? [],
-          executionJson: executionProvenance,
-          createdAt: now
+          executionJson: executionProvenance
         })
-        .returning();
-
-      const [updatedJob] = await tx
-        .update(analysisJobs)
-        .set({
-          state: 'succeeded',
-          startedAt: job.startedAt ?? now,
-          finishedAt: now,
-          progressStage: 'completed',
-          progressPercent: 100,
-          leaseToken: null,
-          leaseExpiresAt: null
-        })
-        .where(eq(analysisJobs.id, job.id))
         .returning();
 
       await appendJobEvent(tx, job.id, 'job.succeeded', 'JOB_SUCCEEDED', {
         progressStage: 'completed',
         progressPercent: 100,
-        details: { result_id: resultId, status: body.result.status },
-        createdAt: now
+        details: { result_id: resultId, status: body.result.status }
       });
 
       await tx.insert(auditEvents).values({
@@ -821,7 +949,15 @@ export class JobOrchestrationService {
         detailsJson: { result_id: resultId, status: body.result.status }
       });
 
-      return { job: updatedJob!, result: insertedResult! };
+      if (this.resourceSlots) {
+        await this.resourceSlots.releaseSlot(tx, {
+          ownerJobId: job.id,
+          workerId: body.worker_id,
+          leaseToken: body.lease_token
+        });
+      }
+
+      return { job: updatedJob, result: insertedResult! };
     });
 
     this.transferHub?.publish(completed.job.workspaceId, 'job.completed', jobId, {
@@ -860,10 +996,34 @@ export class JobOrchestrationService {
       if (
         (job.state !== 'leased' && job.state !== 'running') ||
         job.workerId !== input.workerId ||
-        job.leaseToken !== input.leaseToken ||
-        (job.leaseExpiresAt && job.leaseExpiresAt.getTime() <= now.getTime())
+        job.leaseToken !== input.leaseToken
       ) {
         throw new AppError(409, 'LEASE_LOST', 'Worker does not hold an active lease for this job');
+      }
+
+      const activeCheck = await tx.execute<{ alive: boolean }>(sql`
+        SELECT (lease_expires_at IS NULL OR lease_expires_at > NOW()) AS alive
+        FROM analysis_jobs
+        WHERE id = ${job.id}
+      `);
+      if (!activeCheck.rows[0]?.alive) {
+        throw new AppError(409, 'LEASE_LOST', 'Worker job lease has expired');
+      }
+
+      if (this.resourceSlots) {
+        await this.resourceSlots.assertActiveSlotLease(tx, {
+          ownerJobId: job.id,
+          workerId: input.workerId,
+          leaseToken: input.leaseToken
+        });
+      }
+
+      if (this.resourceSlots) {
+        await this.resourceSlots.releaseSlot(tx, {
+          ownerJobId: job.id,
+          workerId: input.workerId,
+          leaseToken: input.leaseToken
+        });
       }
 
       const currentState = job.state as JobState;
@@ -977,6 +1137,10 @@ export class JobOrchestrationService {
         })
         .where(eq(analysisJobs.id, job.id))
         .returning();
+
+      if (this.resourceSlots) {
+        await this.resourceSlots.releaseSlot(tx, { ownerJobId: job.id });
+      }
 
       await appendJobEvent(tx, job.id, 'job.cancelled', 'JOB_CANCELLED', {
         progressStage: 'cancelled',

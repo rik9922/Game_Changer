@@ -1,6 +1,7 @@
 import type {
   ErrorEnvelope,
   FinalizeUploadResponse,
+  RetentionMode,
   UploadChunkResponse,
   UploadSessionResponse
 } from '@camera-intel/api-contracts';
@@ -30,6 +31,7 @@ export interface ResumableUploadOptions {
   height?: number;
   durationMs?: number;
   capturedAt?: string;
+  retentionMode?: RetentionMode;
   metadata?: Record<string, unknown>;
   signal?: AbortSignal;
   maxRetries?: number;
@@ -343,6 +345,7 @@ export async function uploadWithResume(
           ...(opts.height !== undefined ? { height: opts.height } : {}),
           ...(opts.durationMs !== undefined ? { duration_ms: opts.durationMs } : {}),
           ...(opts.capturedAt ? { captured_at: opts.capturedAt } : {}),
+          ...(opts.retentionMode ? { retention_mode: opts.retentionMode } : {}),
           ...(opts.metadata ? { metadata: opts.metadata } : {})
         })
       });

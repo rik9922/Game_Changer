@@ -385,3 +385,255 @@ h3 {
   display: grid;
   gap: 0.25rem;
 }
+
+/* Polished Light-Mode Media Library Panel (P15) */
+.media-library-panel {
+  background: #f8fafc;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+}
+
+.media-library-panel h2,
+.media-library-panel h3,
+.media-library-panel h4 {
+  color: #0f172a;
+  margin-top: 0;
+}
+
+.media-library-panel .ml-muted {
+  color: #475569;
+  margin: 0;
+}
+
+.media-library-panel .ml-error-text {
+  color: #b91c1c;
+  margin: 0.25rem 0;
+}
+
+.media-library-panel input,
+.media-library-panel select {
+  background: #ffffff;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+}
+
+.ml-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: flex-end;
+  margin: 0.85rem 0;
+  padding: 0.75rem;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+}
+
+.ml-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 170px;
+}
+
+.ml-checkbox-label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.85rem;
+  color: #334155;
+  cursor: pointer;
+}
+
+.ml-checkbox-label input {
+  flex: 0 0 auto;
+}
+
+.ml-layout {
+  display: grid;
+  gap: 1rem;
+}
+
+.ml-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 0.75rem;
+}
+
+.ml-asset-card {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.65rem;
+  background: #ffffff;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  text-align: left;
+}
+
+.ml-asset-card.active {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.2);
+}
+
+.ml-thumb-box {
+  height: 110px;
+  background: #e2e8f0;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.ml-thumb-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ml-card-body {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.ml-filename {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ml-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.ml-pill {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.12rem 0.45rem;
+  border-radius: 999px;
+}
+
+.ml-pill-ok {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.ml-pill-warn {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.ml-pill-info {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.ml-pill-danger {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.ml-pill-neutral {
+  background: #e2e8f0;
+  color: #334155;
+}
+
+.ml-pill-muted {
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+.ml-detail-drawer {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 0.9rem;
+  display: grid;
+  gap: 0.75rem;
+}
+
+.ml-subcard {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  padding: 0.7rem;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.ml-inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: flex-end;
+}
+
+.ml-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.ml-list-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.5rem;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 4px;
+}
+
+.ml-alert {
+  padding: 0.55rem 0.75rem;
+  border-radius: 6px;
+  margin-top: 0.6rem;
+}
+
+.ml-alert-error {
+  background: #fee2e2;
+  color: #991b1b;
+  border: 1px solid #fca5a5;
+}
+
+.ml-notice {
+  margin: 0.5rem 0 0 0;
+  padding: 0.45rem 0.65rem;
+  background: #eff6ff;
+  color: #1e40af;
+  border: 1px solid #bfdbfe;
+  border-radius: 6px;
+  font-size: 0.88rem;
+}
+
+.ml-exception-box {
+  display: grid;
+  gap: 0.45rem;
+  margin-top: 0.5rem;
+  padding: 0.65rem;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 6px;
+}
+
+.ml-btn-primary {
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.ml-btn-secondary {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+.ml-btn-danger {
+  background: #dc2626;
+  color: #ffffff;
+}

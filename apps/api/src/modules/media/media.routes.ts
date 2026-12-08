@@ -1,24 +1,38 @@
 import crypto from 'node:crypto';
 import type { Readable } from 'node:stream';
 import {
+  CreateRetentionHoldRequestSchema,
   CreateUploadRequestSchema,
+  DeletionCheckResponseSchema,
   DerivativeKindSchema,
   ErrorEnvelopeSchema,
   FinalizeUploadRequestSchema,
   FinalizeUploadResponseSchema,
-  type MediaAsset,
   MediaAssetListResponseSchema,
   MediaAssetSchema,
-  type MediaDerivative,
+  MediaDerivativeListResponseSchema,
   MediaDerivativeSchema,
+  MediaVerificationJobListResponseSchema,
+  MediaVerificationJobSchema,
   MediaVerifyResponseSchema,
+  ReleaseRetentionHoldRequestSchema,
+  RequestDerivativeRequestSchema,
+  RestoreAssetRequestSchema,
+  RetentionEventListResponseSchema,
+  RetentionHoldListResponseSchema,
+  RetentionHoldSchema,
+  RuntimeResourceSlotListResponseSchema,
+  SafeDeleteRequestSchema,
+  SafeDeleteResponseSchema,
+  UpdateRetentionRequestSchema,
   UploadChunkResponseSchema,
   UploadSessionResponseSchema,
   type WorkspaceRole
 } from '@camera-intel/api-contracts';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import { Type } from '@sinclair/typebox';
-import { and, asc, desc, eq, ne } from 'drizzle-orm';
+import { Value } from '@sinclair/typebox/value';
+import { and, asc, desc, eq, inArray, ne, notInArray } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { AppError } from '../../common/errors.js';
 import type { AppDb } from '../../db/client.js';
@@ -36,8 +50,15 @@ import { ChunkSizeExceededError, type MediaStorageAdapter } from '../../storage/
 import { getAuthContext } from '../auth/auth.plugin.js';
 import { type ActorContext, getActorContext } from '../devices/device-auth.js';
 import type { TransferEventHub } from '../devices/transfer-events.js';
+import type { ResourceSlotsService } from '../runtime/resource-slots.service.js';
 import { canCreateProject } from '../workspaces/workspaces.policy.js';
 import { normalizeRole } from '../workspaces/workspaces.routes.js';
+import {
+  type MediaLifecycleService,
+  classifyAssetVerification,
+  serializeMediaAsset,
+  serializeMediaDerivative
+} from './media-lifecycle.service.js';
 import {
   MAX_CHUNK_BYTES,
   getAllowedDerivativeSpec,
@@ -51,50 +72,36 @@ import type { UploadConcurrencyLimiter } from './upload-concurrency.js';
 export interface MediaRoutesOptions {
   db: AppDb;
   mediaStorage: MediaStorageAdapter;
+  mediaLifecycle: MediaLifecycleService;
+  resourceSlots: ResourceSlotsService;
   requireAuth: (request: FastifyRequest) => Promise<void>;
   requireUserOrDeviceAuth?: (request: FastifyRequest) => Promise<void>;
   transferHub?: TransferEventHub;
   concurrencyLimiter?: UploadConcurrencyLimiter;
+  workerAuthToken?: string;
+  autoVerifyOnFinalize?: boolean;
 }
 
 const UPLOAD_SESSION_TTL_MS = 60 * 60 * 1000;
 
-function serializeDerivative(row: typeof mediaDerivatives.$inferSelect): MediaDerivative {
-  return {
-    id: row.id,
-    source_asset_id: row.sourceAssetId,
-    derivative_kind: row.derivativeKind as MediaDerivative['derivative_kind'],
-    mime_type: row.mimeType,
-    byte_size: row.byteSize,
-    sha256: row.sha256,
-    transform_version: row.transformVersion,
-    created_at: row.createdAt.toISOString()
-  };
+function safeEqualString(a: string, b: string): boolean {
+  const bufA = Buffer.from(a, 'utf8');
+  const bufB = Buffer.from(b, 'utf8');
+  if (bufA.length !== bufB.length) {
+    return false;
+  }
+  return crypto.timingSafeEqual(bufA, bufB);
 }
 
-function serializeAsset(
-  row: typeof mediaAssets.$inferSelect,
-  derivatives?: MediaDerivative[]
-): MediaAsset {
-  return {
-    id: row.id,
-    workspace_id: row.workspaceId,
-    project_id: row.projectId,
-    capture_session_id: row.captureSessionId,
-    asset_kind: row.assetKind as MediaAsset['asset_kind'],
-    original_filename: row.originalFilename,
-    mime_type: row.mimeType,
-    byte_size: row.byteSize,
-    sha256: row.sha256,
-    width: row.width,
-    height: row.height,
-    duration_ms: row.durationMs,
-    captured_at: row.capturedAt ? row.capturedAt.toISOString() : null,
-    ingested_at: row.ingestedAt.toISOString(),
-    state: row.state,
-    metadata: row.metadataJson,
-    ...(derivatives ? { derivatives } : {})
-  };
+function requireWorkerToken(request: FastifyRequest, expectedToken?: string): void {
+  const headerToken = request.headers['x-worker-token'];
+  if (
+    !expectedToken ||
+    typeof headerToken !== 'string' ||
+    !safeEqualString(headerToken, expectedToken)
+  ) {
+    throw new AppError(401, 'UNAUTHORIZED', 'Valid x-worker-token credential is required');
+  }
 }
 
 async function requireProjectAccess(
@@ -659,21 +666,31 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
         }
       }
 
+      let retentionExpiresAt: Date | null = null;
+      if (request.body?.retention_expires_at) {
+        const parsed = Date.parse(request.body.retention_expires_at);
+        if (Number.isNaN(parsed)) {
+          throw new AppError(400, 'VALIDATION_ERROR', 'Invalid retention_expires_at timestamp');
+        }
+        retentionExpiresAt = new Date(parsed);
+      }
+
       await opts.db
         .update(uploadSessions)
         .set({ state: 'finalizing' })
         .where(eq(uploadSessions.id, upload.id));
 
       const assetId = `ast_${crypto.randomUUID()}`;
-      const storageKey = opts.mediaStorage.buildOriginalKey(assetId, spec.ext);
+      const quarantineKey = opts.mediaStorage.buildQuarantineKey(assetId, spec.ext);
+      const originalKey = opts.mediaStorage.buildOriginalKey(assetId, spec.ext);
       const assembled = await opts.mediaStorage.assembleChunksAtomic(
         upload.id,
         chunks.map((c) => c.chunkIndex),
-        storageKey
+        quarantineKey
       );
 
       const abortUpload = async (code: string, message: string): Promise<never> => {
-        await opts.mediaStorage.delete(storageKey).catch(() => undefined);
+        await opts.mediaStorage.delete(quarantineKey).catch(() => undefined);
         await opts.mediaStorage.cleanupUploadStaging(upload.id).catch(() => undefined);
         await opts.db
           .update(uploadSessions)
@@ -701,14 +718,14 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
           and(
             eq(mediaAssets.projectId, upload.projectId),
             eq(mediaAssets.sha256, assembled.sha256),
-            eq(mediaAssets.state, 'ready')
+            inArray(mediaAssets.state, ['ready', 'quarantined', 'verifying'])
           )
         )
         .limit(1);
 
       const existingAsset = existingAssets[0];
       if (existingAsset) {
-        await opts.mediaStorage.delete(storageKey).catch(() => undefined);
+        await opts.mediaStorage.delete(quarantineKey).catch(() => undefined);
         await opts.mediaStorage.cleanupUploadStaging(upload.id).catch(() => undefined);
         await opts.db.transaction(async (tx) => {
           await tx
@@ -741,7 +758,7 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
 
         reply.code(200);
         return {
-          asset: serializeAsset(existingAsset),
+          asset: serializeMediaAsset(existingAsset),
           duplicate: true
         };
       }
@@ -750,7 +767,18 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
       const capturedAt =
         capturedAtRaw && !Number.isNaN(Date.parse(capturedAtRaw)) ? new Date(capturedAtRaw) : null;
 
-      const [inserted] = await opts.db.transaction(async (tx) => {
+      // Never trust client-declared width/height/duration_ms as authoritative values.
+      const clientDeclaredMetadata: Record<string, unknown> = {
+        ...(request.body?.width !== undefined ? { width: request.body.width } : {}),
+        ...(request.body?.height !== undefined ? { height: request.body.height } : {}),
+        ...(request.body?.duration_ms !== undefined
+          ? { duration_ms: request.body.duration_ms }
+          : {})
+      };
+
+      const retentionMode = request.body?.retention_mode ?? 'standard';
+
+      const { inserted, verJob } = await opts.db.transaction(async (tx) => {
         const rows = await tx
           .insert(mediaAssets)
           .values({
@@ -760,16 +788,20 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
             captureSessionId: requestedCaptureSessionId,
             parentAssetId: null,
             assetKind: spec.assetKind,
-            storageKey,
+            storageKey: originalKey,
+            quarantineStorageKey: quarantineKey,
             originalFilename: upload.originalFilename,
             mimeType: upload.mimeType,
             byteSize: assembled.byteSize,
             sha256: assembled.sha256,
-            width: request.body?.width ?? null,
-            height: request.body?.height ?? null,
-            durationMs: request.body?.duration_ms ?? null,
+            width: null,
+            height: null,
+            durationMs: null,
             capturedAt,
-            state: 'ready',
+            state: 'quarantined',
+            retentionMode,
+            retentionExpiresAt,
+            clientDeclaredMetadataJson: clientDeclaredMetadata,
             metadataJson: request.body?.metadata ?? {}
           })
           .returning();
@@ -778,6 +810,29 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
           .update(uploadSessions)
           .set({ state: 'completed', assetId })
           .where(eq(uploadSessions.id, upload.id));
+
+        const enqueuedVerJob = await opts.mediaLifecycle.enqueueVerificationJob(tx, {
+          assetId,
+          workspaceId: upload.workspaceId,
+          projectId: upload.projectId,
+          mode: 'quarantine_promote',
+          requestedByUserId: actorUserId
+        });
+
+        await opts.mediaLifecycle.recordRetentionEvent(tx, {
+          workspaceId: upload.workspaceId,
+          assetId,
+          eventType: 'asset.quarantined',
+          actorUserId,
+          previousState: null,
+          newState: 'quarantined',
+          details: {
+            upload_id: upload.id,
+            retention_mode: retentionMode,
+            quarantine_storage_key: quarantineKey,
+            verification_job_id: enqueuedVerJob.id
+          }
+        });
 
         await tx.insert(auditEvents).values({
           id: `aud_${crypto.randomUUID()}`,
@@ -791,14 +846,27 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
             capture_session_id: requestedCaptureSessionId,
             sha256: assembled.sha256,
             byte_size: assembled.byteSize,
+            state: 'quarantined',
+            retention_mode: retentionMode,
             ...(deviceId ? { device_id: deviceId } : {})
           }
         });
 
-        return rows;
+        return { inserted: rows[0]!, verJob: enqueuedVerJob };
       });
 
       await opts.mediaStorage.cleanupUploadStaging(upload.id).catch(() => undefined);
+
+      let serializedAsset = serializeMediaAsset(inserted, { activeHoldCount: 0 });
+      if (opts.autoVerifyOnFinalize !== false) {
+        const verifiedOutcome = await opts.mediaLifecycle.processVerificationJobById(
+          verJob.id,
+          'api-inline-verifier'
+        );
+        if (verifiedOutcome) {
+          serializedAsset = verifiedOutcome.asset;
+        }
+      }
 
       opts.transferHub?.publish(upload.workspaceId, 'upload.completed', assetId, {
         project_id: upload.projectId,
@@ -806,12 +874,13 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
         duplicate: false,
         sha256: assembled.sha256,
         byte_size: assembled.byteSize,
+        verification_status: serializedAsset.verification_status,
         ...(deviceId ? { device_id: deviceId } : {})
       });
 
       reply.code(201);
       return {
-        asset: serializeAsset(inserted!),
+        asset: serializedAsset,
         duplicate: false
       };
     }
@@ -823,6 +892,9 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
       preHandler: opts.requireAuth,
       schema: {
         params: Type.Object({ projectId: Type.String({ minLength: 1 }) }),
+        querystring: Type.Object({
+          include_deleted: Type.Optional(Type.Boolean())
+        }),
         response: {
           200: MediaAssetListResponseSchema,
           401: ErrorEnvelopeSchema,
@@ -838,14 +910,44 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
         auth.user.id
       );
 
+      const includeDeleted = request.query.include_deleted === true;
       const rows = await opts.db
         .select()
         .from(mediaAssets)
-        .where(and(eq(mediaAssets.projectId, project.id), eq(mediaAssets.state, 'ready')))
+        .where(
+          includeDeleted
+            ? and(eq(mediaAssets.projectId, project.id), ne(mediaAssets.state, 'deleted'))
+            : and(
+                eq(mediaAssets.projectId, project.id),
+                notInArray(mediaAssets.state, ['soft_deleted', 'purged', 'deleted'])
+              )
+        )
         .orderBy(desc(mediaAssets.ingestedAt));
 
+      const assetIds = rows.map((r) => r.id);
+      const holdCounts = await opts.mediaLifecycle.getActiveHoldCountMap(assetIds);
+      const allDerivs =
+        assetIds.length > 0
+          ? await opts.db
+              .select()
+              .from(mediaDerivatives)
+              .where(inArray(mediaDerivatives.sourceAssetId, assetIds))
+              .orderBy(asc(mediaDerivatives.createdAt))
+          : [];
+      const derivMap = new Map<string, ReturnType<typeof serializeMediaDerivative>[]>();
+      for (const d of allDerivs) {
+        const list = derivMap.get(d.sourceAssetId) ?? [];
+        list.push(serializeMediaDerivative(d));
+        derivMap.set(d.sourceAssetId, list);
+      }
+
       return {
-        assets: rows.map((row) => serializeAsset(row))
+        assets: rows.map((row) =>
+          serializeMediaAsset(row, {
+            activeHoldCount: holdCounts.get(row.id) ?? 0,
+            derivatives: derivMap.get(row.id) ?? []
+          })
+        )
       };
     }
   );
@@ -871,8 +973,12 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
         .from(mediaDerivatives)
         .where(eq(mediaDerivatives.sourceAssetId, asset.id))
         .orderBy(asc(mediaDerivatives.createdAt));
+      const holdCounts = await opts.mediaLifecycle.getActiveHoldCountMap([asset.id]);
 
-      return serializeAsset(asset, derivRows.map(serializeDerivative));
+      return serializeMediaAsset(asset, {
+        derivatives: derivRows.map(serializeMediaDerivative),
+        activeHoldCount: holdCounts.get(asset.id) ?? 0
+      });
     }
   );
 
@@ -887,6 +993,8 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
     async (request, reply) => {
       const auth = getAuthContext(request);
       const { asset } = await requireAssetAccess(opts.db, request.params.assetId, auth.user.id);
+      opts.mediaLifecycle.requireVerifiedMediaAsset(asset);
+
       const exists = await opts.mediaStorage.exists(asset.storageKey);
       if (!exists) {
         throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Media content not found on storage');
@@ -917,25 +1025,135 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
     async (request) => {
       const auth = getAuthContext(request);
       const { asset } = await requireAssetAccess(opts.db, request.params.assetId, auth.user.id);
-      const exists = await opts.mediaStorage.exists(asset.storageKey);
+      const verificationStatus = classifyAssetVerification(asset);
+      const keyToCheck =
+        asset.state === 'quarantined' ||
+        asset.state === 'verifying' ||
+        asset.state === 'verification_failed'
+          ? (asset.quarantineStorageKey ?? asset.storageKey)
+          : asset.storageKey;
+      const exists = asset.state === 'purged' ? false : await opts.mediaStorage.exists(keyToCheck);
       if (!exists) {
         return {
           asset_id: asset.id,
           stored_sha256: asset.sha256,
           computed_sha256: '',
           valid: false,
-          byte_size: 0
+          byte_size: 0,
+          verification_status: verificationStatus
         };
       }
 
-      const hashed = await opts.mediaStorage.hashStoredFile(asset.storageKey);
+      const hashed = await opts.mediaStorage.hashStoredFile(keyToCheck);
       return {
         asset_id: asset.id,
         stored_sha256: asset.sha256,
         computed_sha256: hashed.sha256,
         valid: hashed.sha256 === asset.sha256 && hashed.byteSize === asset.byteSize,
-        byte_size: hashed.byteSize
+        byte_size: hashed.byteSize,
+        verification_status: verificationStatus
       };
+    }
+  );
+
+  app.post(
+    '/api/v1/assets/:assetId/verify-structure',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        params: Type.Object({ assetId: Type.String({ minLength: 1 }) }),
+        querystring: Type.Object({
+          async: Type.Optional(Type.Boolean())
+        }),
+        response: {
+          200: Type.Object({
+            asset: MediaAssetSchema,
+            job: MediaVerificationJobSchema
+          }),
+          401: ErrorEnvelopeSchema,
+          403: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema,
+          409: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { asset, role } = await requireAssetAccess(
+        opts.db,
+        request.params.assetId,
+        auth.user.id
+      );
+      if (!canCreateProject(role)) {
+        throw new AppError(403, 'FORBIDDEN', 'Viewers cannot trigger structural verification');
+      }
+
+      const requested = await opts.mediaLifecycle.requestAssetStructureVerification(
+        asset,
+        auth.user.id,
+        role
+      );
+
+      if (requested.runInline && request.query.async !== true) {
+        const processed = await opts.mediaLifecycle.processVerificationJobById(
+          requested.job.id,
+          'api-inline-verifier'
+        );
+        if (processed) {
+          return processed;
+        }
+      }
+
+      return {
+        asset: requested.asset,
+        job: requested.job
+      };
+    }
+  );
+
+  app.get(
+    '/api/v1/assets/:assetId/verification-jobs',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        params: Type.Object({ assetId: Type.String({ minLength: 1 }) }),
+        response: {
+          200: MediaVerificationJobListResponseSchema,
+          401: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { asset } = await requireAssetAccess(opts.db, request.params.assetId, auth.user.id);
+      const jobs = await opts.mediaLifecycle.listVerificationJobs(asset.id);
+      return { jobs };
+    }
+  );
+
+  app.get(
+    '/api/v1/assets/:assetId/derivatives',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        params: Type.Object({ assetId: Type.String({ minLength: 1 }) }),
+        response: {
+          200: MediaDerivativeListResponseSchema,
+          401: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { asset } = await requireAssetAccess(opts.db, request.params.assetId, auth.user.id);
+      const rows = await opts.db
+        .select()
+        .from(mediaDerivatives)
+        .where(eq(mediaDerivatives.sourceAssetId, asset.id))
+        .orderBy(asc(mediaDerivatives.createdAt));
+      return { derivatives: rows.map(serializeMediaDerivative) };
     }
   );
 
@@ -957,6 +1175,8 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
           401: ErrorEnvelopeSchema,
           403: ErrorEnvelopeSchema,
           404: ErrorEnvelopeSchema,
+          409: ErrorEnvelopeSchema,
+          410: ErrorEnvelopeSchema,
           413: ErrorEnvelopeSchema
         }
       }
@@ -972,6 +1192,8 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
       if (!canCreateProject(role)) {
         throw new AppError(403, 'FORBIDDEN', 'Viewers cannot create derivatives');
       }
+
+      opts.mediaLifecycle.requireVerifiedMediaAsset(asset);
 
       const spec = getAllowedDerivativeSpec(request.query.mime_type);
       if (!spec) {
@@ -1024,6 +1246,7 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
             id: derivativeId,
             sourceAssetId: asset.id,
             derivativeKind: request.query.kind,
+            status: 'ready',
             storageKey,
             mimeType: normalizedMime,
             byteSize: stored.byteSize,
@@ -1050,7 +1273,135 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
       });
 
       reply.code(201);
-      return serializeDerivative(inserted!);
+      return serializeMediaDerivative(inserted!);
+    }
+  );
+
+  app.post(
+    '/api/v1/assets/:assetId/derivatives/generate',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        params: Type.Object({ assetId: Type.String({ minLength: 1 }) }),
+        querystring: Type.Object({ async: Type.Optional(Type.Boolean()) }),
+        body: RequestDerivativeRequestSchema,
+        response: {
+          201: MediaDerivativeSchema,
+          401: ErrorEnvelopeSchema,
+          403: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema,
+          409: ErrorEnvelopeSchema,
+          410: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request, reply) => {
+      const auth = getAuthContext(request);
+      const { asset, role } = await requireAssetAccess(
+        opts.db,
+        request.params.assetId,
+        auth.user.id
+      );
+
+      if (!canCreateProject(role)) {
+        throw new AppError(403, 'FORBIDDEN', 'Viewers cannot request derivative generation');
+      }
+
+      const queued = await opts.mediaLifecycle.enqueueDerivativeJob(
+        asset,
+        request.body.derivative_kind,
+        request.body.parameters ?? {},
+        auth.user.id
+      );
+
+      if (request.query.async !== true) {
+        const processed = await opts.mediaLifecycle.processDerivativeJobById(
+          queued.id,
+          'api-inline-derivative'
+        );
+        if (processed) {
+          reply.code(201);
+          return processed;
+        }
+      }
+
+      reply.code(201);
+      return queued;
+    }
+  );
+
+  app.post(
+    '/api/v1/assets/:assetId/derivatives/:derivativeId/retry',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        params: Type.Object({
+          assetId: Type.String({ minLength: 1 }),
+          derivativeId: Type.String({ minLength: 1 })
+        }),
+        querystring: Type.Object({ async: Type.Optional(Type.Boolean()) }),
+        response: {
+          200: MediaDerivativeSchema,
+          401: ErrorEnvelopeSchema,
+          403: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema,
+          409: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { asset, role } = await requireAssetAccess(
+        opts.db,
+        request.params.assetId,
+        auth.user.id
+      );
+      if (!canCreateProject(role)) {
+        throw new AppError(403, 'FORBIDDEN', 'Viewers cannot retry derivatives');
+      }
+      const queued = await opts.mediaLifecycle.retryDerivative(asset, request.params.derivativeId);
+      if (request.query.async !== true) {
+        const processed = await opts.mediaLifecycle.processDerivativeJobById(
+          queued.id,
+          'api-inline-derivative'
+        );
+        if (processed) {
+          return processed;
+        }
+      }
+      return queued;
+    }
+  );
+
+  app.post(
+    '/api/v1/assets/:assetId/derivatives/:derivativeId/cancel',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        params: Type.Object({
+          assetId: Type.String({ minLength: 1 }),
+          derivativeId: Type.String({ minLength: 1 })
+        }),
+        response: {
+          200: MediaDerivativeSchema,
+          401: ErrorEnvelopeSchema,
+          403: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema,
+          409: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { asset, role } = await requireAssetAccess(
+        opts.db,
+        request.params.assetId,
+        auth.user.id
+      );
+      if (!canCreateProject(role)) {
+        throw new AppError(403, 'FORBIDDEN', 'Viewers cannot cancel derivatives');
+      }
+      return opts.mediaLifecycle.cancelDerivative(asset, request.params.derivativeId);
     }
   );
 
@@ -1068,6 +1419,9 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
     async (request, reply) => {
       const auth = getAuthContext(request);
       const { asset } = await requireAssetAccess(opts.db, request.params.assetId, auth.user.id);
+      if (asset.state === 'purged' || asset.state === 'deleted') {
+        throw new AppError(410, 'ASSET_PURGED', 'Parent media asset has been purged');
+      }
 
       const rows = await opts.db
         .select()
@@ -1085,6 +1439,14 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
         throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Derivative not found');
       }
 
+      if (derivative.status !== 'ready' || !derivative.storageKey || !derivative.sha256) {
+        throw new AppError(
+          409,
+          'DERIVATIVE_NOT_READY',
+          `Derivative is currently in status=${derivative.status}`
+        );
+      }
+
       if (!(await opts.mediaStorage.exists(derivative.storageKey))) {
         throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Derivative file missing on storage');
       }
@@ -1096,6 +1458,174 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
     }
   );
 
+  app.patch(
+    '/api/v1/assets/:assetId/retention',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        params: Type.Object({ assetId: Type.String({ minLength: 1 }) }),
+        body: UpdateRetentionRequestSchema,
+        response: {
+          200: MediaAssetSchema,
+          400: ErrorEnvelopeSchema,
+          401: ErrorEnvelopeSchema,
+          403: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema,
+          410: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { asset, role } = await requireAssetAccess(
+        opts.db,
+        request.params.assetId,
+        auth.user.id
+      );
+      if (!canCreateProject(role)) {
+        throw new AppError(403, 'FORBIDDEN', 'Viewers cannot modify retention policies');
+      }
+
+      return opts.mediaLifecycle.updateRetentionPolicy(asset, auth.user.id, {
+        retentionMode: request.body.retention_mode,
+        retentionExpiresAt: request.body.retention_expires_at,
+        reason: request.body.reason
+      });
+    }
+  );
+
+  app.get(
+    '/api/v1/assets/:assetId/holds',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        params: Type.Object({ assetId: Type.String({ minLength: 1 }) }),
+        response: {
+          200: RetentionHoldListResponseSchema,
+          401: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { asset } = await requireAssetAccess(opts.db, request.params.assetId, auth.user.id);
+      return { holds: await opts.mediaLifecycle.listRetentionHolds(asset.id) };
+    }
+  );
+
+  app.post(
+    '/api/v1/assets/:assetId/holds',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        params: Type.Object({ assetId: Type.String({ minLength: 1 }) }),
+        body: CreateRetentionHoldRequestSchema,
+        response: {
+          201: RetentionHoldSchema,
+          401: ErrorEnvelopeSchema,
+          403: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema,
+          410: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request, reply) => {
+      const auth = getAuthContext(request);
+      const { asset, role } = await requireAssetAccess(
+        opts.db,
+        request.params.assetId,
+        auth.user.id
+      );
+      if (!canCreateProject(role)) {
+        throw new AppError(403, 'FORBIDDEN', 'Viewers cannot place retention holds');
+      }
+      const hold = await opts.mediaLifecycle.createRetentionHold(asset, auth.user.id, {
+        holdKind: request.body.hold_kind,
+        reason: request.body.reason
+      });
+      reply.code(201);
+      return hold;
+    }
+  );
+
+  app.post(
+    '/api/v1/assets/:assetId/holds/:holdId/release',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        params: Type.Object({
+          assetId: Type.String({ minLength: 1 }),
+          holdId: Type.String({ minLength: 1 })
+        }),
+        body: ReleaseRetentionHoldRequestSchema,
+        response: {
+          200: RetentionHoldSchema,
+          401: ErrorEnvelopeSchema,
+          403: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { asset, role } = await requireAssetAccess(
+        opts.db,
+        request.params.assetId,
+        auth.user.id
+      );
+      if (role !== 'owner' && role !== 'admin') {
+        throw new AppError(403, 'FORBIDDEN', 'Only workspace owners or admins can release holds');
+      }
+      return opts.mediaLifecycle.releaseRetentionHold(
+        asset,
+        request.params.holdId,
+        auth.user.id,
+        request.body.release_reason
+      );
+    }
+  );
+
+  app.get(
+    '/api/v1/assets/:assetId/retention-events',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        params: Type.Object({ assetId: Type.String({ minLength: 1 }) }),
+        response: {
+          200: RetentionEventListResponseSchema,
+          401: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { asset } = await requireAssetAccess(opts.db, request.params.assetId, auth.user.id);
+      return { events: await opts.mediaLifecycle.listRetentionEvents(asset.id) };
+    }
+  );
+
+  app.get(
+    '/api/v1/assets/:assetId/deletion-check',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        params: Type.Object({ assetId: Type.String({ minLength: 1 }) }),
+        response: {
+          200: DeletionCheckResponseSchema,
+          401: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { asset } = await requireAssetAccess(opts.db, request.params.assetId, auth.user.id);
+      return opts.mediaLifecycle.checkDeletion(asset);
+    }
+  );
+
   app.delete(
     '/api/v1/assets/:assetId',
     {
@@ -1103,10 +1633,12 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
       schema: {
         params: Type.Object({ assetId: Type.String({ minLength: 1 }) }),
         response: {
-          200: Type.Object({ ok: Type.Literal(true) }),
+          200: Type.Intersect([Type.Object({ ok: Type.Literal(true) }), SafeDeleteResponseSchema]),
+          400: ErrorEnvelopeSchema,
           401: ErrorEnvelopeSchema,
           403: ErrorEnvelopeSchema,
-          404: ErrorEnvelopeSchema
+          404: ErrorEnvelopeSchema,
+          409: ErrorEnvelopeSchema
         }
       }
     },
@@ -1122,31 +1654,237 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
         throw new AppError(403, 'FORBIDDEN', 'Viewers cannot delete media assets');
       }
 
-      const derivRows = await opts.db
-        .select()
-        .from(mediaDerivatives)
-        .where(eq(mediaDerivatives.sourceAssetId, asset.id));
-
-      await opts.db.transaction(async (tx) => {
-        await tx.update(mediaAssets).set({ state: 'deleted' }).where(eq(mediaAssets.id, asset.id));
-
-        await tx.insert(auditEvents).values({
-          id: `aud_${crypto.randomUUID()}`,
-          workspaceId: asset.workspaceId,
-          actorUserId: auth.user.id,
-          action: 'media.asset.deleted',
-          resourceType: 'media_asset',
-          resourceId: asset.id,
-          detailsJson: { sha256: asset.sha256 }
-        });
-      });
-
-      await opts.mediaStorage.delete(asset.storageKey).catch(() => undefined);
-      for (const deriv of derivRows) {
-        await opts.mediaStorage.delete(deriv.storageKey).catch(() => undefined);
+      const rawBody = (request.body ?? {}) as unknown;
+      if (!Value.Check(SafeDeleteRequestSchema, rawBody)) {
+        throw new AppError(400, 'VALIDATION_ERROR', 'Invalid safe deletion request payload');
       }
 
-      return { ok: true as const };
+      const result = await opts.mediaLifecycle.deleteAssetSafe(asset, auth.user.id, role, rawBody);
+      return {
+        ok: true as const,
+        ...result
+      };
+    }
+  );
+
+  app.post(
+    '/api/v1/assets/:assetId/restore',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        params: Type.Object({ assetId: Type.String({ minLength: 1 }) }),
+        body: Type.Optional(RestoreAssetRequestSchema),
+        response: {
+          200: MediaAssetSchema,
+          401: ErrorEnvelopeSchema,
+          403: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema,
+          409: ErrorEnvelopeSchema,
+          410: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { asset, role } = await requireAssetAccess(
+        opts.db,
+        request.params.assetId,
+        auth.user.id
+      );
+      return opts.mediaLifecycle.restoreSoftDeletedAsset(
+        asset,
+        auth.user.id,
+        role,
+        request.body?.reason
+      );
+    }
+  );
+
+  app.post(
+    '/api/v1/assets/:assetId/purge',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        params: Type.Object({ assetId: Type.String({ minLength: 1 }) }),
+        querystring: Type.Object({ bypass_grace_window: Type.Optional(Type.Boolean()) }),
+        response: {
+          200: Type.Object({
+            purged: Type.Boolean(),
+            reason: Type.Optional(Type.String()),
+            asset: MediaAssetSchema
+          }),
+          401: ErrorEnvelopeSchema,
+          403: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema,
+          409: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { asset, role } = await requireAssetAccess(
+        opts.db,
+        request.params.assetId,
+        auth.user.id
+      );
+      if (role !== 'owner' && role !== 'admin') {
+        throw new AppError(403, 'FORBIDDEN', 'Only workspace owners or admins can purge assets');
+      }
+      return opts.mediaLifecycle.purgeAssetIfEligible(asset, auth.user.id, {
+        bypassGraceWindow: request.query.bypass_grace_window === true
+      });
+    }
+  );
+
+  app.get(
+    '/api/v1/runtime/resource-slots',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        response: {
+          200: RuntimeResourceSlotListResponseSchema,
+          401: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async () => {
+      return { slots: await opts.resourceSlots.listSlots() };
+    }
+  );
+
+  // Worker endpoints for bounded asynchronous media verification & derivative jobs
+  app.post(
+    '/api/v1/worker/media-verification/claim',
+    {
+      schema: {
+        body: Type.Object({
+          worker_id: Type.String({ minLength: 1 }),
+          lease_seconds: Type.Optional(Type.Integer({ minimum: 5, maximum: 300 }))
+        })
+      }
+    },
+    async (request) => {
+      requireWorkerToken(request, opts.workerAuthToken);
+      const claim = await opts.mediaLifecycle.claimVerificationJob(request.body.worker_id, {
+        leaseSeconds: request.body.lease_seconds
+      });
+      if (!claim) {
+        return { claim: null };
+      }
+      return {
+        claim: {
+          job: claim.job,
+          lease_token: claim.leaseToken,
+          asset_id: claim.asset.id,
+          mime_type: claim.asset.mimeType,
+          storage_key:
+            claim.job.verification_mode === 'quarantine_promote'
+              ? (claim.asset.quarantineStorageKey ?? claim.asset.storageKey)
+              : claim.asset.storageKey
+        }
+      };
+    }
+  );
+
+  app.post(
+    '/api/v1/worker/media-verification/:jobId/complete',
+    {
+      schema: {
+        params: Type.Object({ jobId: Type.String({ minLength: 1 }) }),
+        body: Type.Object({
+          worker_id: Type.String({ minLength: 1 }),
+          lease_token: Type.String({ minLength: 1 }),
+          probed_metadata: Type.Record(Type.String(), Type.Unknown())
+        })
+      }
+    },
+    async (request) => {
+      requireWorkerToken(request, opts.workerAuthToken);
+      return opts.mediaLifecycle.completeVerificationJob(
+        request.params.jobId,
+        request.body.worker_id,
+        request.body.lease_token,
+        request.body.probed_metadata
+      );
+    }
+  );
+
+  app.post(
+    '/api/v1/worker/media-verification/:jobId/fail',
+    {
+      schema: {
+        params: Type.Object({ jobId: Type.String({ minLength: 1 }) }),
+        body: Type.Object({
+          worker_id: Type.String({ minLength: 1 }),
+          lease_token: Type.String({ minLength: 1 }),
+          error_code: Type.String({ minLength: 1, maxLength: 80 }),
+          error_message: Type.String({ minLength: 1, maxLength: 500 })
+        })
+      }
+    },
+    async (request) => {
+      requireWorkerToken(request, opts.workerAuthToken);
+      return opts.mediaLifecycle.failVerificationJob(
+        request.params.jobId,
+        request.body.worker_id,
+        request.body.lease_token,
+        request.body.error_code,
+        request.body.error_message
+      );
+    }
+  );
+
+  app.post(
+    '/api/v1/worker/derivatives/claim',
+    {
+      schema: {
+        body: Type.Object({
+          worker_id: Type.String({ minLength: 1 }),
+          lease_seconds: Type.Optional(Type.Integer({ minimum: 5, maximum: 300 }))
+        })
+      }
+    },
+    async (request) => {
+      requireWorkerToken(request, opts.workerAuthToken);
+      const claim = await opts.mediaLifecycle.claimDerivativeJob(request.body.worker_id, {
+        leaseSeconds: request.body.lease_seconds
+      });
+      if (!claim) {
+        return { claim: null };
+      }
+      return {
+        claim: {
+          derivative: claim.derivative,
+          lease_token: claim.leaseToken,
+          source_asset_id: claim.asset.id,
+          source_mime_type: claim.asset.mimeType
+        }
+      };
+    }
+  );
+
+  app.post(
+    '/api/v1/worker/derivatives/:derivativeId/fail',
+    {
+      schema: {
+        params: Type.Object({ derivativeId: Type.String({ minLength: 1 }) }),
+        body: Type.Object({
+          worker_id: Type.String({ minLength: 1 }),
+          lease_token: Type.String({ minLength: 1 }),
+          error_code: Type.String({ minLength: 1, maxLength: 80 }),
+          error_message: Type.String({ minLength: 1, maxLength: 500 })
+        })
+      }
+    },
+    async (request) => {
+      requireWorkerToken(request, opts.workerAuthToken);
+      return opts.mediaLifecycle.failDerivativeJob(
+        request.params.derivativeId,
+        request.body.worker_id,
+        request.body.lease_token,
+        request.body.error_code,
+        request.body.error_message
+      );
     }
   );
 };

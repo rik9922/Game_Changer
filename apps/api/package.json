@@ -13,7 +13,9 @@
     "db:seed": "tsx src/db/seed.ts",
     "auth:bootstrap": "tsx src/db/bootstrap-owner.ts",
     "auth:reset-password": "tsx src/db/reset-password.ts",
-    "media:reconcile": "tsx src/db/reconcile-media.ts"
+    "media:reconcile": "tsx src/db/reconcile-media.ts",
+    "media:backfill-probe": "tsx src/db/backfill-probe-media.ts",
+    "media:purge": "tsx src/db/purge-media.ts"
   },
   "dependencies": {
     "@camera-intel/api-contracts": "workspace:*",

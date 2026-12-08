@@ -27,10 +27,16 @@ import { correctionsRoutes } from './modules/jobs/corrections.routes.js';
 import { jobsRoutes } from './modules/jobs/jobs.routes.js';
 import { JobOrchestrationService } from './modules/jobs/jobs.service.js';
 import { captureSessionRoutes } from './modules/media/capture-sessions.routes.js';
+import {
+  type DeletionBlockerProvider,
+  MediaLifecycleService
+} from './modules/media/media-lifecycle.service.js';
+import type { MediaProbeRunner } from './modules/media/media-probe.runner.js';
 import { mediaRoutes } from './modules/media/media.routes.js';
 import { UploadConcurrencyLimiter } from './modules/media/upload-concurrency.js';
 import { projectRoutes } from './modules/projects/projects.routes.js';
 import { reviewsExportsRoutes } from './modules/reviews/reviews-exports.routes.js';
+import { ResourceSlotsService } from './modules/runtime/resource-slots.service.js';
 import { taskPackRoutes } from './modules/task-packs/task-packs.routes.js';
 import { TaskPackService } from './modules/task-packs/task-packs.service.js';
 import { workspaceRoutes } from './modules/workspaces/workspaces.routes.js';
@@ -47,6 +53,11 @@ export interface BuildAppDeps {
   maxActiveJobsPerWorkspace?: number;
   maxActiveJobsTotal?: number;
   jobRetryBaseDelayMs?: number;
+  autoVerifyOnFinalize?: boolean;
+  autoProcessDerivativesOnVerify?: boolean;
+  softDeleteGraceSeconds?: number;
+  deletionBlockerProviders?: DeletionBlockerProvider[];
+  mediaProbeRunner?: MediaProbeRunner;
 }
 
 export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
@@ -145,6 +156,19 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
   const concurrencyLimiter = new UploadConcurrencyLimiter(deps.maxConcurrentChunkWrites ?? 4);
   const taskPackService = new TaskPackService(deps.db);
   await taskPackService.syncBuiltInPacks();
+  const resourceSlots = new ResourceSlotsService(deps.db);
+  const mediaLifecycle = new MediaLifecycleService(
+    deps.db,
+    deps.mediaStorage,
+    resourceSlots,
+    transferHub,
+    {
+      mediaProbeRunner: deps.mediaProbeRunner,
+      deletionBlockerProviders: deps.deletionBlockerProviders,
+      softDeleteGraceSeconds: deps.softDeleteGraceSeconds,
+      autoProcessDerivativesOnVerify: deps.autoProcessDerivativesOnVerify
+    }
+  );
   const jobService = new JobOrchestrationService(
     deps.db,
     transferHub,
@@ -153,7 +177,9 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
       maxActiveTotal: deps.maxActiveJobsTotal,
       retryBaseDelayMs: deps.jobRetryBaseDelayMs
     },
-    taskPackService
+    taskPackService,
+    resourceSlots,
+    mediaLifecycle
   );
   const envWorkerToken = process.env.WORKER_AUTH_TOKEN?.trim();
   const workerAuthToken =
@@ -191,10 +217,14 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
   await app.register(mediaRoutes, {
     db: deps.db,
     mediaStorage: deps.mediaStorage,
+    mediaLifecycle,
+    resourceSlots,
     requireAuth,
     requireUserOrDeviceAuth,
     transferHub,
-    concurrencyLimiter
+    concurrencyLimiter,
+    workerAuthToken,
+    autoVerifyOnFinalize: deps.autoVerifyOnFinalize
   });
 
   await app.register(captureSessionRoutes, {
