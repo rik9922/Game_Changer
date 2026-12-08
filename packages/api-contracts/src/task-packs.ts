@@ -10,7 +10,8 @@ export type TaskPackStatus = Static<typeof TaskPackStatusSchema>;
 export const TrustedExecutionAdapterSchema = Type.Union([
   Type.Literal('opencv_baseline'),
   Type.Literal('opencv_calibration'),
-  Type.Literal('sample_color_histogram')
+  Type.Literal('sample_color_histogram'),
+  Type.Literal('opencv_particle_watershed')
 ]);
 export type TrustedExecutionAdapter = Static<typeof TrustedExecutionAdapterSchema>;
 

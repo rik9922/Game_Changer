@@ -436,3 +436,28 @@ export const measurements = pgTable('measurements', {
     .references(() => users.id, { onDelete: 'restrict' }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 });
+
+export const resultCorrections = pgTable('result_corrections', {
+  id: text('id').primaryKey(),
+  resultId: text('result_id')
+    .notNull()
+    .references(() => analysisResults.id, { onDelete: 'cascade' }),
+  workspaceId: text('workspace_id')
+    .notNull()
+    .references(() => workspaces.id, { onDelete: 'cascade' }),
+  projectId: text('project_id')
+    .notNull()
+    .references(() => projects.id, { onDelete: 'cascade' }),
+  authorUserId: text('author_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'restrict' }),
+  correctionType: text('correction_type').notNull(),
+  targetInstanceId: text('target_instance_id'),
+  originalLabel: text('original_label'),
+  correctedLabel: text('corrected_label'),
+  countDelta: integer('count_delta').notNull().default(0),
+  foreignCountDelta: integer('foreign_count_delta').notNull().default(0),
+  geometryJson: jsonb('geometry_json').$type<Record<string, unknown>>().notNull().default({}),
+  rationale: text('rationale').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});

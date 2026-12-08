@@ -1,0 +1,81 @@
+{
+  "manifest_version": "1",
+  "id": "particle-inspection",
+  "version": "0.1.0",
+  "display_name": "Particle & Material Inspection (Classical OpenCV Baseline)",
+  "description": "Controlled dry granular visible particle counting, watershed instance separation, 2D size/shape analysis, optional planar calibration sizing, and distinguishable foreign-object detection.",
+  "domain": "materials",
+  "publisher": "camera-intel-platform",
+  "intended_use": [
+    "Counting and 2D size/shape distribution of visible dry granular particles on a contrasting matte tray",
+    "Detection of one visually distinguishable foreign-object class with human-in-the-loop correction support"
+  ],
+  "non_goals": [
+    "Chemical, mineral, or elemental composition identification",
+    "Weight, mass, or purity-by-mass estimation from a single 2D image",
+    "Counting occluded or hidden particles beneath surface grains"
+  ],
+  "inputs": {
+    "media": ["image/png", "image/jpeg", "image/webp"],
+    "min_images": 1,
+    "max_images": 10
+  },
+  "parameters_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "min_particle_area_px": { "type": "integer", "minimum": 10, "maximum": 50000 },
+      "max_particle_area_px": { "type": "integer", "minimum": 50, "maximum": 500000 },
+      "watershed_peak_ratio": { "type": "number", "minimum": 0.15, "maximum": 0.9 },
+      "min_sharpness_variance": { "type": "number", "minimum": 5, "maximum": 500 },
+      "max_foreground_fraction": { "type": "number", "minimum": 0.2, "maximum": 0.95 },
+      "foreign_min_color_delta_e": { "type": "number", "minimum": 5, "maximum": 120 },
+      "foreign_min_aspect_ratio": { "type": "number", "minimum": 1.1, "maximum": 10.0 },
+      "foreign_min_area_ratio": { "type": "number", "minimum": 0.2, "maximum": 20.0 },
+      "calibration": { "type": "object", "additionalProperties": true }
+    }
+  },
+  "result_schema": {
+    "type": "object",
+    "required": [
+      "coordinate_space",
+      "evidence_category",
+      "abstained",
+      "visible_particle_count",
+      "foreign_object_count",
+      "size_distribution",
+      "items"
+    ],
+    "additionalProperties": true,
+    "properties": {
+      "coordinate_space": { "type": "string", "enum": ["pixel", "planar_mm"] },
+      "evidence_category": { "type": "string" },
+      "abstained": { "type": "boolean" },
+      "visible_particle_count": { "type": "integer", "minimum": 0 },
+      "foreign_object_count": { "type": "integer", "minimum": 0 },
+      "size_distribution": { "type": "object", "additionalProperties": true },
+      "items": { "type": "array", "minItems": 1, "maxItems": 10 }
+    }
+  },
+  "execution": {
+    "adapter": "opencv_particle_watershed",
+    "max_runtime_seconds": 180,
+    "max_memory_mb": 2048,
+    "cancellation_supported": true
+  },
+  "requirements": {
+    "calibration": "optional_for_planar_mm",
+    "network": false,
+    "min_platform_version": "0.1.0"
+  },
+  "model_references": [{ "name": "opencv-particle-watershed-baseline", "version": "0.1.0" }],
+  "licence": {
+    "pack": "MIT",
+    "third_party_notices": ["OpenCV (Apache-2.0)", "NumPy (BSD-3-Clause)"]
+  },
+  "limitations": [
+    "2D visible surface analysis only; hidden or stacked beneath-surface particles cannot be counted.",
+    "No chemical composition, mineral identity, moisture, mass, or purity by mass is inferred.",
+    "Measurements remain in pixel units unless a valid co-planar calibration profile is supplied."
+  ]
+}

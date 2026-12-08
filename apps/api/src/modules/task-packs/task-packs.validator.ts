@@ -6,7 +6,8 @@ export const PLATFORM_VERSION = '0.1.0';
 export const APPROVED_ADAPTERS = new Set([
   'opencv_baseline',
   'opencv_calibration',
-  'sample_color_histogram'
+  'sample_color_histogram',
+  'opencv_particle_watershed'
 ]);
 
 export const FORBIDDEN_EXECUTABLE_KEYS = new Set([

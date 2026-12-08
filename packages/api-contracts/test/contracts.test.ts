@@ -20,6 +20,7 @@ import {
   CreateCaptureSessionRequestSchema,
   CreateMeasurementRequestSchema,
   CreatePairingSessionRequestSchema,
+  CreateResultCorrectionRequestSchema,
   CreateUploadRequestSchema,
   CreateWorkspaceRequestSchema,
   DeviceListResponseSchema,
@@ -42,6 +43,8 @@ import {
   PairingSessionResponseSchema,
   RegisterModelArtifactRequestSchema,
   RegisterTaskPackRequestSchema,
+  ResultCorrectionListResponseSchema,
+  ResultCorrectionSchema,
   TaskPackListResponseSchema,
   TaskPackManifestSchema,
   TaskPackSummarySchema,
@@ -707,5 +710,48 @@ describe('api-contracts TypeBox schemas', () => {
     };
     expect(Value.Check(ModelArtifactSchema, modelSample)).toBe(true);
     expect(Value.Check(ModelArtifactListResponseSchema, { models: [modelSample] })).toBe(true);
+  });
+
+  it('validates P11 result correction contracts', () => {
+    expect(
+      Value.Check(CreateResultCorrectionRequestSchema, {
+        correction_type: 'adjust_count_note',
+        count_delta: 1,
+        foreign_count_delta: 0,
+        rationale: 'Missed one touching grain on the left border'
+      })
+    ).toBe(true);
+    expect(
+      Value.Check(CreateResultCorrectionRequestSchema, {
+        correction_type: 'adjust_count_note',
+        rationale: 'ok'
+      })
+    ).toBe(false);
+
+    const corrSample = {
+      id: 'corr_1',
+      result_id: 'res_1',
+      workspace_id: 'ws_1',
+      project_id: 'prj_1',
+      author_user_id: 'usr_1',
+      correction_type: 'adjust_count_note',
+      target_instance_id: null,
+      original_label: null,
+      corrected_label: null,
+      count_delta: 1,
+      foreign_count_delta: 0,
+      geometry: {},
+      rationale: 'Verified manual count adjustment',
+      created_at: '2026-12-08T00:00:00.000Z'
+    };
+    expect(Value.Check(ResultCorrectionSchema, corrSample)).toBe(true);
+    expect(
+      Value.Check(ResultCorrectionListResponseSchema, {
+        corrections: [corrSample],
+        net_count_delta: 1,
+        net_foreign_count_delta: 0,
+        original_result_immutable: true
+      })
+    ).toBe(true);
   });
 });

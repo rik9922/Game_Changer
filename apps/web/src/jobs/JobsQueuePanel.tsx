@@ -1,8 +1,10 @@
 import type {
   AnalysisJob,
   AnalysisResult,
+  CorrectionType,
   JobEvent,
   MediaAsset,
+  ResultCorrectionListResponse,
   TaskPackSummary
 } from '@camera-intel/api-contracts';
 import { type FormEvent, useCallback, useEffect, useId, useState } from 'react';
@@ -10,9 +12,11 @@ import {
   ApiClientError,
   cancelAnalysisJob,
   createAnalysisJob,
+  createResultCorrection,
   getAnalysisResult,
   listJobEvents,
   listProjectAnalysisJobs,
+  listResultCorrections,
   retryAnalysisJob
 } from '../lib/api.js';
 
@@ -62,6 +66,13 @@ export function JobsQueuePanel({
 
   const [expandedEvents, setExpandedEvents] = useState<Record<string, JobEvent[]>>({});
   const [expandedResults, setExpandedResults] = useState<Record<string, AnalysisResult>>({});
+  const [resultCorrectionsMap, setResultCorrectionsMap] = useState<
+    Record<string, ResultCorrectionListResponse>
+  >({});
+  const [correctionType, setCorrectionType] = useState<CorrectionType>('adjust_count_note');
+  const [countDeltaInput, setCountDeltaInput] = useState('0');
+  const [foreignDeltaInput, setForeignDeltaInput] = useState('0');
+  const [correctionRationale, setCorrectionRationale] = useState('');
 
   const loadJobs = useCallback(async () => {
     setLoading(true);
@@ -182,8 +193,34 @@ export function JobsQueuePanel({
       return;
     }
     try {
-      const res = await getAnalysisResult(resultId);
+      const [res, corrList] = await Promise.all([
+        getAnalysisResult(resultId),
+        listResultCorrections(resultId)
+      ]);
       setExpandedResults((prev) => ({ ...prev, [jobId]: res }));
+      setResultCorrectionsMap((prev) => ({ ...prev, [resultId]: corrList }));
+    } catch (err) {
+      setError(getErrorText(err));
+    }
+  }
+
+  async function handleSubmitCorrection(e: FormEvent, resultId: string) {
+    e.preventDefault();
+    if (correctionRationale.trim().length < 3) return;
+    setError(null);
+    try {
+      await createResultCorrection(resultId, {
+        correction_type: correctionType,
+        count_delta: Number.parseInt(countDeltaInput, 10) || 0,
+        foreign_count_delta: Number.parseInt(foreignDeltaInput, 10) || 0,
+        rationale: correctionRationale.trim()
+      });
+      const updated = await listResultCorrections(resultId);
+      setResultCorrectionsMap((prev) => ({ ...prev, [resultId]: updated }));
+      setCorrectionRationale('');
+      setCountDeltaInput('0');
+      setForeignDeltaInput('0');
+      setStatusMessage(`Recorded immutable human correction for ${resultId}`);
     } catch (err) {
       setError(getErrorText(err));
     }
@@ -384,14 +421,48 @@ export function JobsQueuePanel({
                           Coordinate space: {String(result.payload.coordinate_space ?? 'pixel')}
                         </div>
                       )}
-                      {typeof result.payload.detected_region_count !== 'number' && (
-                        <pre
-                          className="muted small"
-                          style={{ overflowX: 'auto', margin: '0.25rem 0', whiteSpace: 'pre-wrap' }}
-                        >
-                          {JSON.stringify(result.payload, null, 2)}
-                        </pre>
+                      {typeof result.payload.visible_particle_count === 'number' && (
+                        <div className="muted small">
+                          <div>
+                            <strong>AI Visible Particle Count:</strong>{' '}
+                            {String(result.payload.visible_particle_count)} ·{' '}
+                            <strong>Foreign Objects:</strong>{' '}
+                            {String(result.payload.foreign_object_count ?? 0)} ·{' '}
+                            <strong>Space:</strong>{' '}
+                            {String(result.payload.coordinate_space ?? 'pixel')}
+                            {result.payload.abstained === true ? ' · ABSTAINED' : ''}
+                          </div>
+                          {(() => {
+                            const corrState = resultCorrectionsMap[result.id];
+                            if (!corrState) return null;
+                            const aiCount = Number(result.payload.visible_particle_count);
+                            const aiForeign = Number(result.payload.foreign_object_count ?? 0);
+                            return (
+                              <div>
+                                <strong>Human-Adjusted Count:</strong>{' '}
+                                {aiCount + corrState.net_count_delta} (delta{' '}
+                                {corrState.net_count_delta >= 0 ? '+' : ''}
+                                {corrState.net_count_delta}) · <strong>Adjusted Foreign:</strong>{' '}
+                                {aiForeign + corrState.net_foreign_count_delta} (AI original
+                                preserved)
+                              </div>
+                            );
+                          })()}
+                        </div>
                       )}
+                      {typeof result.payload.detected_region_count !== 'number' &&
+                        typeof result.payload.visible_particle_count !== 'number' && (
+                          <pre
+                            className="muted small"
+                            style={{
+                              overflowX: 'auto',
+                              margin: '0.25rem 0',
+                              whiteSpace: 'pre-wrap'
+                            }}
+                          >
+                            {JSON.stringify(result.payload, null, 2)}
+                          </pre>
+                        )}
                       <div className="muted small">
                         Quality flags:{' '}
                         {Array.isArray(result.quality.flags) && result.quality.flags.length > 0
@@ -411,6 +482,87 @@ export function JobsQueuePanel({
                           ? ` · manifest_sha256:${result.execution.manifest_sha256.slice(0, 12)}`
                           : ''}
                       </div>
+                      {(() => {
+                        const corrState = resultCorrectionsMap[result.id];
+                        return (
+                          <div style={{ marginTop: '0.5rem' }}>
+                            <strong className="small">
+                              Human Corrections ({corrState?.corrections.length ?? 0})
+                            </strong>
+                            {corrState && corrState.corrections.length > 0 && (
+                              <ul className="list small">
+                                {corrState.corrections.map((c) => (
+                                  <li key={c.id} className="project-item small">
+                                    <span>
+                                      [{c.correction_type}] count_delta:{c.count_delta}, foreign:
+                                      {c.foreign_count_delta} — {c.rationale}
+                                    </span>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                            {canSubmitJobs && (
+                              <form
+                                className="inline-form"
+                                style={{ marginTop: '0.35rem', flexWrap: 'wrap' }}
+                                onSubmit={(e) => void handleSubmitCorrection(e, result.id)}
+                              >
+                                <label className="small">
+                                  Correction Type
+                                  <select
+                                    value={correctionType}
+                                    onChange={(e) =>
+                                      setCorrectionType(e.target.value as CorrectionType)
+                                    }
+                                  >
+                                    <option value="adjust_count_note">adjust_count_note</option>
+                                    <option value="add_particle">add_particle</option>
+                                    <option value="remove_particle">remove_particle</option>
+                                    <option value="reclassify_foreign_object">
+                                      reclassify_foreign_object
+                                    </option>
+                                  </select>
+                                </label>
+                                <label className="small">
+                                  Count Delta
+                                  <input
+                                    type="number"
+                                    value={countDeltaInput}
+                                    onChange={(e) => setCountDeltaInput(e.target.value)}
+                                    style={{ width: '4.5rem' }}
+                                  />
+                                </label>
+                                <label className="small">
+                                  Foreign Delta
+                                  <input
+                                    type="number"
+                                    value={foreignDeltaInput}
+                                    onChange={(e) => setForeignDeltaInput(e.target.value)}
+                                    style={{ width: '4.5rem' }}
+                                  />
+                                </label>
+                                <label className="small" style={{ flex: 1 }}>
+                                  Correction Rationale
+                                  <input
+                                    type="text"
+                                    value={correctionRationale}
+                                    onChange={(e) => setCorrectionRationale(e.target.value)}
+                                    placeholder="e.g. Missed 1 touching grain"
+                                    required
+                                  />
+                                </label>
+                                <button
+                                  type="submit"
+                                  className="btn-secondary"
+                                  disabled={correctionRationale.trim().length < 3}
+                                >
+                                  Add Correction
+                                </button>
+                              </form>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </div>
                   )}
 

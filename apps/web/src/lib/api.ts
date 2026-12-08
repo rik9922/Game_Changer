@@ -14,6 +14,7 @@ import type {
   CreateCaptureSessionRequest,
   CreateMeasurementRequest,
   CreatePairingSessionRequest,
+  CreateResultCorrectionRequest,
   Device,
   DeviceListResponse,
   DeviceMeResponse,
@@ -38,6 +39,8 @@ import type {
   Project,
   ProjectListResponse,
   RegisterTaskPackRequest,
+  ResultCorrection,
+  ResultCorrectionListResponse,
   SessionResponse,
   TaskPackListResponse,
   TaskPackStatus,
@@ -523,4 +526,27 @@ export async function updateTaskPackStatus(
 export async function listModelArtifacts(): Promise<ModelArtifact[]> {
   const res = await requestJson<ModelArtifactListResponse>('/api/v1/models');
   return res.data.models;
+}
+
+export async function listResultCorrections(
+  resultId: string
+): Promise<ResultCorrectionListResponse> {
+  const res = await requestJson<ResultCorrectionListResponse>(
+    `/api/v1/analysis-results/${encodeURIComponent(resultId)}/corrections`
+  );
+  return res.data;
+}
+
+export async function createResultCorrection(
+  resultId: string,
+  body: CreateResultCorrectionRequest
+): Promise<ResultCorrection> {
+  const res = await requestJson<ResultCorrection>(
+    `/api/v1/analysis-results/${encodeURIComponent(resultId)}/corrections`,
+    {
+      method: 'POST',
+      body: JSON.stringify(body)
+    }
+  );
+  return res.data;
 }

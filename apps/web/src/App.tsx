@@ -772,8 +772,8 @@ export function App() {
       )}
 
       <footer className="card muted small">
-        <strong>P10</strong> declarative Task Pack runtime active · Particle &amp; material
-        inspection will be added in <strong>P11</strong>.
+        <strong>P11</strong> particle &amp; material inspection active · Review, provenance &amp;
+        export will be added in <strong>P12</strong>.
       </footer>
     </div>
   );

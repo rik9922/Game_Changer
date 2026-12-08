@@ -21,6 +21,7 @@ import {
 import { devicesRoutes } from './modules/devices/devices.routes.js';
 import { TransferEventHub } from './modules/devices/transfer-events.js';
 import { healthRoutes } from './modules/health/health.routes.js';
+import { correctionsRoutes } from './modules/jobs/corrections.routes.js';
 import { jobsRoutes } from './modules/jobs/jobs.routes.js';
 import { JobOrchestrationService } from './modules/jobs/jobs.service.js';
 import { captureSessionRoutes } from './modules/media/capture-sessions.routes.js';
@@ -218,6 +219,11 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
   await app.register(taskPackRoutes, {
     db: deps.db,
     taskPackService,
+    requireAuth
+  });
+
+  await app.register(correctionsRoutes, {
+    db: deps.db,
     requireAuth
   });
 
