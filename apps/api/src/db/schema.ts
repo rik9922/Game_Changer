@@ -801,3 +801,296 @@ export const restorationRuns = pgTable('restoration_runs', {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   finishedAt: timestamp('finished_at', { withTimezone: true })
 });
+
+export const trainingAuthorizations = pgTable('training_authorizations', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .notNull()
+    .references(() => workspaces.id, { onDelete: 'restrict' }),
+  projectId: text('project_id')
+    .notNull()
+    .references(() => projects.id, { onDelete: 'restrict' }),
+  scopeType: text('scope_type').notNull(),
+  targetAssetId: text('target_asset_id').references(() => mediaAssets.id, { onDelete: 'restrict' }),
+  targetProjectId: text('target_project_id').references(() => projects.id, {
+    onDelete: 'restrict'
+  }),
+  targetCaptureSessionId: text('target_capture_session_id').references(() => captureSessions.id, {
+    onDelete: 'restrict'
+  }),
+  authorizedBasis: text('authorized_basis').notNull(),
+  sourceReference: text('source_reference').notNull(),
+  allowedPurposesJson: jsonb('allowed_purposes_json')
+    .$type<string[]>()
+    .notNull()
+    .default(['model_training']),
+  supersedesAuthorizationId: text('supersedes_authorization_id'),
+  grantedByUserId: text('granted_by_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'restrict' }),
+  grantedAt: timestamp('granted_at', { withTimezone: true }).notNull().defaultNow(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }),
+  status: text('status').notNull().default('active'),
+  withdrawnByUserId: text('withdrawn_by_user_id').references(() => users.id, {
+    onDelete: 'restrict'
+  }),
+  withdrawnAt: timestamp('withdrawn_at', { withTimezone: true }),
+  withdrawalReason: text('withdrawal_reason')
+});
+
+export const trainingEligibilityRecords = pgTable('training_eligibility_records', {
+  id: text('id').primaryKey(),
+  assetId: text('asset_id')
+    .notNull()
+    .unique()
+    .references(() => mediaAssets.id, { onDelete: 'restrict' }),
+  workspaceId: text('workspace_id')
+    .notNull()
+    .references(() => workspaces.id, { onDelete: 'restrict' }),
+  projectId: text('project_id')
+    .notNull()
+    .references(() => projects.id, { onDelete: 'restrict' }),
+  authorizationId: text('authorization_id').references(() => trainingAuthorizations.id, {
+    onDelete: 'restrict'
+  }),
+  status: text('status').notNull(),
+  reason: text('reason').notNull(),
+  changedByUserId: text('changed_by_user_id').references(() => users.id, { onDelete: 'restrict' }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const trainingEligibilityEvents = pgTable('training_eligibility_events', {
+  id: text('id').primaryKey(),
+  eligibilityRecordId: text('eligibility_record_id').references(
+    () => trainingEligibilityRecords.id,
+    {
+      onDelete: 'restrict'
+    }
+  ),
+  assetId: text('asset_id')
+    .notNull()
+    .references(() => mediaAssets.id, { onDelete: 'restrict' }),
+  workspaceId: text('workspace_id')
+    .notNull()
+    .references(() => workspaces.id, { onDelete: 'restrict' }),
+  projectId: text('project_id')
+    .notNull()
+    .references(() => projects.id, { onDelete: 'restrict' }),
+  authorizationId: text('authorization_id').references(() => trainingAuthorizations.id, {
+    onDelete: 'restrict'
+  }),
+  previousStatus: text('previous_status'),
+  newStatus: text('new_status').notNull(),
+  reason: text('reason').notNull(),
+  changedByUserId: text('changed_by_user_id').references(() => users.id, { onDelete: 'restrict' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const assetAnnotations = pgTable('asset_annotations', {
+  id: text('id').primaryKey(),
+  assetId: text('asset_id')
+    .notNull()
+    .references(() => mediaAssets.id, { onDelete: 'restrict' }),
+  workspaceId: text('workspace_id')
+    .notNull()
+    .references(() => workspaces.id, { onDelete: 'restrict' }),
+  projectId: text('project_id')
+    .notNull()
+    .references(() => projects.id, { onDelete: 'restrict' }),
+  annotationType: text('annotation_type').notNull(),
+  sourceOrigin: text('source_origin').notNull(),
+  verificationStatus: text('verification_status').notNull().default('draft'),
+  currentVersion: integer('current_version').notNull().default(1),
+  payloadJson: jsonb('payload_json').$type<Record<string, unknown>>().notNull(),
+  payloadSha256: text('payload_sha256').notNull(),
+  authorUserId: text('author_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'restrict' }),
+  verifiedByUserId: text('verified_by_user_id').references(() => users.id, {
+    onDelete: 'restrict'
+  }),
+  verifiedAt: timestamp('verified_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const assetAnnotationVersions = pgTable('asset_annotation_versions', {
+  id: text('id').primaryKey(),
+  annotationId: text('annotation_id')
+    .notNull()
+    .references(() => assetAnnotations.id, { onDelete: 'restrict' }),
+  assetId: text('asset_id')
+    .notNull()
+    .references(() => mediaAssets.id, { onDelete: 'restrict' }),
+  version: integer('version').notNull(),
+  annotationType: text('annotation_type').notNull(),
+  sourceOrigin: text('source_origin').notNull(),
+  payloadJson: jsonb('payload_json').$type<Record<string, unknown>>().notNull(),
+  payloadSha256: text('payload_sha256').notNull(),
+  authorUserId: text('author_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'restrict' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const mediaAcquisitionGroups = pgTable('media_acquisition_groups', {
+  assetId: text('asset_id')
+    .primaryKey()
+    .references(() => mediaAssets.id, { onDelete: 'restrict' }),
+  workspaceId: text('workspace_id')
+    .notNull()
+    .references(() => workspaces.id, { onDelete: 'restrict' }),
+  specimenId: text('specimen_id'),
+  sceneId: text('scene_id'),
+  siteId: text('site_id'),
+  acquisitionGroupKey: text('acquisition_group_key').notNull(),
+  groupingSource: text('grouping_source').notNull(),
+  updatedByUserId: text('updated_by_user_id').references(() => users.id, { onDelete: 'restrict' }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const mediaPerceptualHashes = pgTable('media_perceptual_hashes', {
+  assetId: text('asset_id')
+    .primaryKey()
+    .references(() => mediaAssets.id, { onDelete: 'restrict' }),
+  dhashHex: text('dhash_hex').notNull(),
+  phashHex: text('phash_hex').notNull(),
+  hsvHistJson: jsonb('hsv_hist_json').$type<number[]>().notNull(),
+  algorithmVersion: text('algorithm_version').notNull().default('p17.perceptual.v1'),
+  computedAt: timestamp('computed_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const trainingDatasets = pgTable('training_datasets', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .notNull()
+    .references(() => workspaces.id, { onDelete: 'restrict' }),
+  projectId: text('project_id')
+    .notNull()
+    .references(() => projects.id, { onDelete: 'restrict' }),
+  name: text('name').notNull(),
+  problemType: text('problem_type').notNull(),
+  description: text('description').notNull().default(''),
+  createdByUserId: text('created_by_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'restrict' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const trainingDatasetVersions = pgTable('training_dataset_versions', {
+  id: text('id').primaryKey(),
+  datasetId: text('dataset_id')
+    .notNull()
+    .references(() => trainingDatasets.id, { onDelete: 'restrict' }),
+  workspaceId: text('workspace_id')
+    .notNull()
+    .references(() => workspaces.id, { onDelete: 'restrict' }),
+  version: integer('version').notNull(),
+  status: text('status').notNull().default('draft'),
+  splitConfigJson: jsonb('split_config_json')
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
+  classDistributionJson: jsonb('class_distribution_json')
+    .$type<Record<string, number>>()
+    .notNull()
+    .default({}),
+  qualityDistributionJson: jsonb('quality_distribution_json')
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
+  leakageAuditJson: jsonb('leakage_audit_json')
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
+  snapshotManifestJson: jsonb('snapshot_manifest_json').$type<Record<string, unknown> | null>(),
+  snapshotSha256: text('snapshot_sha256'),
+  publishedByUserId: text('published_by_user_id').references(() => users.id, {
+    onDelete: 'restrict'
+  }),
+  publishedAt: timestamp('published_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const trainingDatasetSamples = pgTable(
+  'training_dataset_samples',
+  {
+    datasetVersionId: text('dataset_version_id')
+      .notNull()
+      .references(() => trainingDatasetVersions.id, { onDelete: 'restrict' }),
+    assetId: text('asset_id')
+      .notNull()
+      .references(() => mediaAssets.id, { onDelete: 'restrict' }),
+    inputSourceType: text('input_source_type').notNull().default('original'),
+    assetSha256: text('asset_sha256').notNull(),
+    annotationVersionId: text('annotation_version_id').references(
+      () => assetAnnotationVersions.id,
+      { onDelete: 'restrict' }
+    ),
+    annotationPayloadSha256: text('annotation_payload_sha256'),
+    authorizationId: text('authorization_id').references(() => trainingAuthorizations.id, {
+      onDelete: 'restrict'
+    }),
+    acquisitionGroupKey: text('acquisition_group_key').notNull(),
+    split: text('split'),
+    excludedReason: text('excluded_reason'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+  },
+  (t) => [primaryKey({ columns: [t.datasetVersionId, t.assetId] })]
+);
+
+export const datasetNearDuplicateReviews = pgTable('dataset_near_duplicate_reviews', {
+  id: text('id').primaryKey(),
+  datasetVersionId: text('dataset_version_id')
+    .notNull()
+    .references(() => trainingDatasetVersions.id, { onDelete: 'restrict' }),
+  leftAssetId: text('left_asset_id')
+    .notNull()
+    .references(() => mediaAssets.id, { onDelete: 'restrict' }),
+  rightAssetId: text('right_asset_id')
+    .notNull()
+    .references(() => mediaAssets.id, { onDelete: 'restrict' }),
+  metricName: text('metric_name').notNull(),
+  distanceScore: doublePrecision('distance_score').notNull(),
+  detailsJson: jsonb('details_json').$type<Record<string, unknown>>().notNull().default({}),
+  resolutionStatus: text('resolution_status').notNull().default('unresolved'),
+  reviewedByUserId: text('reviewed_by_user_id').references(() => users.id, {
+    onDelete: 'restrict'
+  }),
+  reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+  rationale: text('rationale'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const datasetComplianceEvents = pgTable('dataset_compliance_events', {
+  id: text('id').primaryKey(),
+  datasetVersionId: text('dataset_version_id')
+    .notNull()
+    .references(() => trainingDatasetVersions.id, { onDelete: 'restrict' }),
+  workspaceId: text('workspace_id')
+    .notNull()
+    .references(() => workspaces.id, { onDelete: 'restrict' }),
+  eventType: text('event_type').notNull(),
+  affectedAssetId: text('affected_asset_id').references(() => mediaAssets.id, {
+    onDelete: 'restrict'
+  }),
+  authorizationId: text('authorization_id').references(() => trainingAuthorizations.id, {
+    onDelete: 'restrict'
+  }),
+  actorUserId: text('actor_user_id').references(() => users.id, { onDelete: 'restrict' }),
+  detailsJson: jsonb('details_json').$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const datasetComplianceStatus = pgTable('dataset_compliance_status', {
+  datasetVersionId: text('dataset_version_id')
+    .primaryKey()
+    .references(() => trainingDatasetVersions.id, { onDelete: 'restrict' }),
+  workspaceId: text('workspace_id')
+    .notNull()
+    .references(() => workspaces.id, { onDelete: 'restrict' }),
+  complianceState: text('compliance_state').notNull().default('clean'),
+  withdrawnAssetCount: integer('withdrawn_asset_count').notNull().default(0),
+  lastEventAt: timestamp('last_event_at', { withTimezone: true }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+});

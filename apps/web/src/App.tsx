@@ -14,6 +14,7 @@ import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { CalibrationPanel } from './calibration/CalibrationPanel.js';
 import { CameraCapturePanel } from './camera/CameraCapturePanel.js';
 import { CollaborationPanel } from './collaboration/CollaborationPanel.js';
+import { DatasetsCurationPanel } from './datasets/DatasetsCurationPanel.js';
 import { DevicePairingPanel } from './devices/DevicePairingPanel.js';
 import { MobileCompanionView, PAIRED_DEVICE_STORAGE_KEY } from './devices/MobileCompanionView.js';
 import { JobsQueuePanel } from './jobs/JobsQueuePanel.js';
@@ -784,6 +785,14 @@ export function App() {
         />
       )}
 
+      {user && selectedWorkspace && selectedProjectId && (
+        <DatasetsCurationPanel
+          projectId={selectedProjectId}
+          userRole={selectedWorkspace.role}
+          assets={assets}
+        />
+      )}
+
       {user && selectedProjectId && (
         <JobsQueuePanel
           projectId={selectedProjectId}
@@ -828,8 +837,8 @@ export function App() {
       )}
 
       <footer className="card muted small">
-        <strong>v0.1.0 (P16 Quality &amp; Restoration Engine)</strong> · Local-first visual
-        intelligence platform (<code>M00</code>–<code>M16</code>).
+        <strong>v0.1.0 (P17 Dataset Curation &amp; Leakage Prevention)</strong> · Local-first visual
+        intelligence platform (<code>M00</code>–<code>M17</code>).
       </footer>
     </div>
   );

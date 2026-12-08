@@ -31,8 +31,11 @@ import {
   CreateResultCorrectionRequestSchema,
   CreateRetentionHoldRequestSchema,
   CreateReviewRequestSchema,
+  CreateTrainingAuthorizationRequestSchema,
   CreateUploadRequestSchema,
   CreateWorkspaceRequestSchema,
+  DatasetComplianceEventSchema,
+  DatasetComplianceStatusSchema,
   DeletionCheckResponseSchema,
   DeviceListResponseSchema,
   DeviceMeResponseSchema,
@@ -85,6 +88,8 @@ import {
   TaskPackListResponseSchema,
   TaskPackManifestSchema,
   TaskPackSummarySchema,
+  TrainingAuthorizationSchema,
+  TrainingDatasetVersionSchema,
   TransferProgressEventSchema,
   UpdateRetentionRequestSchema,
   UpdateTaskPackStatusRequestSchema,
@@ -1416,6 +1421,91 @@ describe('api-contracts TypeBox schemas', () => {
         error_message: null,
         created_at: '2026-12-08T00:00:00.000Z',
         finished_at: '2026-12-08T00:00:01.000Z'
+      })
+    ).toBe(true);
+  });
+
+  it('validates P17 dataset curation, authorization, and compliance contracts', () => {
+    expect(
+      Value.Check(CreateTrainingAuthorizationRequestSchema, {
+        scope_type: 'project',
+        target_project_id: 'prj_1',
+        authorized_basis: 'internal_qc_consent',
+        source_reference: 'sop-qc-2026-v1',
+        allowed_purposes: ['model_training']
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(TrainingAuthorizationSchema, {
+        id: 'tau_1',
+        workspace_id: 'ws_1',
+        project_id: 'prj_1',
+        scope_type: 'asset',
+        target_asset_id: 'ast_1',
+        target_project_id: null,
+        target_capture_session_id: null,
+        authorized_basis: 'customer_agreement',
+        source_reference: 'contract-42',
+        allowed_purposes: ['model_training'],
+        supersedes_authorization_id: null,
+        granted_by_user_id: 'usr_1',
+        granted_at: '2026-12-08T00:00:00.000Z',
+        expires_at: null,
+        status: 'active',
+        withdrawn_by_user_id: null,
+        withdrawn_at: null,
+        withdrawal_reason: null
+      })
+    ).toBe(true);
+
+    const statusObj = {
+      dataset_version_id: 'dver_1',
+      workspace_id: 'ws_1',
+      compliance_state: 'withdrawal_affected',
+      withdrawn_asset_count: 1,
+      last_event_at: '2026-12-08T01:00:00.000Z',
+      updated_at: '2026-12-08T01:00:00.000Z'
+    };
+    expect(Value.Check(DatasetComplianceStatusSchema, statusObj)).toBe(true);
+
+    expect(
+      Value.Check(DatasetComplianceEventSchema, {
+        id: 'dce_1',
+        dataset_version_id: 'dver_1',
+        workspace_id: 'ws_1',
+        event_type: 'authorization_withdrawn',
+        affected_asset_id: 'ast_1',
+        authorization_id: 'tau_1',
+        actor_user_id: 'usr_1',
+        details: { withdrawal_reason: 'Owner revoked permission' },
+        created_at: '2026-12-08T01:00:00.000Z'
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(TrainingDatasetVersionSchema, {
+        id: 'dver_1',
+        dataset_id: 'ds_1',
+        workspace_id: 'ws_1',
+        version: 1,
+        status: 'published',
+        split_config: {
+          train_ratio: 0.7,
+          val_ratio: 0.15,
+          test_ratio: 0.15,
+          seed: 42,
+          near_duplicate_hamming_threshold: 8,
+          require_verified_annotation: true
+        },
+        class_distribution: { quartz: 12 },
+        quality_distribution: { pass: 12 },
+        leakage_audit: { exact_duplicates_blocked: 0, cross_split_group_overlap: 0 },
+        snapshot_sha256: 'c'.repeat(64),
+        published_by_user_id: 'usr_1',
+        published_at: '2026-12-08T00:00:00.000Z',
+        created_at: '2026-12-08T00:00:00.000Z',
+        compliance_status: statusObj
       })
     ).toBe(true);
   });

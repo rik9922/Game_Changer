@@ -42,6 +42,17 @@ export interface DeletionBlockerProvider {
   findBlockers(db: DbExecutor, assetId: string): Promise<DeletionBlocker[]>;
 }
 
+export interface PurgeExceptionHook {
+  onAssetPurgedByException(
+    db: DbExecutor,
+    input: {
+      asset: typeof mediaAssets.$inferSelect;
+      actorUserId: string;
+      forceReason: string;
+    }
+  ): Promise<void>;
+}
+
 export interface MediaLifecycleServiceOptions {
   mediaProbeRunner?: MediaProbeRunner;
   deletionBlockerProviders?: DeletionBlockerProvider[];
@@ -247,6 +258,7 @@ export function assertVerifiedMediaAsset(
 export class MediaLifecycleService {
   private readonly probeRunner: MediaProbeRunner;
   private readonly blockerProviders: DeletionBlockerProvider[];
+  private readonly purgeExceptionHooks: PurgeExceptionHook[] = [];
   private readonly softDeleteGraceSeconds: number;
   private readonly autoProcessDerivativesOnVerify: boolean;
   private readonly defaultLeaseSeconds: number;
@@ -267,6 +279,10 @@ export class MediaLifecycleService {
 
   registerDeletionBlockerProvider(provider: DeletionBlockerProvider): void {
     this.blockerProviders.push(provider);
+  }
+
+  registerPurgeExceptionHook(hook: PurgeExceptionHook): void {
+    this.purgeExceptionHooks.push(hook);
   }
 
   requireVerifiedMediaAsset(
@@ -1839,6 +1855,14 @@ export class MediaLifecycleService {
             sha256: asset.sha256
           }
         });
+
+        for (const hook of this.purgeExceptionHooks) {
+          await hook.onAssetPurgedByException(tx, {
+            asset,
+            actorUserId,
+            forceReason: input.force_reason!.trim()
+          });
+        }
 
         return saved!;
       });

@@ -16,6 +16,9 @@ import { AuthService } from './modules/auth/auth.service.js';
 import { calibrationRoutes } from './modules/calibration/calibration.routes.js';
 import { CollaborationHub } from './modules/collaboration/collaboration.hub.js';
 import { collaborationRoutes } from './modules/collaboration/collaboration.routes.js';
+import { datasetsRoutes } from './modules/datasets/datasets.routes.js';
+import { DatasetsService } from './modules/datasets/datasets.service.js';
+import type { PerceptualHashRunner } from './modules/datasets/perceptual-hash.runner.js';
 import {
   createRequireDeviceAuth,
   createRequireUserOrDeviceAuth
@@ -62,6 +65,7 @@ export interface BuildAppDeps {
   deletionBlockerProviders?: DeletionBlockerProvider[];
   mediaProbeRunner?: MediaProbeRunner;
   qualityRestorationRunner?: QualityRestorationRunner;
+  perceptualHashRunner?: PerceptualHashRunner;
 }
 
 export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
@@ -182,6 +186,15 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
     taskPackService
   );
   await qualityService.syncBuiltInProfiles();
+  const datasetsService = new DatasetsService(
+    deps.db,
+    deps.mediaStorage,
+    deps.perceptualHashRunner
+  );
+  for (const provider of datasetsService.getDeletionBlockerProviders()) {
+    mediaLifecycle.registerDeletionBlockerProvider(provider);
+  }
+  mediaLifecycle.registerPurgeExceptionHook(datasetsService.getPurgeExceptionHook());
   const jobService = new JobOrchestrationService(
     deps.db,
     transferHub,
@@ -273,6 +286,12 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
   await app.register(qualityRoutes, {
     db: deps.db,
     qualityService,
+    requireAuth
+  });
+
+  await app.register(datasetsRoutes, {
+    db: deps.db,
+    datasetsService,
     requireAuth
   });
 

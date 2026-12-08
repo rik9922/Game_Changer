@@ -5,6 +5,7 @@ import type {
   AnnotationDraft,
   AnnotationListResponse,
   AnnotationRecord,
+  AssetAnnotation,
   AssignableWorkspaceRole,
   AuditEvent,
   AuditEventListResponse,
@@ -14,8 +15,10 @@ import type {
   CaptureSessionListResponse,
   CreateAnalysisJobRequest,
   CreateAnnotationRequest,
+  CreateAssetAnnotationRequest,
   CreateCalibrationProfileRequest,
   CreateCaptureSessionRequest,
+  CreateDatasetVersionRequest,
   CreateExportRequest,
   CreateMeasurementRequest,
   CreatePairingSessionRequest,
@@ -24,6 +27,9 @@ import type {
   CreateResultCorrectionRequest,
   CreateRetentionHoldRequest,
   CreateReviewRequest,
+  CreateTrainingAuthorizationRequest,
+  CreateTrainingDatasetRequest,
+  DatasetVersionDetailResponse,
   DeletionCheckResponse,
   Device,
   DeviceListResponse,
@@ -41,6 +47,7 @@ import type {
   MeResponse,
   Measurement,
   MeasurementListResponse,
+  MediaAcquisitionGroup,
   MediaAsset,
   MediaAssetListResponse,
   MediaDerivative,
@@ -64,6 +71,7 @@ import type {
   RegisterTaskPackRequest,
   ReleaseRetentionHoldRequest,
   RequestDerivativeRequest,
+  ResolveNearDuplicateRequest,
   RestorationProfile,
   RestorationProfileListResponse,
   RestorationRun,
@@ -86,13 +94,21 @@ import type {
   SafeDeleteRequest,
   SafeDeleteResponse,
   SessionResponse,
+  SnapshotIntegrityVerification,
   TaskPackListResponse,
   TaskPackStatus,
   TaskPackSummary,
   TaskPackVersion,
   TaskPackVersionListResponse,
+  TrainingAuthorization,
+  TrainingAuthorizationResolution,
+  TrainingDataset,
+  TrainingDatasetVersion,
+  TrainingEligibilityRecord,
   UpdateRetentionRequest,
+  UpsertAcquisitionGroupRequest,
   UpsertAnnotationDraftRequest,
+  WithdrawTrainingAuthorizationRequest,
   Workspace,
   WorkspaceListResponse,
   WorkspaceMember,
@@ -1011,6 +1027,189 @@ export async function runAssetControlledRestoration(
       method: 'POST',
       body: JSON.stringify(body)
     }
+  );
+  return res.data;
+}
+
+export async function listProjectTrainingAuthorizations(
+  projectId: string
+): Promise<TrainingAuthorization[]> {
+  const res = await requestJson<{ authorizations: TrainingAuthorization[] }>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/training-authorizations`
+  );
+  return res.data.authorizations;
+}
+
+export async function createTrainingAuthorization(
+  projectId: string,
+  body: CreateTrainingAuthorizationRequest
+): Promise<TrainingAuthorization> {
+  const res = await requestJson<TrainingAuthorization>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/training-authorizations`,
+    {
+      method: 'POST',
+      body: JSON.stringify(body)
+    }
+  );
+  return res.data;
+}
+
+export async function withdrawTrainingAuthorization(
+  authorizationId: string,
+  body: WithdrawTrainingAuthorizationRequest
+): Promise<{ authorization: TrainingAuthorization; affected_dataset_version_ids: string[] }> {
+  const res = await requestJson<{
+    authorization: TrainingAuthorization;
+    affected_dataset_version_ids: string[];
+  }>(`/api/v1/training-authorizations/${encodeURIComponent(authorizationId)}/withdraw`, {
+    method: 'POST',
+    body: JSON.stringify(body)
+  });
+  return res.data;
+}
+
+export async function getAssetTrainingStatus(assetId: string): Promise<{
+  resolution: TrainingAuthorizationResolution;
+  eligibility: TrainingEligibilityRecord;
+  annotations: AssetAnnotation[];
+  acquisition_group: MediaAcquisitionGroup;
+}> {
+  const res = await requestJson<{
+    resolution: TrainingAuthorizationResolution;
+    eligibility: TrainingEligibilityRecord;
+    annotations: AssetAnnotation[];
+    acquisition_group: MediaAcquisitionGroup;
+  }>(`/api/v1/assets/${encodeURIComponent(assetId)}/training-status`);
+  return res.data;
+}
+
+export async function createAssetAnnotation(
+  assetId: string,
+  body: CreateAssetAnnotationRequest
+): Promise<AssetAnnotation> {
+  const res = await requestJson<AssetAnnotation>(
+    `/api/v1/assets/${encodeURIComponent(assetId)}/annotations`,
+    {
+      method: 'POST',
+      body: JSON.stringify(body)
+    }
+  );
+  return res.data;
+}
+
+export async function verifyAssetAnnotation(
+  annotationId: string,
+  verificationStatus: 'verified' | 'approved' | 'rejected'
+): Promise<AssetAnnotation> {
+  const res = await requestJson<AssetAnnotation>(
+    `/api/v1/asset-annotations/${encodeURIComponent(annotationId)}/verify`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ verification_status: verificationStatus })
+    }
+  );
+  return res.data;
+}
+
+export async function upsertAssetAcquisitionGroup(
+  assetId: string,
+  body: UpsertAcquisitionGroupRequest
+): Promise<MediaAcquisitionGroup> {
+  const res = await requestJson<MediaAcquisitionGroup>(
+    `/api/v1/assets/${encodeURIComponent(assetId)}/acquisition-group`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(body)
+    }
+  );
+  return res.data;
+}
+
+export async function listProjectDatasets(projectId: string): Promise<TrainingDataset[]> {
+  const res = await requestJson<{ datasets: TrainingDataset[] }>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/datasets`
+  );
+  return res.data.datasets;
+}
+
+export async function createTrainingDataset(
+  projectId: string,
+  body: CreateTrainingDatasetRequest
+): Promise<TrainingDataset> {
+  const res = await requestJson<TrainingDataset>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/datasets`,
+    {
+      method: 'POST',
+      body: JSON.stringify(body)
+    }
+  );
+  return res.data;
+}
+
+export async function listDatasetVersions(
+  datasetId: string
+): Promise<{ dataset: TrainingDataset; versions: TrainingDatasetVersion[] }> {
+  const res = await requestJson<{ dataset: TrainingDataset; versions: TrainingDatasetVersion[] }>(
+    `/api/v1/datasets/${encodeURIComponent(datasetId)}/versions`
+  );
+  return res.data;
+}
+
+export async function createDatasetVersion(
+  datasetId: string,
+  body: CreateDatasetVersionRequest = {}
+): Promise<DatasetVersionDetailResponse> {
+  const res = await requestJson<DatasetVersionDetailResponse>(
+    `/api/v1/datasets/${encodeURIComponent(datasetId)}/versions`,
+    {
+      method: 'POST',
+      body: JSON.stringify(body)
+    }
+  );
+  return res.data;
+}
+
+export async function getDatasetVersionDetail(
+  versionId: string
+): Promise<DatasetVersionDetailResponse> {
+  const res = await requestJson<DatasetVersionDetailResponse>(
+    `/api/v1/dataset-versions/${encodeURIComponent(versionId)}`
+  );
+  return res.data;
+}
+
+export async function resolveNearDuplicateReview(
+  reviewId: string,
+  body: ResolveNearDuplicateRequest
+): Promise<DatasetVersionDetailResponse> {
+  const res = await requestJson<DatasetVersionDetailResponse>(
+    `/api/v1/near-duplicate-reviews/${encodeURIComponent(reviewId)}/resolve`,
+    {
+      method: 'POST',
+      body: JSON.stringify(body)
+    }
+  );
+  return res.data;
+}
+
+export async function publishDatasetVersion(
+  versionId: string
+): Promise<DatasetVersionDetailResponse> {
+  const res = await requestJson<DatasetVersionDetailResponse>(
+    `/api/v1/dataset-versions/${encodeURIComponent(versionId)}/publish`,
+    {
+      method: 'POST',
+      body: JSON.stringify({})
+    }
+  );
+  return res.data;
+}
+
+export async function verifyDatasetSnapshot(
+  versionId: string
+): Promise<SnapshotIntegrityVerification> {
+  const res = await requestJson<SnapshotIntegrityVerification>(
+    `/api/v1/dataset-versions/${encodeURIComponent(versionId)}/verify-snapshot`
   );
   return res.data;
 }
