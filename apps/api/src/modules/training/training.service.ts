@@ -137,7 +137,7 @@ export class TrainingService {
     this.runner = runner ?? new PythonTrainingEngineRunner();
   }
 
-  private async verifyLiveModelIntegrity(
+  async verifyLiveModelIntegrity(
     row: typeof modelArtifacts.$inferSelect
   ): Promise<TrainedModelSummary> {
     let checksumIntact = row.artifactKind === 'builtin_adapter';

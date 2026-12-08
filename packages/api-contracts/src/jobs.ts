@@ -146,10 +146,21 @@ export const WorkerCompleteJobResultPayloadSchema = Type.Object({
   execution: Type.Record(Type.String(), Type.Unknown())
 });
 
+export const WorkerModelProvenanceSchema = Type.Object({
+  model_deployment_id: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+  model_artifact_id: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+  model_artifact_kind: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+  model_name: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+  model_version: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+  model_sha256: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+  model_signature_status: Type.Optional(Type.Union([Type.String(), Type.Null()]))
+});
+
 export const WorkerCompleteJobRequestSchema = Type.Object({
   worker_id: Type.String({ minLength: 1, maxLength: 120 }),
   lease_token: Type.String({ minLength: 1, maxLength: 120 }),
-  result: WorkerCompleteJobResultPayloadSchema
+  result: WorkerCompleteJobResultPayloadSchema,
+  model_provenance: Type.Optional(WorkerModelProvenanceSchema)
 });
 
 export const WorkerFailJobRequestSchema = Type.Object({

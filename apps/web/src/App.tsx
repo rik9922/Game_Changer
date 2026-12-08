@@ -15,6 +15,7 @@ import { CalibrationPanel } from './calibration/CalibrationPanel.js';
 import { CameraCapturePanel } from './camera/CameraCapturePanel.js';
 import { CollaborationPanel } from './collaboration/CollaborationPanel.js';
 import { DatasetsCurationPanel } from './datasets/DatasetsCurationPanel.js';
+import { DeploymentsLineagePanel } from './deployments/DeploymentsLineagePanel.js';
 import { DevicePairingPanel } from './devices/DevicePairingPanel.js';
 import { MobileCompanionView, PAIRED_DEVICE_STORAGE_KEY } from './devices/MobileCompanionView.js';
 import { JobsQueuePanel } from './jobs/JobsQueuePanel.js';
@@ -798,6 +799,16 @@ export function App() {
         <ModelStudioPanel projectId={selectedProjectId} userRole={selectedWorkspace.role} />
       )}
 
+      {user && selectedWorkspaceId && selectedWorkspace && selectedProjectId && (
+        <DeploymentsLineagePanel
+          workspaceId={selectedWorkspaceId}
+          projectId={selectedProjectId}
+          userRole={selectedWorkspace.role}
+          assets={assets}
+          taskPacks={taskPacks}
+        />
+      )}
+
       {user && selectedProjectId && (
         <JobsQueuePanel
           projectId={selectedProjectId}
@@ -842,8 +853,8 @@ export function App() {
       )}
 
       <footer className="card muted small">
-        <strong>v0.1.0 (P18 Model Studio &amp; Reproducible Training)</strong> · Local-first visual
-        intelligence platform (<code>M00</code>–<code>M18</code>).
+        <strong>v0.1.0 (P19 Model Governance, Deployment &amp; Lineage)</strong> · Local-first
+        visual intelligence platform (<code>M00</code>–<code>M19</code>).
       </footer>
     </div>
   );

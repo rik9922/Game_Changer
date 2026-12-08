@@ -19,6 +19,8 @@ import { collaborationRoutes } from './modules/collaboration/collaboration.route
 import { datasetsRoutes } from './modules/datasets/datasets.routes.js';
 import { DatasetsService } from './modules/datasets/datasets.service.js';
 import type { PerceptualHashRunner } from './modules/datasets/perceptual-hash.runner.js';
+import { deploymentsRoutes } from './modules/deployments/deployments.routes.js';
+import { DeploymentsService } from './modules/deployments/deployments.service.js';
 import {
   createRequireDeviceAuth,
   createRequireUserOrDeviceAuth
@@ -70,6 +72,7 @@ export interface BuildAppDeps {
   qualityRestorationRunner?: QualityRestorationRunner;
   perceptualHashRunner?: PerceptualHashRunner;
   trainingRunner?: TrainingEngineRunner;
+  requireSignedModelDeployments?: boolean;
 }
 
 export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
@@ -218,6 +221,18 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
     mediaLifecycle,
     qualityService
   );
+  const deploymentsService = new DeploymentsService(
+    deps.db,
+    deps.mediaStorage,
+    trainingService,
+    jobService,
+    {
+      trainingRunner: deps.trainingRunner,
+      requireSignedModelDeployments:
+        deps.requireSignedModelDeployments ??
+        process.env.REQUIRE_SIGNED_MODEL_DEPLOYMENTS === 'true'
+    }
+  );
   const envWorkerToken = process.env.WORKER_AUTH_TOKEN?.trim();
   const workerAuthToken =
     deps.workerAuthToken ??
@@ -310,6 +325,12 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
     trainingService,
     requireAuth,
     workerAuthToken
+  });
+
+  await app.register(deploymentsRoutes, {
+    db: deps.db,
+    deploymentsService,
+    requireAuth
   });
 
   await app.register(taskPackRoutes, {

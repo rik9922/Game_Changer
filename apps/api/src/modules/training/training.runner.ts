@@ -39,8 +39,24 @@ export interface TrainingEngineResult {
   output_spec: Record<string, unknown>;
 }
 
+export interface PredictWithWeightsResult {
+  ok: true;
+  predicted_label: string;
+  confidence: number;
+  probabilities: Record<string, number>;
+  classes: string[];
+  architecture: string;
+  artifact_sha256: string;
+  latency_ms: number;
+}
+
 export interface TrainingEngineRunner {
   runTraining(manifest: RunTrainingManifestInput, tempDir: string): Promise<TrainingEngineResult>;
+  predictWithWeights?(
+    weightsPath: string,
+    expectedSha256: string,
+    imagePath: string
+  ): Promise<PredictWithWeightsResult>;
 }
 
 function resolvePythonExecutable(repoRoot: string): string {
@@ -96,5 +112,42 @@ export class PythonTrainingEngineRunner implements TrainingEngineRunner {
     } finally {
       await fsPromises.unlink(manifestPath).catch(() => undefined);
     }
+  }
+
+  async predictWithWeights(
+    weightsPath: string,
+    expectedSha256: string,
+    imagePath: string
+  ): Promise<PredictWithWeightsResult> {
+    const servicesDir = path.join(this.repoRoot, 'services');
+    const existingPyPath = process.env.PYTHONPATH;
+    const pythonPath = existingPyPath
+      ? `${servicesDir}${path.delimiter}${existingPyPath}`
+      : servicesDir;
+
+    const { stdout } = await execFileAsync(
+      this.pythonBin,
+      [
+        '-m',
+        'vision_worker.training_engine',
+        'predict',
+        '--weights',
+        weightsPath,
+        '--expected-sha256',
+        expectedSha256,
+        '--input',
+        imagePath
+      ],
+      {
+        cwd: this.repoRoot,
+        env: {
+          ...process.env,
+          PYTHONPATH: pythonPath
+        },
+        timeout: 30_000,
+        maxBuffer: 2 * 1024 * 1024
+      }
+    );
+    return JSON.parse(stdout.trim()) as PredictWithWeightsResult;
   }
 }

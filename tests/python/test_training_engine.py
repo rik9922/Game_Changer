@@ -5,7 +5,12 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from vision_worker.training_engine import evaluate_weights_on_samples, run_training_pipeline
+import pytest
+from vision_worker.training_engine import (
+    evaluate_weights_on_samples,
+    predict_with_weights,
+    run_training_pipeline,
+)
 
 
 def _make_color_sample(
@@ -89,3 +94,11 @@ def test_training_engine_is_reproducible_and_evaluates_independent_test_split(
         [s for s in samples if s["split"] == "test"],
     )
     assert frozen_eval["metrics"]["macro_f1"] == 1.0
+
+    pred = predict_with_weights(art1, r1["artifact_sha256"], samples[6]["path"])
+    assert pred["predicted_label"] == "quartz"
+    assert pred["confidence"] > 0.5
+    assert pred["artifact_sha256"] == r1["artifact_sha256"]
+
+    with pytest.raises(ValueError, match="WEIGHT_CHECKSUM_MISMATCH"):
+        predict_with_weights(art1, "0" * 64, samples[6]["path"])

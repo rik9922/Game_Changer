@@ -516,6 +516,19 @@ export const analysisResults = pgTable('analysis_results', {
   qualityJson: jsonb('quality_json').$type<Record<string, unknown>>().notNull().default({}),
   limitationsJson: jsonb('limitations_json').$type<string[]>().notNull().default([]),
   executionJson: jsonb('execution_json').$type<Record<string, unknown>>().notNull().default({}),
+  taskPackVersionId: text('task_pack_version_id').references(() => taskPackVersions.id, {
+    onDelete: 'restrict'
+  }),
+  taskPackManifestSha256: text('task_pack_manifest_sha256'),
+  modelDeploymentId: text('model_deployment_id'),
+  modelArtifactId: text('model_artifact_id').references(() => modelArtifacts.id, {
+    onDelete: 'restrict'
+  }),
+  modelArtifactKind: text('model_artifact_kind'),
+  modelName: text('model_name'),
+  modelVersion: text('model_version'),
+  modelSha256: text('model_sha256'),
+  modelSignatureStatus: text('model_signature_status'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 });
 
@@ -1225,5 +1238,63 @@ export const modelEvaluations = pgTable('model_evaluations', {
     .notNull()
     .default({}),
   evaluatedByWorkerId: text('evaluated_by_worker_id'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const modelDeployments = pgTable('model_deployments', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id').references(() => workspaces.id, { onDelete: 'restrict' }),
+  taskPackId: text('task_pack_id')
+    .notNull()
+    .references(() => taskPacks.id, { onDelete: 'restrict' }),
+  taskPackVersionId: text('task_pack_version_id')
+    .notNull()
+    .references(() => taskPackVersions.id, { onDelete: 'restrict' }),
+  taskPackManifestSha256: text('task_pack_manifest_sha256').notNull(),
+  modelArtifactId: text('model_artifact_id')
+    .notNull()
+    .references(() => modelArtifacts.id, { onDelete: 'restrict' }),
+  modelVersion: text('model_version').notNull(),
+  modelSha256: text('model_sha256').notNull(),
+  validatedInputSpecJson: jsonb('validated_input_spec_json')
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
+  validatedOutputSpecJson: jsonb('validated_output_spec_json')
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
+  compatibilityCheckJson: jsonb('compatibility_check_json')
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
+  status: text('status').notNull().default('active'),
+  previousDeploymentId: text('previous_deployment_id'),
+  deployedByUserId: text('deployed_by_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'restrict' }),
+  deployedAt: timestamp('deployed_at', { withTimezone: true }).notNull().defaultNow(),
+  retiredAt: timestamp('retired_at', { withTimezone: true }),
+  rationale: text('rationale').notNull()
+});
+
+export const modelDeploymentEvents = pgTable('model_deployment_events', {
+  id: text('id').primaryKey(),
+  deploymentId: text('deployment_id').references(() => modelDeployments.id, {
+    onDelete: 'restrict'
+  }),
+  workspaceId: text('workspace_id').references(() => workspaces.id, { onDelete: 'restrict' }),
+  eventType: text('event_type').notNull(),
+  actorUserId: text('actor_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'restrict' }),
+  fromModelArtifactId: text('from_model_artifact_id').references(() => modelArtifacts.id, {
+    onDelete: 'restrict'
+  }),
+  toModelArtifactId: text('to_model_artifact_id').references(() => modelArtifacts.id, {
+    onDelete: 'restrict'
+  }),
+  rationale: text('rationale').notNull(),
+  detailsJson: jsonb('details_json').$type<Record<string, unknown>>().notNull().default({}),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 });

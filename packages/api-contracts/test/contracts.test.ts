@@ -26,6 +26,7 @@ import {
   CreateCaptureSessionRequestSchema,
   CreateExportRequestSchema,
   CreateMeasurementRequestSchema,
+  CreateModelDeploymentRequestSchema,
   CreatePairingSessionRequestSchema,
   CreateQualityProfileRequestSchema,
   CreateRestorationProfileRequestSchema,
@@ -60,6 +61,9 @@ import {
   MediaVerifyResponseSchema,
   ModelArtifactListResponseSchema,
   ModelArtifactSchema,
+  ModelDeploymentEventSchema,
+  ModelDeploymentSchema,
+  ModelLifecycleDecisionRequestSchema,
   NodeDiagnosticsResponseSchema,
   OfflineSyncBatchRequestSchema,
   OfflineSyncBatchResponseSchema,
@@ -83,6 +87,7 @@ import {
   RetentionHoldSchema,
   ReviewListResponseSchema,
   ReviewRecordSchema,
+  RollbackDeploymentRequestSchema,
   RunQualityAssessmentRequestSchema,
   RunRestorationRequestSchema,
   RuntimeResourceSlotListResponseSchema,
@@ -1606,6 +1611,69 @@ describe('api-contracts TypeBox schemas', () => {
         output_spec: { classes: ['mica', 'quartz'] },
         provenance: {},
         created_at: '2026-12-08T00:00:00.000Z'
+      })
+    ).toBe(true);
+  });
+
+  it('validates P19 model governance, deployment binding, and rollback contracts', () => {
+    expect(
+      Value.Check(ModelLifecycleDecisionRequestSchema, {
+        decision: 'approve',
+        rationale: 'Verified evaluation metrics and checksum'
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(CreateModelDeploymentRequestSchema, {
+        workspace_id: 'ws_1',
+        task_pack_id: 'baseline-inspection',
+        task_pack_version_id: 'tpv_1',
+        model_artifact_id: 'mod_1',
+        rationale: 'Promote v1 after offline test evaluation'
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(ModelDeploymentSchema, {
+        id: 'mdep_1',
+        workspace_id: 'ws_1',
+        task_pack_id: 'baseline-inspection',
+        task_pack_version_id: 'tpv_1',
+        task_pack_manifest_sha256: 'a'.repeat(64),
+        model_artifact_id: 'mod_1',
+        model_version: 'v1',
+        model_sha256: 'b'.repeat(64),
+        validated_input_spec: { media_kind: 'image' },
+        validated_output_spec: { task_type: 'classification' },
+        compatibility_check: { compatible: true },
+        status: 'active',
+        previous_deployment_id: null,
+        deployed_by_user_id: 'usr_1',
+        deployed_at: '2026-12-08T00:00:00.000Z',
+        retired_at: null,
+        rationale: 'Promote v1'
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(ModelDeploymentEventSchema, {
+        id: 'mdevt_1',
+        deployment_id: 'mdep_1',
+        workspace_id: 'ws_1',
+        event_type: 'deployed',
+        actor_user_id: 'usr_1',
+        from_model_artifact_id: null,
+        to_model_artifact_id: 'mod_1',
+        rationale: 'Promote v1',
+        details: {},
+        created_at: '2026-12-08T00:00:00.000Z'
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(RollbackDeploymentRequestSchema, {
+        target_model_artifact_id: 'mod_0',
+        rationale: 'Rollback after regression'
       })
     ).toBe(true);
   });

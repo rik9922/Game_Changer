@@ -6,6 +6,7 @@ export * from './media.js';
 export * from './quality.js';
 export * from './datasets.js';
 export * from './training.js';
+export * from './deployments.js';
 export * from './devices.js';
 export * from './jobs.js';
 export * from './calibration.js';

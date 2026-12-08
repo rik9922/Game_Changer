@@ -489,6 +489,43 @@ def run_training_pipeline(manifest: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def predict_with_weights(
+    weights_path: str | Path,
+    expected_sha256: str,
+    image_path: str | Path,
+) -> dict[str, Any]:
+    """Verify SHA-256 of weight file, extract 51 features, and run deterministic prediction."""
+    w_path = Path(weights_path)
+    raw_bytes = w_path.read_bytes()
+    actual_sha = hashlib.sha256(raw_bytes).hexdigest()
+    if actual_sha != expected_sha256:
+        raise ValueError(
+            f"WEIGHT_CHECKSUM_MISMATCH: expected {expected_sha256}, observed {actual_sha}"
+        )
+
+    weights = json.loads(raw_bytes.decode("utf-8"))
+    t0 = time.perf_counter()
+    feat = extract_features(image_path).reshape(1, -1)
+    probs, preds = _forward_model(weights, feat)
+    latency_ms = round((time.perf_counter() - t0) * 1000.0, 4)
+
+    classes = [str(c) for c in weights["classes"]]
+    pred_idx = int(preds[0])
+    prob_vec = [round(float(v), 6) for v in probs[0].tolist()]
+    prob_map = {classes[i]: prob_vec[i] for i in range(len(classes))}
+
+    return {
+        "ok": True,
+        "predicted_label": classes[pred_idx],
+        "confidence": prob_vec[pred_idx],
+        "probabilities": prob_map,
+        "classes": classes,
+        "architecture": str(weights["architecture"]),
+        "artifact_sha256": actual_sha,
+        "latency_ms": latency_ms,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="P18 classical ML training and evaluation CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -499,7 +536,18 @@ def main(argv: list[str] | None = None) -> int:
     eval_cmd = sub.add_parser("evaluate", help="Evaluate frozen model weights on split samples")
     eval_cmd.add_argument("--manifest", required=True)
 
+    pred_cmd = sub.add_parser(
+        "predict", help="Predict on an input image with checksum verification"
+    )
+    pred_cmd.add_argument("--weights", required=True)
+    pred_cmd.add_argument("--expected-sha256", required=True)
+    pred_cmd.add_argument("--input", required=True)
+
     args = parser.parse_args(argv)
+    if args.command == "predict":
+        print(json.dumps(predict_with_weights(args.weights, args.expected_sha256, args.input)))
+        return 0
+
     manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
 
     if args.command == "train":

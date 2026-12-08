@@ -22,6 +22,7 @@ import {
   jobInputs,
   measurements,
   mediaAssets,
+  modelArtifacts,
   qualityAssessments,
   restorationRuns,
   resultCorrections,
@@ -376,6 +377,29 @@ export async function buildResultProvenance(
     0
   );
 
+  let modelDeploymentProv: ResultProvenanceManifest['model_deployment'];
+  if (resultRow.modelArtifactId) {
+    const modRows = await db
+      .select({
+        trainingRunId: modelArtifacts.trainingRunId,
+        datasetVersionId: modelArtifacts.datasetVersionId
+      })
+      .from(modelArtifacts)
+      .where(eq(modelArtifacts.id, resultRow.modelArtifactId))
+      .limit(1);
+    modelDeploymentProv = {
+      model_deployment_id: resultRow.modelDeploymentId ?? null,
+      model_artifact_id: resultRow.modelArtifactId,
+      model_artifact_kind: resultRow.modelArtifactKind ?? null,
+      model_name: resultRow.modelName ?? null,
+      model_version: resultRow.modelVersion ?? null,
+      model_sha256: resultRow.modelSha256 ?? null,
+      model_signature_status: resultRow.modelSignatureStatus ?? null,
+      training_run_id: modRows[0]?.trainingRunId ?? null,
+      dataset_version_id: modRows[0]?.datasetVersionId ?? null
+    };
+  }
+
   const coreWithoutTimestamp = {
     provenance_version: 'p12.provenance.v1',
     redacted: redact,
@@ -392,8 +416,8 @@ export async function buildResultProvenance(
       id: jobRow.id,
       task_pack_id: jobRow.taskPackId,
       task_pack_version: jobRow.taskPackVersion,
-      task_pack_version_id: jobRow.taskPackVersionId ?? null,
-      manifest_sha256: jobRow.manifestSha256 ?? null,
+      task_pack_version_id: jobRow.taskPackVersionId ?? resultRow.taskPackVersionId ?? null,
+      manifest_sha256: jobRow.manifestSha256 ?? resultRow.taskPackManifestSha256 ?? null,
       worker_id: jobRow.workerId ?? null,
       parameters: redactSensitiveMetadata(jobRow.parametersJson ?? {}, redact),
       execution: resultRow.executionJson ?? {},
@@ -435,7 +459,8 @@ export async function buildResultProvenance(
       latest_review: reviewsList[0] ?? null,
       review_history_count: reviewsList.length,
       original_result_immutable: true as const
-    }
+    },
+    ...(modelDeploymentProv ? { model_deployment: modelDeploymentProv } : {})
   };
 
   const provenanceSha256 = sha256Hex(canonicalJson(coreWithoutTimestamp));

@@ -654,7 +654,11 @@ export class JobOrchestrationService {
     return summary;
   }
 
-  async claimNextJob(workerId: string, leaseSeconds = 60): Promise<WorkerClaimedJob | null> {
+  async claimNextJob(
+    workerId: string,
+    leaseSeconds = 60,
+    targetJobId?: string
+  ): Promise<WorkerClaimedJob | null> {
     await this.reclaimExpiredAndPromoteDue();
     const safeLeaseSeconds = Math.max(1, Math.floor(leaseSeconds));
     const leaseToken = `lease_${crypto.randomUUID()}`;
@@ -677,15 +681,22 @@ export class JobOrchestrationService {
         return null;
       }
 
-      const candidate = await tx.execute<{ id: string }>(sql`
-        SELECT id FROM analysis_jobs
-        WHERE state = 'queued' AND next_run_at <= NOW()
-        ORDER BY
-          (priority + LEAST(10, FLOOR(EXTRACT(EPOCH FROM (NOW() - created_at)) / 60))) DESC,
-          created_at ASC
-        FOR UPDATE SKIP LOCKED
-        LIMIT 1
-      `);
+      const candidate = targetJobId
+        ? await tx.execute<{ id: string }>(sql`
+            SELECT id FROM analysis_jobs
+            WHERE id = ${targetJobId} AND state = 'queued' AND next_run_at <= NOW()
+            FOR UPDATE SKIP LOCKED
+            LIMIT 1
+          `)
+        : await tx.execute<{ id: string }>(sql`
+            SELECT id FROM analysis_jobs
+            WHERE state = 'queued' AND next_run_at <= NOW()
+            ORDER BY
+              (priority + LEAST(10, FLOOR(EXTRACT(EPOCH FROM (NOW() - created_at)) / 60))) DESC,
+              created_at ASC
+            FOR UPDATE SKIP LOCKED
+            LIMIT 1
+          `);
       const targetId = candidate.rows[0]?.id;
       if (!targetId) {
         if (this.resourceSlots && acquiredSlot) {
@@ -943,6 +954,7 @@ export class JobOrchestrationService {
         throw new AppError(409, 'LEASE_LOST', 'Worker lease lost during job completion');
       }
 
+      const mp = body.model_provenance;
       const [insertedResult] = await tx
         .insert(analysisResults)
         .values({
@@ -955,7 +967,16 @@ export class JobOrchestrationService {
           payloadJson: body.result.payload,
           qualityJson: body.result.quality ?? {},
           limitationsJson: body.result.limitations ?? [],
-          executionJson: executionProvenance
+          executionJson: executionProvenance,
+          taskPackVersionId: job.taskPackVersionId ?? null,
+          taskPackManifestSha256: job.manifestSha256 ?? null,
+          modelDeploymentId: mp?.model_deployment_id ?? null,
+          modelArtifactId: mp?.model_artifact_id ?? null,
+          modelArtifactKind: mp?.model_artifact_kind ?? null,
+          modelName: mp?.model_name ?? null,
+          modelVersion: mp?.model_version ?? null,
+          modelSha256: mp?.model_sha256 ?? null,
+          modelSignatureStatus: mp?.model_signature_status ?? null
         })
         .returning();
 

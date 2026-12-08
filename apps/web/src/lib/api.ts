@@ -21,6 +21,7 @@ import type {
   CreateDatasetVersionRequest,
   CreateExportRequest,
   CreateMeasurementRequest,
+  CreateModelDeploymentRequest,
   CreatePairingSessionRequest,
   CreateQualityProfileRequest,
   CreateRestorationProfileRequest,
@@ -36,6 +37,7 @@ import type {
   DeviceListResponse,
   DeviceMeResponse,
   EndCaptureSessionRequest,
+  EndToEndLineageResponse,
   ErrorEnvelope,
   ExchangePairingTokenRequest,
   ExchangePairingTokenResponse,
@@ -58,6 +60,9 @@ import type {
   MediaVerifyResponse,
   ModelArtifact,
   ModelArtifactListResponse,
+  ModelDeployment,
+  ModelDeploymentEvent,
+  ModelLifecycleDecisionRequest,
   NodeSummaryResponse,
   OfflineSyncBatchRequest,
   OfflineSyncBatchResponse,
@@ -88,6 +93,7 @@ import type {
   RetentionMode,
   ReviewListResponse,
   ReviewRecord,
+  RollbackDeploymentRequest,
   RunQualityAssessmentRequest,
   RunRestorationRequest,
   RuntimeResourceSlot,
@@ -1279,4 +1285,77 @@ export async function getTrainedModelDetail(modelId: string): Promise<TrainedMod
 export async function listSigningKeys(): Promise<TrustedSigningKey[]> {
   const res = await requestJson<{ keys: TrustedSigningKey[] }>('/api/v1/signing-keys');
   return res.data.keys;
+}
+
+export async function transitionModelLifecycle(
+  modelId: string,
+  payload: ModelLifecycleDecisionRequest
+): Promise<TrainedModelSummary> {
+  const res = await requestJson<TrainedModelSummary>(
+    `/api/v1/trained-models/${encodeURIComponent(modelId)}/lifecycle`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }
+  );
+  return res.data;
+}
+
+export async function listModelDeployments(): Promise<{
+  deployments: ModelDeployment[];
+  events: ModelDeploymentEvent[];
+}> {
+  const res = await requestJson<{
+    deployments: ModelDeployment[];
+    events: ModelDeploymentEvent[];
+  }>('/api/v1/model-deployments');
+  return res.data;
+}
+
+export async function deployModelToTaskPack(
+  payload: CreateModelDeploymentRequest
+): Promise<{ deployment: ModelDeployment; model: TrainedModelSummary }> {
+  const res = await requestJson<{ deployment: ModelDeployment; model: TrainedModelSummary }>(
+    '/api/v1/model-deployments',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }
+  );
+  return res.data;
+}
+
+export async function rollbackModelDeployment(
+  deploymentId: string,
+  payload: RollbackDeploymentRequest
+): Promise<{ deployment: ModelDeployment; rolled_back_deployment: ModelDeployment }> {
+  const res = await requestJson<{
+    deployment: ModelDeployment;
+    rolled_back_deployment: ModelDeployment;
+  }>(`/api/v1/model-deployments/${encodeURIComponent(deploymentId)}/rollback`, {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+  return res.data;
+}
+
+export async function runDeployedInferenceForJob(
+  jobId: string
+): Promise<{ job: AnalysisJob; result: AnalysisResult; deployment: ModelDeployment }> {
+  const res = await requestJson<{
+    job: AnalysisJob;
+    result: AnalysisResult;
+    deployment: ModelDeployment;
+  }>(`/api/v1/analysis-jobs/${encodeURIComponent(jobId)}/run-deployed`, {
+    method: 'POST',
+    body: JSON.stringify({})
+  });
+  return res.data;
+}
+
+export async function getResultLineage(resultId: string): Promise<EndToEndLineageResponse> {
+  const res = await requestJson<EndToEndLineageResponse>(
+    `/api/v1/results/${encodeURIComponent(resultId)}/lineage`
+  );
+  return res.data;
 }

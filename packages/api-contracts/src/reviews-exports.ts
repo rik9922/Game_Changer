@@ -199,7 +199,23 @@ export const ResultProvenanceManifestSchema = Type.Object({
     latest_review: Type.Union([ReviewRecordSchema, Type.Null()]),
     review_history_count: Type.Integer(),
     original_result_immutable: Type.Literal(true)
-  })
+  }),
+  model_deployment: Type.Optional(
+    Type.Union([
+      Type.Object({
+        model_deployment_id: Type.Union([Type.String(), Type.Null()]),
+        model_artifact_id: Type.String(),
+        model_artifact_kind: Type.Union([Type.String(), Type.Null()]),
+        model_name: Type.Union([Type.String(), Type.Null()]),
+        model_version: Type.Union([Type.String(), Type.Null()]),
+        model_sha256: Type.Union([Type.String(), Type.Null()]),
+        model_signature_status: Type.Union([Type.String(), Type.Null()]),
+        training_run_id: Type.Union([Type.String(), Type.Null()]),
+        dataset_version_id: Type.Union([Type.String(), Type.Null()])
+      }),
+      Type.Null()
+    ])
+  )
 });
 export type ResultProvenanceManifest = Static<typeof ResultProvenanceManifestSchema>;
 
