@@ -35,16 +35,24 @@ export class ChunkSizeExceededError extends Error {
   }
 }
 
+export type ExportFormat = 'json' | 'csv' | 'html';
+
 export interface MediaStorageAdapter {
   ensureLayout(): Promise<void>;
   buildOriginalKey(assetId: string, ext: string, date?: Date): string;
   buildDerivativeKey(derivativeId: string, kind: DerivativeKind, ext: string): string;
+  buildExportKey(exportId: string, format: ExportFormat): string;
   writeOriginalAtomic(
     storageKey: string,
     input: Buffer | Readable,
     maxBytes?: number
   ): Promise<StoredMediaResult>;
   writeDerivativeAtomic(
+    storageKey: string,
+    input: Buffer | Readable,
+    maxBytes?: number
+  ): Promise<StoredMediaResult>;
+  writeExportAtomic(
     storageKey: string,
     input: Buffer | Readable,
     maxBytes?: number
@@ -90,6 +98,7 @@ export class LocalFilesystemMediaStorage implements MediaStorageAdapter {
       path.join(this.mediaRoot, 'derivatives', 'thumbnails'),
       path.join(this.mediaRoot, 'derivatives', 'previews'),
       path.join(this.mediaRoot, 'derivatives', 'overlays'),
+      path.join(this.mediaRoot, 'exports'),
       this.tempUploadsDir,
       path.join(this.mediaRoot, 'temporary', 'processing')
     ];
@@ -124,6 +133,14 @@ export class LocalFilesystemMediaStorage implements MediaStorageAdapter {
     this.validateOpaqueId(derivativeId);
     const cleanExt = this.normalizeExtension(ext);
     return `derivatives/${kind}s/${derivativeId}.${cleanExt}`;
+  }
+
+  buildExportKey(exportId: string, format: ExportFormat): string {
+    this.validateOpaqueId(exportId);
+    if (format !== 'json' && format !== 'csv' && format !== 'html') {
+      throw new Error(`Unsupported export format: ${String(format)}`);
+    }
+    return `exports/${exportId}.${format}`;
   }
 
   private resolveSafePath(storageKey: string): string {
@@ -238,6 +255,20 @@ export class LocalFilesystemMediaStorage implements MediaStorageAdapter {
       byteSize: written.byteSize,
       sha256: written.sha256,
       headerBytes: written.headerBytes
+    };
+  }
+
+  async writeExportAtomic(
+    storageKey: string,
+    input: Buffer | Readable,
+    maxBytes?: number
+  ): Promise<StoredMediaResult> {
+    const targetPath = this.resolveSafePath(storageKey);
+    const written = await this.writeAtomicToPath(targetPath, input, maxBytes);
+    return {
+      storageKey,
+      byteSize: written.byteSize,
+      sha256: written.sha256
     };
   }
 

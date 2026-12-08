@@ -1,5 +1,6 @@
 import {
   bigint,
+  boolean,
   doublePrecision,
   integer,
   jsonb,
@@ -459,5 +460,82 @@ export const resultCorrections = pgTable('result_corrections', {
   foreignCountDelta: integer('foreign_count_delta').notNull().default(0),
   geometryJson: jsonb('geometry_json').$type<Record<string, unknown>>().notNull().default({}),
   rationale: text('rationale').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const annotations = pgTable('annotations', {
+  id: text('id').primaryKey(),
+  resultId: text('result_id')
+    .notNull()
+    .references(() => analysisResults.id, { onDelete: 'cascade' }),
+  workspaceId: text('workspace_id')
+    .notNull()
+    .references(() => workspaces.id, { onDelete: 'cascade' }),
+  projectId: text('project_id')
+    .notNull()
+    .references(() => projects.id, { onDelete: 'cascade' }),
+  mediaAssetId: text('media_asset_id').references(() => mediaAssets.id, { onDelete: 'set null' }),
+  authorUserId: text('author_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'restrict' }),
+  kind: text('kind').notNull(),
+  body: text('body').notNull(),
+  geometryJson: jsonb('geometry_json').$type<Record<string, unknown>>().notNull().default({}),
+  status: text('status').notNull().default('open'),
+  resolvedByUserId: text('resolved_by_user_id').references(() => users.id, {
+    onDelete: 'set null'
+  }),
+  resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+  revision: integer('revision').notNull().default(1),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const reviewRecords = pgTable('review_records', {
+  id: text('id').primaryKey(),
+  resultId: text('result_id')
+    .notNull()
+    .references(() => analysisResults.id, { onDelete: 'cascade' }),
+  workspaceId: text('workspace_id')
+    .notNull()
+    .references(() => workspaces.id, { onDelete: 'cascade' }),
+  projectId: text('project_id')
+    .notNull()
+    .references(() => projects.id, { onDelete: 'cascade' }),
+  reviewerUserId: text('reviewer_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'restrict' }),
+  decision: text('decision').notNull(),
+  rationale: text('rationale').notNull(),
+  evidenceRefsJson: jsonb('evidence_refs_json')
+    .$type<Array<Record<string, unknown>>>()
+    .notNull()
+    .default([]),
+  provenanceSnapshotSha256: text('provenance_snapshot_sha256').notNull(),
+  revision: integer('revision').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const exportArtifacts = pgTable('export_artifacts', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .notNull()
+    .references(() => workspaces.id, { onDelete: 'cascade' }),
+  projectId: text('project_id')
+    .notNull()
+    .references(() => projects.id, { onDelete: 'cascade' }),
+  resultId: text('result_id')
+    .notNull()
+    .references(() => analysisResults.id, { onDelete: 'cascade' }),
+  requestedByUserId: text('requested_by_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'restrict' }),
+  format: text('format').notNull(),
+  redacted: boolean('redacted').notNull().default(true),
+  storageKey: text('storage_key').notNull().unique(),
+  mimeType: text('mime_type').notNull(),
+  byteSize: bigint('byte_size', { mode: 'number' }).notNull(),
+  sha256: text('sha256').notNull(),
+  manifestJson: jsonb('manifest_json').$type<Record<string, unknown>>().notNull().default({}),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 });

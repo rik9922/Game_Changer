@@ -34,6 +34,7 @@ import {
   uploadProjectFile,
   verifyAssetIntegrity
 } from './lib/api.js';
+import { ReviewExportPanel } from './reviews/ReviewExportPanel.js';
 import { TaskPacksPanel } from './task-packs/TaskPacksPanel.js';
 
 function formatBytes(bytes: number): string {
@@ -771,9 +772,17 @@ export function App() {
         />
       )}
 
+      {user && selectedProjectId && (
+        <ReviewExportPanel
+          projectId={selectedProjectId}
+          canAnnotate={selectedWorkspace?.role !== 'viewer'}
+          canApprove={selectedWorkspace?.role === 'owner' || selectedWorkspace?.role === 'admin'}
+        />
+      )}
+
       <footer className="card muted small">
-        <strong>P11</strong> particle &amp; material inspection active · Review, provenance &amp;
-        export will be added in <strong>P12</strong>.
+        <strong>P12</strong> review, cryptographic provenance &amp; verifiable export active ·
+        Collaboration &amp; offline sync will be added in <strong>P13</strong>.
       </footer>
     </div>
   );

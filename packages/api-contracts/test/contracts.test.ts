@@ -10,17 +10,22 @@ import {
   AnalysisJobListResponseSchema,
   AnalysisJobSchema,
   AnalysisResultSchema,
+  AnnotationListResponseSchema,
+  AnnotationRecordSchema,
   AuditEventListResponseSchema,
   CalibrationProfileListResponseSchema,
   CalibrationProfileSchema,
   CaptureSessionListResponseSchema,
   CaptureSessionSchema,
   CreateAnalysisJobRequestSchema,
+  CreateAnnotationRequestSchema,
   CreateCalibrationProfileRequestSchema,
   CreateCaptureSessionRequestSchema,
+  CreateExportRequestSchema,
   CreateMeasurementRequestSchema,
   CreatePairingSessionRequestSchema,
   CreateResultCorrectionRequestSchema,
+  CreateReviewRequestSchema,
   CreateUploadRequestSchema,
   CreateWorkspaceRequestSchema,
   DeviceListResponseSchema,
@@ -28,6 +33,8 @@ import {
   ErrorEnvelopeSchema,
   ExchangePairingTokenRequestSchema,
   ExchangePairingTokenResponseSchema,
+  ExportArtifactListResponseSchema,
+  ExportArtifactSchema,
   FinalizeUploadRequestSchema,
   FinalizeUploadResponseSchema,
   HealthLiveResponseSchema,
@@ -41,10 +48,15 @@ import {
   ModelArtifactSchema,
   NodeDiagnosticsResponseSchema,
   PairingSessionResponseSchema,
+  PatchAnnotationRequestSchema,
   RegisterModelArtifactRequestSchema,
   RegisterTaskPackRequestSchema,
+  ResultComparisonResponseSchema,
   ResultCorrectionListResponseSchema,
   ResultCorrectionSchema,
+  ResultProvenanceManifestSchema,
+  ReviewListResponseSchema,
+  ReviewRecordSchema,
   TaskPackListResponseSchema,
   TaskPackManifestSchema,
   TaskPackSummarySchema,
@@ -751,6 +763,219 @@ describe('api-contracts TypeBox schemas', () => {
         net_count_delta: 1,
         net_foreign_count_delta: 0,
         original_result_immutable: true
+      })
+    ).toBe(true);
+  });
+
+  it('validates P12 annotation, review, provenance, export, and comparison contracts', () => {
+    expect(
+      Value.Check(CreateAnnotationRequestSchema, {
+        kind: 'region',
+        body: 'Inspect dark speck in top-left quadrant',
+        geometry: { x: 10, y: 12, width: 40, height: 40 }
+      })
+    ).toBe(true);
+    expect(
+      Value.Check(CreateAnnotationRequestSchema, {
+        kind: 'region',
+        body: ''
+      })
+    ).toBe(false);
+
+    expect(
+      Value.Check(PatchAnnotationRequestSchema, {
+        expected_revision: 1,
+        status: 'resolved'
+      })
+    ).toBe(true);
+    expect(
+      Value.Check(PatchAnnotationRequestSchema, {
+        expected_revision: 0,
+        status: 'resolved'
+      })
+    ).toBe(false);
+
+    const annSample = {
+      id: 'ann_1',
+      result_id: 'res_1',
+      workspace_id: 'ws_1',
+      project_id: 'prj_1',
+      media_asset_id: 'ast_1',
+      author_user_id: 'usr_1',
+      kind: 'comment',
+      body: 'Verified ROI spacing',
+      geometry: {},
+      status: 'open',
+      resolved_by_user_id: null,
+      resolved_at: null,
+      revision: 1,
+      created_at: '2026-12-08T00:00:00.000Z',
+      updated_at: '2026-12-08T00:00:00.000Z'
+    };
+    expect(Value.Check(AnnotationRecordSchema, annSample)).toBe(true);
+    expect(Value.Check(AnnotationListResponseSchema, { annotations: [annSample] })).toBe(true);
+
+    expect(
+      Value.Check(CreateReviewRequestSchema, {
+        decision: 'approved',
+        rationale: 'Calibrated particle counts and provenance verified',
+        evidence_refs: [{ result_id: 'res_1' }]
+      })
+    ).toBe(true);
+
+    const revSample = {
+      id: 'rev_1',
+      result_id: 'res_1',
+      workspace_id: 'ws_1',
+      project_id: 'prj_1',
+      reviewer_user_id: 'usr_owner',
+      decision: 'approved',
+      rationale: 'Calibrated particle counts and provenance verified',
+      evidence_refs: [],
+      provenance_snapshot_sha256: 'a'.repeat(64),
+      revision: 1,
+      created_at: '2026-12-08T00:00:00.000Z'
+    };
+    expect(Value.Check(ReviewRecordSchema, revSample)).toBe(true);
+    expect(
+      Value.Check(ReviewListResponseSchema, {
+        reviews: [revSample],
+        latest_decision: 'approved',
+        official_status: 'approved'
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(ResultProvenanceManifestSchema, {
+        provenance_version: 'p12.provenance.v1',
+        provenance_sha256: 'a'.repeat(64),
+        generated_at: '2026-12-08T00:00:00.000Z',
+        redacted: true,
+        result: {
+          id: 'res_1',
+          job_id: 'job_1',
+          workspace_id: 'ws_1',
+          project_id: 'prj_1',
+          schema_version: '1.0',
+          status: 'succeeded',
+          created_at: '2026-12-08T00:00:00.000Z'
+        },
+        job: {
+          id: 'job_1',
+          task_pack_id: 'particle-inspection',
+          task_pack_version: '0.1.0',
+          task_pack_version_id: 'tpv_1',
+          manifest_sha256: 'b'.repeat(64),
+          worker_id: 'worker-1',
+          parameters: {},
+          execution: {},
+          created_at: '2026-12-08T00:00:00.000Z',
+          started_at: '2026-12-08T00:00:01.000Z',
+          finished_at: '2026-12-08T00:00:02.000Z'
+        },
+        task_pack: {
+          task_pack_id: 'particle-inspection',
+          version: '0.1.0',
+          manifest_sha256: 'b'.repeat(64),
+          licence: { license_id: 'BSD-3-Clause' }
+        },
+        source_media: [
+          {
+            media_asset_id: 'ast_1',
+            role: 'primary',
+            original_filename: 'sample.png',
+            mime_type: 'image/png',
+            byte_size: 2048,
+            recorded_sha256: 'c'.repeat(64),
+            live_sha256: 'c'.repeat(64),
+            integrity_status: 'verified',
+            captured_at: '2026-12-08T00:00:00.000Z',
+            width: 640,
+            height: 480,
+            device_id: 'cam-1',
+            capture_context: { redaction: 'applied' }
+          }
+        ],
+        all_source_media_verified: true,
+        calibrations: [],
+        measurement_summary: {
+          count: 1,
+          validated_count: 1,
+          uncalibrated_count: 0,
+          invalid_count: 0
+        },
+        human_layer: {
+          annotations_count: 1,
+          open_annotations_count: 1,
+          corrections_count: 0,
+          net_count_delta: 0,
+          net_foreign_count_delta: 0,
+          latest_review: revSample,
+          review_history_count: 1,
+          original_result_immutable: true
+        }
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(CreateExportRequestSchema, {
+        result_id: 'res_1',
+        format: 'json',
+        redact_sensitive_metadata: true
+      })
+    ).toBe(true);
+
+    const exportSample = {
+      id: 'exp_1',
+      workspace_id: 'ws_1',
+      project_id: 'prj_1',
+      result_id: 'res_1',
+      requested_by_user_id: 'usr_1',
+      format: 'json',
+      redacted: true,
+      mime_type: 'application/json',
+      byte_size: 4096,
+      sha256: 'd'.repeat(64),
+      manifest: { provenance_sha256: 'a'.repeat(64) },
+      download_path: '/api/v1/exports/exp_1/download',
+      created_at: '2026-12-08T00:00:00.000Z'
+    };
+    expect(Value.Check(ExportArtifactSchema, exportSample)).toBe(true);
+    expect(Value.Check(ExportArtifactListResponseSchema, { exports: [exportSample] })).toBe(true);
+
+    const compSide = {
+      result_id: 'res_1',
+      job_id: 'job_1',
+      task_pack_id: 'particle-inspection',
+      task_pack_version: '0.1.0',
+      status: 'succeeded',
+      created_at: '2026-12-08T00:00:00.000Z',
+      latest_review_decision: 'approved',
+      correction_count: 0,
+      net_count_delta: 0,
+      net_foreign_count_delta: 0,
+      annotations_count: 1,
+      particle_count: 12,
+      adjusted_particle_count: 12,
+      foreign_object_count: 1,
+      adjusted_foreign_object_count: 1,
+      calibrated_median_diameter_mm: 1.5,
+      measurement_count: 12,
+      source_media_sha256s: ['c'.repeat(64)]
+    };
+    expect(
+      Value.Check(ResultComparisonResponseSchema, {
+        project_id: 'prj_1',
+        left: compSide,
+        right: { ...compSide, result_id: 'res_2', job_id: 'job_2', particle_count: 14 },
+        diff: {
+          same_task_pack: true,
+          same_source_media: true,
+          particle_count_delta: 2,
+          adjusted_particle_count_delta: 2,
+          foreign_object_count_delta: 0,
+          median_diameter_mm_delta: 0
+        }
       })
     ).toBe(true);
   });

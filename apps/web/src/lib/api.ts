@@ -2,6 +2,8 @@ import type {
   AnalysisJob,
   AnalysisJobListResponse,
   AnalysisResult,
+  AnnotationListResponse,
+  AnnotationRecord,
   AssignableWorkspaceRole,
   AuditEvent,
   AuditEventListResponse,
@@ -10,11 +12,14 @@ import type {
   CaptureSession,
   CaptureSessionListResponse,
   CreateAnalysisJobRequest,
+  CreateAnnotationRequest,
   CreateCalibrationProfileRequest,
   CreateCaptureSessionRequest,
+  CreateExportRequest,
   CreateMeasurementRequest,
   CreatePairingSessionRequest,
   CreateResultCorrectionRequest,
+  CreateReviewRequest,
   Device,
   DeviceListResponse,
   DeviceMeResponse,
@@ -22,6 +27,8 @@ import type {
   ErrorEnvelope,
   ExchangePairingTokenRequest,
   ExchangePairingTokenResponse,
+  ExportArtifact,
+  ExportArtifactListResponse,
   FinalizeUploadResponse,
   HealthReadyResponse,
   JobEvent,
@@ -36,11 +43,16 @@ import type {
   ModelArtifactListResponse,
   NodeSummaryResponse,
   PairingSessionResponse,
+  PatchAnnotationRequest,
   Project,
   ProjectListResponse,
   RegisterTaskPackRequest,
+  ResultComparisonResponse,
   ResultCorrection,
   ResultCorrectionListResponse,
+  ResultProvenanceManifest,
+  ReviewListResponse,
+  ReviewRecord,
   SessionResponse,
   TaskPackListResponse,
   TaskPackStatus,
@@ -549,4 +561,125 @@ export async function createResultCorrection(
     }
   );
   return res.data;
+}
+
+export async function getResultProvenance(
+  resultId: string,
+  redact = true
+): Promise<ResultProvenanceManifest> {
+  const res = await requestJson<ResultProvenanceManifest>(
+    `/api/v1/results/${encodeURIComponent(resultId)}/provenance?redact=${redact ? 'true' : 'false'}`
+  );
+  return res.data;
+}
+
+export async function listResultAnnotations(resultId: string): Promise<AnnotationRecord[]> {
+  const res = await requestJson<AnnotationListResponse>(
+    `/api/v1/results/${encodeURIComponent(resultId)}/annotations`
+  );
+  return res.data.annotations;
+}
+
+export async function createResultAnnotation(
+  resultId: string,
+  body: CreateAnnotationRequest
+): Promise<AnnotationRecord> {
+  const res = await requestJson<AnnotationRecord>(
+    `/api/v1/results/${encodeURIComponent(resultId)}/annotations`,
+    {
+      method: 'POST',
+      body: JSON.stringify(body)
+    }
+  );
+  return res.data;
+}
+
+export async function patchResultAnnotation(
+  annotationId: string,
+  body: PatchAnnotationRequest
+): Promise<AnnotationRecord> {
+  const res = await requestJson<AnnotationRecord>(
+    `/api/v1/annotations/${encodeURIComponent(annotationId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(body)
+    }
+  );
+  return res.data;
+}
+
+export async function listResultReviews(resultId: string): Promise<ReviewListResponse> {
+  const res = await requestJson<ReviewListResponse>(
+    `/api/v1/results/${encodeURIComponent(resultId)}/reviews`
+  );
+  return res.data;
+}
+
+export async function createResultReview(
+  resultId: string,
+  body: CreateReviewRequest
+): Promise<ReviewRecord> {
+  const res = await requestJson<ReviewRecord>(
+    `/api/v1/results/${encodeURIComponent(resultId)}/reviews`,
+    {
+      method: 'POST',
+      body: JSON.stringify(body)
+    }
+  );
+  return res.data;
+}
+
+export async function compareProjectResults(
+  projectId: string,
+  leftId: string,
+  rightId: string
+): Promise<ResultComparisonResponse> {
+  const res = await requestJson<ResultComparisonResponse>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/results/compare?leftId=${encodeURIComponent(leftId)}&rightId=${encodeURIComponent(rightId)}`
+  );
+  return res.data;
+}
+
+export async function listResultExports(resultId: string): Promise<ExportArtifact[]> {
+  const res = await requestJson<ExportArtifactListResponse>(
+    `/api/v1/results/${encodeURIComponent(resultId)}/exports`
+  );
+  return res.data.exports;
+}
+
+export async function createExportArtifact(body: CreateExportRequest): Promise<ExportArtifact> {
+  const res = await requestJson<ExportArtifact>('/api/v1/exports', {
+    method: 'POST',
+    body: JSON.stringify(body)
+  });
+  return res.data;
+}
+
+export async function downloadExportFile(
+  exportId: string
+): Promise<{ blob: Blob; filename: string; sha256: string | null }> {
+  const response = await fetch(`/api/v1/exports/${encodeURIComponent(exportId)}/download`, {
+    method: 'GET',
+    credentials: 'include'
+  });
+  if (!response.ok) {
+    const text = await response.text();
+    let code = `HTTP_${response.status}`;
+    let message = `Download failed with status ${response.status}`;
+    try {
+      const parsed = JSON.parse(text) as Partial<ErrorEnvelope>;
+      code = parsed.error?.code ?? code;
+      message = parsed.error?.message ?? message;
+    } catch {
+      // keep generic error details
+    }
+    throw new ApiClientError(response.status, code, message);
+  }
+
+  const blob = await response.blob();
+  const disposition = response.headers.get('Content-Disposition') ?? '';
+  const match = /filename="([^"]+)"/.exec(disposition);
+  const filename = match?.[1] ?? `${exportId}.bin`;
+  const sha256 = response.headers.get('X-Export-Sha256');
+  return { blob, filename, sha256 };
 }

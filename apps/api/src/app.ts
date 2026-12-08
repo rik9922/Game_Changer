@@ -28,6 +28,7 @@ import { captureSessionRoutes } from './modules/media/capture-sessions.routes.js
 import { mediaRoutes } from './modules/media/media.routes.js';
 import { UploadConcurrencyLimiter } from './modules/media/upload-concurrency.js';
 import { projectRoutes } from './modules/projects/projects.routes.js';
+import { reviewsExportsRoutes } from './modules/reviews/reviews-exports.routes.js';
 import { taskPackRoutes } from './modules/task-packs/task-packs.routes.js';
 import { TaskPackService } from './modules/task-packs/task-packs.service.js';
 import { workspaceRoutes } from './modules/workspaces/workspaces.routes.js';
@@ -224,6 +225,12 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
 
   await app.register(correctionsRoutes, {
     db: deps.db,
+    requireAuth
+  });
+
+  await app.register(reviewsExportsRoutes, {
+    db: deps.db,
+    mediaStorage: deps.mediaStorage,
     requireAuth
   });
 
