@@ -32,6 +32,7 @@ import {
   projects
 } from '../../db/schema.js';
 import { getAuthContext } from '../auth/auth.plugin.js';
+import type { QualityService } from '../quality/quality.service.js';
 import { canCreateProject } from '../workspaces/workspaces.policy.js';
 import { normalizeRole, requireWorkspaceMembership } from '../workspaces/workspaces.routes.js';
 import {
@@ -43,6 +44,7 @@ import {
 export interface CalibrationRoutesOptions {
   db: AppDb;
   requireAuth: (request: FastifyRequest) => Promise<void>;
+  qualityService?: QualityService;
 }
 
 async function requireProjectMembership(
@@ -492,6 +494,13 @@ export const calibrationRoutes: FastifyPluginAsync<CalibrationRoutesOptions> = a
           );
         }
         selectedProfile = profile;
+        if (opts.qualityService) {
+          await opts.qualityService.assertQuantitativeMeasurementAllowed(opts.db, {
+            derivativeId: request.body.derivative_id,
+            restorationRunId: request.body.restoration_run_id,
+            resultId: request.body.result_id
+          });
+        }
       }
 
       let computed: ReturnType<typeof computeServerMeasurement>;
@@ -543,7 +552,13 @@ export const calibrationRoutes: FastifyPluginAsync<CalibrationRoutesOptions> = a
             coordinateSpace: computed.coordinateSpace,
             geometryJson: computed.geometry,
             uncertaintyJson: computed.uncertainty,
-            provenanceJson: computed.provenance,
+            provenanceJson: {
+              ...computed.provenance,
+              ...(request.body.derivative_id ? { derivative_id: request.body.derivative_id } : {}),
+              ...(request.body.restoration_run_id
+                ? { restoration_run_id: request.body.restoration_run_id }
+                : {})
+            },
             method: computed.method,
             validityStatus: computed.validityStatus,
             warningsJson: computed.warnings,

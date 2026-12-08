@@ -452,7 +452,16 @@ export const jobInputs = pgTable(
       .notNull()
       .references(() => mediaAssets.id, { onDelete: 'restrict' }),
     role: text('role').notNull().default('primary'),
-    inputOrder: integer('input_order').notNull().default(0)
+    inputOrder: integer('input_order').notNull().default(0),
+    inputDerivativeId: text('input_derivative_id').references(() => mediaDerivatives.id, {
+      onDelete: 'restrict'
+    }),
+    restorationRunId: text('restoration_run_id').references(() => restorationRuns.id, {
+      onDelete: 'restrict'
+    }),
+    qualityAssessmentId: text('quality_assessment_id').references(() => qualityAssessments.id, {
+      onDelete: 'restrict'
+    })
   },
   (table) => [primaryKey({ columns: [table.jobId, table.mediaAssetId] })]
 );
@@ -687,4 +696,108 @@ export const syncOperationReceipts = pgTable('sync_operation_receipts', {
   outcome: text('outcome').notNull(),
   responseJson: jsonb('response_json').$type<Record<string, unknown>>().notNull().default({}),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const qualityProfiles = pgTable('quality_profiles', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id').references(() => workspaces.id, { onDelete: 'restrict' }),
+  taskPackId: text('task_pack_id')
+    .notNull()
+    .references(() => taskPacks.id, { onDelete: 'restrict' }),
+  taskPackVersionId: text('task_pack_version_id').references(() => taskPackVersions.id, {
+    onDelete: 'restrict'
+  }),
+  name: text('name').notNull(),
+  version: integer('version').notNull(),
+  thresholdsJson: jsonb('thresholds_json').$type<Record<string, unknown>>().notNull(),
+  profileSha256: text('profile_sha256').notNull(),
+  status: text('status').notNull().default('active'),
+  createdByUserId: text('created_by_user_id').references(() => users.id),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const restorationProfiles = pgTable('restoration_profiles', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id').references(() => workspaces.id, { onDelete: 'restrict' }),
+  name: text('name').notNull(),
+  version: integer('version').notNull(),
+  operationsSchemaJson: jsonb('operations_schema_json').$type<Record<string, unknown>>().notNull(),
+  allowedForQuantitativeMeasurement: boolean('allowed_for_quantitative_measurement')
+    .notNull()
+    .default(false),
+  validationEvidenceJson: jsonb('validation_evidence_json')
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
+  profileSha256: text('profile_sha256').notNull(),
+  status: text('status').notNull().default('active'),
+  createdByUserId: text('created_by_user_id').references(() => users.id),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const qualityAssessments = pgTable('quality_assessments', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .notNull()
+    .references(() => workspaces.id, { onDelete: 'restrict' }),
+  projectId: text('project_id')
+    .notNull()
+    .references(() => projects.id, { onDelete: 'restrict' }),
+  assetId: text('asset_id')
+    .notNull()
+    .references(() => mediaAssets.id, { onDelete: 'restrict' }),
+  derivativeId: text('derivative_id').references(() => mediaDerivatives.id, {
+    onDelete: 'restrict'
+  }),
+  qualityProfileId: text('quality_profile_id')
+    .notNull()
+    .references(() => qualityProfiles.id, { onDelete: 'restrict' }),
+  qualityProfileVersion: integer('quality_profile_version').notNull(),
+  qualityProfileSha256: text('quality_profile_sha256').notNull(),
+  verdict: text('verdict').notNull(),
+  metricsJson: jsonb('metrics_json').$type<Record<string, unknown>>().notNull(),
+  warningsJson: jsonb('warnings_json')
+    .$type<Array<Record<string, unknown>>>()
+    .notNull()
+    .default([]),
+  recommendationsJson: jsonb('recommendations_json')
+    .$type<Array<Record<string, unknown>>>()
+    .notNull()
+    .default([]),
+  assessmentVersion: text('assessment_version').notNull(),
+  requestedByUserId: text('requested_by_user_id').references(() => users.id),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const restorationRuns = pgTable('restoration_runs', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .notNull()
+    .references(() => workspaces.id, { onDelete: 'restrict' }),
+  projectId: text('project_id')
+    .notNull()
+    .references(() => projects.id, { onDelete: 'restrict' }),
+  sourceAssetId: text('source_asset_id')
+    .notNull()
+    .references(() => mediaAssets.id, { onDelete: 'restrict' }),
+  outputDerivativeId: text('output_derivative_id').references(() => mediaDerivatives.id, {
+    onDelete: 'restrict'
+  }),
+  restorationProfileId: text('restoration_profile_id')
+    .notNull()
+    .references(() => restorationProfiles.id, { onDelete: 'restrict' }),
+  restorationProfileVersion: integer('restoration_profile_version').notNull(),
+  restorationProfileSha256: text('restoration_profile_sha256').notNull(),
+  allowedForQuantitativeMeasurement: boolean('allowed_for_quantitative_measurement')
+    .notNull()
+    .default(false),
+  parametersJson: jsonb('parameters_json').$type<Record<string, unknown>>().notNull().default({}),
+  algorithmVersion: text('algorithm_version').notNull(),
+  cautionFlagsJson: jsonb('caution_flags_json').$type<string[]>().notNull().default([]),
+  status: text('status').notNull(),
+  requestedByUserId: text('requested_by_user_id').references(() => users.id),
+  errorCode: text('error_code'),
+  errorMessage: text('error_message'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  finishedAt: timestamp('finished_at', { withTimezone: true })
 });

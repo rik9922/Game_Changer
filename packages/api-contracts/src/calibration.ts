@@ -37,7 +37,8 @@ export const MeasurementValiditySchema = Type.Union([
   Type.Literal('uncalibrated_pixel_only'),
   Type.Literal('invalid_calibration'),
   Type.Literal('out_of_plane_unsupported'),
-  Type.Literal('warning_high_tilt_or_edge')
+  Type.Literal('warning_high_tilt_or_edge'),
+  Type.Literal('invalid_unvalidated_restoration')
 ]);
 export type MeasurementValidity = Static<typeof MeasurementValiditySchema>;
 
@@ -86,6 +87,8 @@ export const CreateMeasurementRequestSchema = Type.Object({
   measurement_kind: MeasurementKindSchema,
   points_px: Type.Array(Point2DSchema, { minItems: 2, maxItems: 64 }),
   media_asset_id: Type.Optional(Type.Union([Type.String({ minLength: 1 }), Type.Null()])),
+  derivative_id: Type.Optional(Type.Union([Type.String({ minLength: 1 }), Type.Null()])),
+  restoration_run_id: Type.Optional(Type.Union([Type.String({ minLength: 1 }), Type.Null()])),
   result_id: Type.Optional(Type.Union([Type.String({ minLength: 1 }), Type.Null()])),
   calibration_profile_id: Type.Optional(Type.Union([Type.String({ minLength: 1 }), Type.Null()])),
   label: Type.Optional(Type.Union([Type.String({ maxLength: 120 }), Type.Null()])),

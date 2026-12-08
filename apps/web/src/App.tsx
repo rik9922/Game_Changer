@@ -37,6 +37,7 @@ import {
   verifyAssetIntegrity
 } from './lib/api.js';
 import { MediaLibraryPanel } from './media/MediaLibraryPanel.js';
+import { QualityRestorationPanel } from './quality/QualityRestorationPanel.js';
 import { ReviewExportPanel } from './reviews/ReviewExportPanel.js';
 import { TaskPacksPanel } from './task-packs/TaskPacksPanel.js';
 
@@ -774,6 +775,15 @@ export function App() {
         />
       )}
 
+      {user && selectedWorkspaceId && selectedWorkspace && selectedProjectId && (
+        <QualityRestorationPanel
+          workspaceId={selectedWorkspaceId}
+          userRole={selectedWorkspace.role}
+          assets={assets}
+          onDerivativesChanged={() => loadAssets(selectedProjectId)}
+        />
+      )}
+
       {user && selectedProjectId && (
         <JobsQueuePanel
           projectId={selectedProjectId}
@@ -818,8 +828,8 @@ export function App() {
       )}
 
       <footer className="card muted small">
-        <strong>v0.1.0 (P15 Media Asset Manager)</strong> · Local-first visual intelligence platform
-        (<code>M00</code>–<code>M15</code>).
+        <strong>v0.1.0 (P16 Quality &amp; Restoration Engine)</strong> · Local-first visual
+        intelligence platform (<code>M00</code>–<code>M16</code>).
       </footer>
     </div>
   );

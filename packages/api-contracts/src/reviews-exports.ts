@@ -102,6 +102,32 @@ export const SourceMediaProvenanceSchema = Type.Object({
   ]),
   verification_status: Type.Optional(Type.String()),
   purge_exception_reason: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+  quality_assessment: Type.Optional(
+    Type.Union([
+      Type.Object({
+        id: Type.String(),
+        quality_profile_id: Type.String(),
+        quality_profile_version: Type.Integer(),
+        quality_profile_sha256: Type.String(),
+        verdict: Type.String()
+      }),
+      Type.Null()
+    ])
+  ),
+  restoration_run: Type.Optional(
+    Type.Union([
+      Type.Object({
+        id: Type.String(),
+        restoration_profile_id: Type.String(),
+        restoration_profile_version: Type.Integer(),
+        restoration_profile_sha256: Type.String(),
+        allowed_for_quantitative_measurement: Type.Boolean(),
+        output_derivative_id: Type.Union([Type.String(), Type.Null()]),
+        caution_flags: Type.Array(Type.String())
+      }),
+      Type.Null()
+    ])
+  ),
   captured_at: Type.Union([Type.String(), Type.Null()]),
   width: Type.Union([Type.Integer(), Type.Null()]),
   height: Type.Union([Type.Integer(), Type.Null()]),

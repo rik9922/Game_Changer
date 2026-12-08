@@ -20,13 +20,19 @@ export const JobInputManifestItemSchema = Type.Object({
   asset_id: Type.String(),
   sha256: Type.String(),
   mime_type: Type.String(),
-  byte_size: Type.Number()
+  byte_size: Type.Number(),
+  input_derivative_id: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+  restoration_run_id: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+  quality_assessment_id: Type.Optional(Type.Union([Type.String(), Type.Null()]))
 });
 
 export const CreateAnalysisJobRequestSchema = Type.Object({
   task_pack_id: Type.String({ minLength: 1, maxLength: 80 }),
   task_pack_version: Type.String({ minLength: 1, maxLength: 40 }),
   input_asset_ids: Type.Array(Type.String({ minLength: 1 }), { minItems: 1, maxItems: 20 }),
+  input_derivative_id: Type.Optional(Type.Union([Type.String({ minLength: 1 }), Type.Null()])),
+  restoration_run_id: Type.Optional(Type.Union([Type.String({ minLength: 1 }), Type.Null()])),
+  quality_assessment_id: Type.Optional(Type.Union([Type.String({ minLength: 1 }), Type.Null()])),
   parameters: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
   priority: Type.Optional(Type.Integer({ minimum: -10, maximum: 10 })),
   max_attempts: Type.Optional(Type.Integer({ minimum: 1, maximum: 10 })),

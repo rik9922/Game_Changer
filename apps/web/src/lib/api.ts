@@ -19,6 +19,8 @@ import type {
   CreateExportRequest,
   CreateMeasurementRequest,
   CreatePairingSessionRequest,
+  CreateQualityProfileRequest,
+  CreateRestorationProfileRequest,
   CreateResultCorrectionRequest,
   CreateRetentionHoldRequest,
   CreateReviewRequest,
@@ -55,9 +57,17 @@ import type {
   PatchAnnotationRequest,
   Project,
   ProjectListResponse,
+  QualityAssessment,
+  QualityAssessmentListResponse,
+  QualityProfile,
+  QualityProfileListResponse,
   RegisterTaskPackRequest,
   ReleaseRetentionHoldRequest,
   RequestDerivativeRequest,
+  RestorationProfile,
+  RestorationProfileListResponse,
+  RestorationRun,
+  RestorationRunListResponse,
   ResultComparisonResponse,
   ResultCorrection,
   ResultCorrectionListResponse,
@@ -69,6 +79,8 @@ import type {
   RetentionMode,
   ReviewListResponse,
   ReviewRecord,
+  RunQualityAssessmentRequest,
+  RunRestorationRequest,
   RuntimeResourceSlot,
   RuntimeResourceSlotListResponse,
   SafeDeleteRequest,
@@ -909,4 +921,96 @@ export async function restoreMediaAsset(assetId: string, reason?: string): Promi
 export async function listRuntimeResourceSlots(): Promise<RuntimeResourceSlot[]> {
   const res = await requestJson<RuntimeResourceSlotListResponse>('/api/v1/runtime/resource-slots');
   return res.data.slots;
+}
+
+export async function listQualityProfiles(workspaceId?: string): Promise<QualityProfile[]> {
+  const qs = workspaceId ? `?workspace_id=${encodeURIComponent(workspaceId)}` : '';
+  const res = await requestJson<QualityProfileListResponse>(`/api/v1/quality-profiles${qs}`);
+  return res.data.profiles;
+}
+
+export async function publishQualityProfile(
+  body: CreateQualityProfileRequest
+): Promise<QualityProfile> {
+  const res = await requestJson<QualityProfile>('/api/v1/quality-profiles', {
+    method: 'POST',
+    body: JSON.stringify(body)
+  });
+  return res.data;
+}
+
+export async function deprecateQualityProfile(profileId: string): Promise<QualityProfile> {
+  const res = await requestJson<QualityProfile>(
+    `/api/v1/quality-profiles/${encodeURIComponent(profileId)}/deprecate`,
+    { method: 'POST', body: JSON.stringify({}) }
+  );
+  return res.data;
+}
+
+export async function listRestorationProfiles(workspaceId?: string): Promise<RestorationProfile[]> {
+  const qs = workspaceId ? `?workspace_id=${encodeURIComponent(workspaceId)}` : '';
+  const res = await requestJson<RestorationProfileListResponse>(
+    `/api/v1/restoration-profiles${qs}`
+  );
+  return res.data.profiles;
+}
+
+export async function publishRestorationProfile(
+  body: CreateRestorationProfileRequest
+): Promise<RestorationProfile> {
+  const res = await requestJson<RestorationProfile>('/api/v1/restoration-profiles', {
+    method: 'POST',
+    body: JSON.stringify(body)
+  });
+  return res.data;
+}
+
+export async function deprecateRestorationProfile(profileId: string): Promise<RestorationProfile> {
+  const res = await requestJson<RestorationProfile>(
+    `/api/v1/restoration-profiles/${encodeURIComponent(profileId)}/deprecate`,
+    { method: 'POST', body: JSON.stringify({}) }
+  );
+  return res.data;
+}
+
+export async function listAssetQualityAssessments(assetId: string): Promise<QualityAssessment[]> {
+  const res = await requestJson<QualityAssessmentListResponse>(
+    `/api/v1/assets/${encodeURIComponent(assetId)}/quality-assessments`
+  );
+  return res.data.assessments;
+}
+
+export async function runAssetQualityAssessment(
+  assetId: string,
+  body: RunQualityAssessmentRequest
+): Promise<QualityAssessment> {
+  const res = await requestJson<QualityAssessment>(
+    `/api/v1/assets/${encodeURIComponent(assetId)}/quality-assessments`,
+    {
+      method: 'POST',
+      body: JSON.stringify(body)
+    }
+  );
+  return res.data;
+}
+
+export async function listAssetRestorationRuns(assetId: string): Promise<RestorationRun[]> {
+  const res = await requestJson<RestorationRunListResponse>(
+    `/api/v1/assets/${encodeURIComponent(assetId)}/restorations`
+  );
+  return res.data.runs;
+}
+
+export async function runAssetControlledRestoration(
+  assetId: string,
+  body: RunRestorationRequest
+): Promise<{ run: RestorationRun; derivative: MediaDerivative }> {
+  const res = await requestJson<{ run: RestorationRun; derivative: MediaDerivative }>(
+    `/api/v1/assets/${encodeURIComponent(assetId)}/restorations`,
+    {
+      method: 'POST',
+      body: JSON.stringify(body)
+    }
+  );
+  return res.data;
 }

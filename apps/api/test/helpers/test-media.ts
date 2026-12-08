@@ -44,10 +44,11 @@ function pngChunk(type: string, data: Buffer): Buffer {
 export function makeValidPngBuffer(
   variantA = 0x42,
   variantB = 0x10,
-  dims?: { width?: number; height?: number }
+  dims?: { width?: number; height?: number; pattern?: 'gradient' | 'flat' | 'checker' }
 ): Buffer {
   const width = dims?.width ?? 1;
   const height = dims?.height ?? 1;
+  const pattern = dims?.pattern ?? 'gradient';
 
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0);
@@ -65,9 +66,21 @@ export function makeValidPngBuffer(
     raw[rowStart] = 0; // filter none
     for (let x = 0; x < width; x += 1) {
       const px = rowStart + 1 + x * 3;
-      raw[px] = (variantA + x * 7 + y * 3) & 0xff;
-      raw[px + 1] = (variantB + y * 11) & 0xff;
-      raw[px + 2] = ((variantA ^ variantB) + x + y) & 0xff;
+      if (pattern === 'flat') {
+        raw[px] = variantA & 0xff;
+        raw[px + 1] = variantA & 0xff;
+        raw[px + 2] = variantA & 0xff;
+      } else if (pattern === 'checker') {
+        const isBright = (Math.floor(x / 8) + Math.floor(y / 8)) % 2 === 0;
+        const val = isBright ? 215 : 35;
+        raw[px] = val;
+        raw[px + 1] = val;
+        raw[px + 2] = val;
+      } else {
+        raw[px] = (variantA + x * 7 + y * 3) & 0xff;
+        raw[px + 1] = (variantB + y * 11) & 0xff;
+        raw[px + 2] = ((variantA ^ variantB) + x + y) & 0xff;
+      }
     }
   }
 

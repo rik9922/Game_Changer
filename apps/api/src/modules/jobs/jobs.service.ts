@@ -24,6 +24,7 @@ import {
 } from '../../db/schema.js';
 import type { TransferEventHub } from '../devices/transfer-events.js';
 import type { MediaLifecycleService } from '../media/media-lifecycle.service.js';
+import type { QualityService } from '../quality/quality.service.js';
 import type { ResourceSlotsService } from '../runtime/resource-slots.service.js';
 import type { TaskPackService } from '../task-packs/task-packs.service.js';
 import {
@@ -165,7 +166,8 @@ export class JobOrchestrationService {
     opts?: JobOrchestrationOptions,
     private readonly taskPackService?: TaskPackService,
     private readonly resourceSlots?: ResourceSlotsService,
-    private readonly mediaLifecycle?: MediaLifecycleService
+    private readonly mediaLifecycle?: MediaLifecycleService,
+    private readonly qualityService?: QualityService
   ) {
     this.maxActivePerWorkspace = opts?.maxActivePerWorkspace ?? 50;
     this.maxActiveTotal = opts?.maxActiveTotal ?? 100;
@@ -295,6 +297,18 @@ export class JobOrchestrationService {
       }
     }
 
+    if (
+      this.qualityService &&
+      typeof input.body.parameters?.calibration_profile_id === 'string' &&
+      input.body.parameters.calibration_profile_id.length > 0 &&
+      (input.body.input_derivative_id || input.body.restoration_run_id)
+    ) {
+      await this.qualityService.assertQuantitativeMeasurementAllowed(this.db, {
+        derivativeId: input.body.input_derivative_id,
+        restorationRunId: input.body.restoration_run_id
+      });
+    }
+
     const assetById = new Map(assetRows.map((a) => [a.id, a]));
     const manifest: JobInputManifestItem[] = uniqueAssetIds.map((assetId) => {
       const asset = assetById.get(assetId)!;
@@ -302,7 +316,16 @@ export class JobOrchestrationService {
         asset_id: asset.id,
         sha256: asset.sha256,
         mime_type: asset.mimeType,
-        byte_size: asset.byteSize
+        byte_size: asset.byteSize,
+        ...(input.body.input_derivative_id !== undefined
+          ? { input_derivative_id: input.body.input_derivative_id }
+          : {}),
+        ...(input.body.restoration_run_id !== undefined
+          ? { restoration_run_id: input.body.restoration_run_id }
+          : {}),
+        ...(input.body.quality_assessment_id !== undefined
+          ? { quality_assessment_id: input.body.quality_assessment_id }
+          : {})
       };
     });
 
@@ -353,7 +376,10 @@ export class JobOrchestrationService {
             jobId,
             mediaAssetId: uniqueAssetIds[i]!,
             role: 'primary',
-            inputOrder: i
+            inputOrder: i,
+            inputDerivativeId: i === 0 ? (input.body.input_derivative_id ?? null) : null,
+            restorationRunId: i === 0 ? (input.body.restoration_run_id ?? null) : null,
+            qualityAssessmentId: i === 0 ? (input.body.quality_assessment_id ?? null) : null
           });
         }
 

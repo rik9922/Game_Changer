@@ -26,6 +26,8 @@ import {
   CreateExportRequestSchema,
   CreateMeasurementRequestSchema,
   CreatePairingSessionRequestSchema,
+  CreateQualityProfileRequestSchema,
+  CreateRestorationProfileRequestSchema,
   CreateResultCorrectionRequestSchema,
   CreateRetentionHoldRequestSchema,
   CreateReviewRequestSchema,
@@ -58,10 +60,14 @@ import {
   OfflineSyncBatchResponseSchema,
   PairingSessionResponseSchema,
   PatchAnnotationRequestSchema,
+  QualityAssessmentSchema,
+  QualityProfileSchema,
   RegisterModelArtifactRequestSchema,
   RegisterTaskPackRequestSchema,
   ReleaseRetentionHoldRequestSchema,
   RequestDerivativeRequestSchema,
+  RestorationProfileSchema,
+  RestorationRunSchema,
   RestoreAssetRequestSchema,
   ResultComparisonResponseSchema,
   ResultCorrectionListResponseSchema,
@@ -71,6 +77,8 @@ import {
   RetentionHoldSchema,
   ReviewListResponseSchema,
   ReviewRecordSchema,
+  RunQualityAssessmentRequestSchema,
+  RunRestorationRequestSchema,
   RuntimeResourceSlotListResponseSchema,
   SafeDeleteRequestSchema,
   SafeDeleteResponseSchema,
@@ -1285,6 +1293,129 @@ describe('api-contracts TypeBox schemas', () => {
             lease_expires_at: null
           }
         ]
+      })
+    ).toBe(true);
+  });
+
+  it('validates P16 quality profiles, restoration profiles, assessments, and restoration runs', () => {
+    expect(
+      Value.Check(CreateQualityProfileRequestSchema, {
+        workspace_id: 'ws_1',
+        task_pack_id: 'particle-material-inspection',
+        name: 'metrology-strict',
+        thresholds: { min_laplacian_var_warn: 80, min_luminance_fail: 15 }
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(QualityProfileSchema, {
+        id: 'qp_1',
+        workspace_id: 'ws_1',
+        task_pack_id: 'particle-material-inspection',
+        task_pack_version_id: null,
+        name: 'metrology-strict',
+        version: 1,
+        thresholds: { min_laplacian_var_warn: 80 },
+        profile_sha256: 'a'.repeat(64),
+        status: 'active',
+        created_by_user_id: 'usr_1',
+        created_at: '2026-12-08T00:00:00.000Z'
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(CreateRestorationProfileRequestSchema, {
+        workspace_id: 'ws_1',
+        name: 'denoise-clahe',
+        operations: ['denoise_bilateral', 'clahe_contrast'],
+        allowed_for_quantitative_measurement: false
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(RestorationProfileSchema, {
+        id: 'rp_1',
+        workspace_id: null,
+        name: 'preview-clahe-contrast',
+        version: 1,
+        operations_schema: { operations: ['clahe_contrast'] },
+        allowed_for_quantitative_measurement: false,
+        validation_evidence: {},
+        profile_sha256: 'b'.repeat(64),
+        status: 'active',
+        created_by_user_id: null,
+        created_at: '2026-12-08T00:00:00.000Z'
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(RunQualityAssessmentRequestSchema, {
+        quality_profile_id: 'qp_1'
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(QualityAssessmentSchema, {
+        id: 'qa_1',
+        workspace_id: 'ws_1',
+        project_id: 'prj_1',
+        asset_id: 'ast_1',
+        derivative_id: null,
+        quality_profile_id: 'qp_1',
+        quality_profile_version: 1,
+        quality_profile_sha256: 'a'.repeat(64),
+        verdict: 'warn',
+        metrics: { laplacian_var: 42.5, mean_luminance: 120.0 },
+        warnings: [
+          {
+            code: 'LOW_SHARPNESS',
+            severity: 'warn',
+            metric: 'laplacian_var',
+            observed: 42.5,
+            threshold: 80,
+            message: 'Image focus sharpness is below recommended metrology threshold'
+          }
+        ],
+        recommendations: [
+          {
+            action: 'Recapture with steadier focus or apply preview clarity enhancement',
+            reason: 'Blurred edges increase segmentation uncertainty',
+            suggested_restoration_profile: 'preview-unsharp-clarity'
+          }
+        ],
+        assessment_version: 'p16-classical-v1',
+        requested_by_user_id: 'usr_1',
+        created_at: '2026-12-08T00:00:00.000Z'
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(RunRestorationRequestSchema, {
+        restoration_profile_id: 'rp_1',
+        parameters: { clip_limit: 2.0 }
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(RestorationRunSchema, {
+        id: 'rrun_1',
+        workspace_id: 'ws_1',
+        project_id: 'prj_1',
+        source_asset_id: 'ast_1',
+        output_derivative_id: 'drv_1',
+        restoration_profile_id: 'rp_1',
+        restoration_profile_version: 1,
+        restoration_profile_sha256: 'b'.repeat(64),
+        allowed_for_quantitative_measurement: false,
+        parameters: {},
+        algorithm_version: 'p16-restoration-v1',
+        caution_flags: ['unvalidated_for_quantitative_measurement'],
+        status: 'succeeded',
+        requested_by_user_id: 'usr_1',
+        error_code: null,
+        error_message: null,
+        created_at: '2026-12-08T00:00:00.000Z',
+        finished_at: '2026-12-08T00:00:01.000Z'
       })
     ).toBe(true);
   });

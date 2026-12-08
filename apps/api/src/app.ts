@@ -35,6 +35,9 @@ import type { MediaProbeRunner } from './modules/media/media-probe.runner.js';
 import { mediaRoutes } from './modules/media/media.routes.js';
 import { UploadConcurrencyLimiter } from './modules/media/upload-concurrency.js';
 import { projectRoutes } from './modules/projects/projects.routes.js';
+import type { QualityRestorationRunner } from './modules/quality/quality-restoration.runner.js';
+import { qualityRoutes } from './modules/quality/quality.routes.js';
+import { QualityService } from './modules/quality/quality.service.js';
 import { reviewsExportsRoutes } from './modules/reviews/reviews-exports.routes.js';
 import { ResourceSlotsService } from './modules/runtime/resource-slots.service.js';
 import { taskPackRoutes } from './modules/task-packs/task-packs.routes.js';
@@ -58,6 +61,7 @@ export interface BuildAppDeps {
   softDeleteGraceSeconds?: number;
   deletionBlockerProviders?: DeletionBlockerProvider[];
   mediaProbeRunner?: MediaProbeRunner;
+  qualityRestorationRunner?: QualityRestorationRunner;
 }
 
 export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
@@ -169,6 +173,15 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
       autoProcessDerivativesOnVerify: deps.autoProcessDerivativesOnVerify
     }
   );
+  const qualityService = new QualityService(
+    deps.db,
+    deps.mediaStorage,
+    mediaLifecycle,
+    resourceSlots,
+    deps.qualityRestorationRunner,
+    taskPackService
+  );
+  await qualityService.syncBuiltInProfiles();
   const jobService = new JobOrchestrationService(
     deps.db,
     transferHub,
@@ -179,7 +192,8 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
     },
     taskPackService,
     resourceSlots,
-    mediaLifecycle
+    mediaLifecycle,
+    qualityService
   );
   const envWorkerToken = process.env.WORKER_AUTH_TOKEN?.trim();
   const workerAuthToken =
@@ -252,6 +266,13 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
 
   await app.register(calibrationRoutes, {
     db: deps.db,
+    requireAuth,
+    qualityService
+  });
+
+  await app.register(qualityRoutes, {
+    db: deps.db,
+    qualityService,
     requireAuth
   });
 

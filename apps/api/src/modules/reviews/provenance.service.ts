@@ -22,6 +22,8 @@ import {
   jobInputs,
   measurements,
   mediaAssets,
+  qualityAssessments,
+  restorationRuns,
   resultCorrections,
   reviewRecords,
   taskPackVersions
@@ -216,12 +218,31 @@ export async function buildResultProvenance(
       role: jobInputs.role,
       asset: mediaAssets,
       deviceId: captureSessions.deviceId,
-      captureContextJson: captureSessions.captureContextJson
+      captureContextJson: captureSessions.captureContextJson,
+      qualityAssessmentId: jobInputs.qualityAssessmentId,
+      restorationRunId: jobInputs.restorationRunId
     })
     .from(jobInputs)
     .innerJoin(mediaAssets, eq(mediaAssets.id, jobInputs.mediaAssetId))
     .leftJoin(captureSessions, eq(captureSessions.id, mediaAssets.captureSessionId))
     .where(eq(jobInputs.jobId, jobRow.id));
+
+  const qaIds = Array.from(
+    new Set(inputRows.map((r) => r.qualityAssessmentId).filter((x): x is string => Boolean(x)))
+  );
+  const rrIds = Array.from(
+    new Set(inputRows.map((r) => r.restorationRunId).filter((x): x is string => Boolean(x)))
+  );
+  const qaRows =
+    qaIds.length > 0
+      ? await db.select().from(qualityAssessments).where(inArray(qualityAssessments.id, qaIds))
+      : [];
+  const rrRows =
+    rrIds.length > 0
+      ? await db.select().from(restorationRuns).where(inArray(restorationRuns.id, rrIds))
+      : [];
+  const qaMap = new Map(qaRows.map((q) => [q.id, q]));
+  const rrMap = new Map(rrRows.map((r) => [r.id, r]));
 
   const sourceMedia: SourceMediaProvenance[] = [];
   for (const row of inputRows) {
@@ -252,6 +273,9 @@ export async function buildResultProvenance(
       asset_metadata: redactSensitiveMetadata(row.asset.metadataJson ?? {}, redact)
     };
 
+    const qa = row.qualityAssessmentId ? qaMap.get(row.qualityAssessmentId) : undefined;
+    const rr = row.restorationRunId ? rrMap.get(row.restorationRunId) : undefined;
+
     sourceMedia.push({
       media_asset_id: row.asset.id,
       role: row.role,
@@ -263,6 +287,30 @@ export async function buildResultProvenance(
       integrity_status: integrityStatus,
       verification_status: verificationStatus,
       ...(isOwnerExceptionPurged ? { purge_exception_reason: row.asset.purgeExceptionReason } : {}),
+      ...(qa
+        ? {
+            quality_assessment: {
+              id: qa.id,
+              quality_profile_id: qa.qualityProfileId,
+              quality_profile_version: qa.qualityProfileVersion,
+              quality_profile_sha256: qa.qualityProfileSha256,
+              verdict: qa.verdict
+            }
+          }
+        : {}),
+      ...(rr
+        ? {
+            restoration_run: {
+              id: rr.id,
+              restoration_profile_id: rr.restorationProfileId,
+              restoration_profile_version: rr.restorationProfileVersion,
+              restoration_profile_sha256: rr.restorationProfileSha256,
+              allowed_for_quantitative_measurement: rr.allowedForQuantitativeMeasurement,
+              output_derivative_id: rr.outputDerivativeId,
+              caution_flags: rr.cautionFlagsJson
+            }
+          }
+        : {}),
       captured_at: row.asset.capturedAt ? row.asset.capturedAt.toISOString() : null,
       width: row.asset.width,
       height: row.asset.height,

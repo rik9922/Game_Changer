@@ -241,7 +241,7 @@ describe('P02 readiness failure, diagnostics, correlation IDs, redaction, and po
       expect(diagRes.json()).toMatchObject({
         node_name: 'p02-test-node',
         database: { status: 'ok' },
-        migrations: { applied_count: 10, pending_count: 0 },
+        migrations: { applied_count: 11, pending_count: 0 },
         storage: { writable: true },
         worker: { status: 'not_configured' }
       });
