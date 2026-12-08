@@ -10,6 +10,7 @@ import {
   AnalysisJobListResponseSchema,
   AnalysisJobSchema,
   AnalysisResultSchema,
+  AnnotationDraftSchema,
   AnnotationListResponseSchema,
   AnnotationRecordSchema,
   AuditEventListResponseSchema,
@@ -17,6 +18,7 @@ import {
   CalibrationProfileSchema,
   CaptureSessionListResponseSchema,
   CaptureSessionSchema,
+  CollabEventSchema,
   CreateAnalysisJobRequestSchema,
   CreateAnnotationRequestSchema,
   CreateCalibrationProfileRequestSchema,
@@ -47,6 +49,8 @@ import {
   ModelArtifactListResponseSchema,
   ModelArtifactSchema,
   NodeDiagnosticsResponseSchema,
+  OfflineSyncBatchRequestSchema,
+  OfflineSyncBatchResponseSchema,
   PairingSessionResponseSchema,
   PatchAnnotationRequestSchema,
   RegisterModelArtifactRequestSchema,
@@ -63,12 +67,14 @@ import {
   TransferProgressEventSchema,
   UpdateTaskPackStatusRequestSchema,
   UpdateWorkspaceMemberRoleRequestSchema,
+  UpsertAnnotationDraftRequestSchema,
   WorkerClaimJobRequestSchema,
   WorkerClaimJobResponseSchema,
   WorkerCompleteJobRequestSchema,
   WorkerFailJobRequestSchema,
   WorkerHeartbeatRequestSchema,
-  WorkspaceMemberListResponseSchema
+  WorkspaceMemberListResponseSchema,
+  WorkspacePresenceResponseSchema
 } from '../src/index.js';
 
 describe('api-contracts TypeBox schemas', () => {
@@ -976,6 +982,109 @@ describe('api-contracts TypeBox schemas', () => {
           foreign_object_count_delta: 0,
           median_diameter_mm_delta: 0
         }
+      })
+    ).toBe(true);
+  });
+
+  it('validates P13 collaboration, shared draft, and offline sync contracts', () => {
+    expect(
+      Value.Check(WorkspacePresenceResponseSchema, {
+        workspace_id: 'ws_1',
+        participants: [
+          {
+            user_id: 'usr_1',
+            display_name: 'Operator',
+            role: 'owner',
+            active_result_id: 'res_1',
+            status: 'online',
+            last_seen_at: '2026-12-08T00:00:00.000Z'
+          }
+        ]
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(CollabEventSchema, {
+        event_id: 'cevt_1',
+        sequence: 1,
+        type: 'draft.updated',
+        occurred_at: '2026-12-08T00:00:00.000Z',
+        workspace_id: 'ws_1',
+        resource_id: 'res_1',
+        actor_user_id: 'usr_1',
+        payload: { revision: 2 }
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(AnnotationDraftSchema, {
+        id: 'drf_1',
+        result_id: 'res_1',
+        workspace_id: 'ws_1',
+        project_id: 'prj_1',
+        content: 'Shared inspection draft',
+        revision: 1,
+        updated_by_user_id: 'usr_1',
+        updated_at: '2026-12-08T00:00:00.000Z',
+        authoritative: false
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(UpsertAnnotationDraftRequestSchema, {
+        content: 'Updated note',
+        expected_revision: 1
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(OfflineSyncBatchRequestSchema, {
+        operations: [
+          {
+            client_op_id: 'op_1001',
+            op_type: 'annotation.create',
+            result_id: 'res_1',
+            kind: 'comment',
+            body: 'Offline observation'
+          },
+          {
+            client_op_id: 'op_1002',
+            op_type: 'draft.update',
+            result_id: 'res_1',
+            expected_revision: 1,
+            content: 'Offline draft update'
+          },
+          {
+            client_op_id: 'op_1003',
+            op_type: 'review.create',
+            result_id: 'res_1'
+          }
+        ]
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(OfflineSyncBatchResponseSchema, {
+        workspace_id: 'ws_1',
+        processed_at: '2026-12-08T00:00:00.000Z',
+        results: [
+          {
+            client_op_id: 'op_1001',
+            outcome: 'applied',
+            resource_id: 'ann_1',
+            error_code: null,
+            message: null,
+            server_record: { id: 'ann_1', revision: 1 }
+          },
+          {
+            client_op_id: 'op_1003',
+            outcome: 'rejected',
+            resource_id: null,
+            error_code: 'OFFICIAL_RECORD_REQUIRES_ONLINE_AUTHORITY',
+            message: 'Official reviews require online submission',
+            server_record: null
+          }
+        ]
       })
     ).toBe(true);
   });

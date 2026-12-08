@@ -82,7 +82,7 @@ async function requireWorkspaceMembership(
   return normalizeRole(row.role);
 }
 
-function isOriginAllowedForWs(
+export function isOriginAllowedForWs(
   originHeader: string | undefined,
   webOrigin: string,
   requestHost: string | undefined

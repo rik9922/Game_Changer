@@ -14,6 +14,8 @@ import { createRequireAuth } from './modules/auth/auth.plugin.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
 import { AuthService } from './modules/auth/auth.service.js';
 import { calibrationRoutes } from './modules/calibration/calibration.routes.js';
+import { CollaborationHub } from './modules/collaboration/collaboration.hub.js';
+import { collaborationRoutes } from './modules/collaboration/collaboration.routes.js';
 import {
   createRequireDeviceAuth,
   createRequireUserOrDeviceAuth
@@ -134,6 +136,7 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
   const requireDeviceAuth = createRequireDeviceAuth(deps.db);
   const requireUserOrDeviceAuth = createRequireUserOrDeviceAuth(requireAuth, requireDeviceAuth);
   const transferHub = new TransferEventHub();
+  const collabHub = new CollaborationHub();
   const concurrencyLimiter = new UploadConcurrencyLimiter(deps.maxConcurrentChunkWrites ?? 4);
   const taskPackService = new TaskPackService(deps.db);
   await taskPackService.syncBuiltInPacks();
@@ -231,7 +234,16 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
   await app.register(reviewsExportsRoutes, {
     db: deps.db,
     mediaStorage: deps.mediaStorage,
-    requireAuth
+    requireAuth,
+    collabHub
+  });
+
+  await app.register(collaborationRoutes, {
+    db: deps.db,
+    authService,
+    webOrigin: deps.config.webOrigin,
+    requireAuth,
+    collabHub
   });
 
   if (deps.config.nodeEnv !== 'test') {

@@ -12,6 +12,7 @@ import type {
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { CalibrationPanel } from './calibration/CalibrationPanel.js';
 import { CameraCapturePanel } from './camera/CameraCapturePanel.js';
+import { CollaborationPanel } from './collaboration/CollaborationPanel.js';
 import { DevicePairingPanel } from './devices/DevicePairingPanel.js';
 import { MobileCompanionView, PAIRED_DEVICE_STORAGE_KEY } from './devices/MobileCompanionView.js';
 import { JobsQueuePanel } from './jobs/JobsQueuePanel.js';
@@ -780,9 +781,17 @@ export function App() {
         />
       )}
 
+      {user && selectedWorkspaceId && selectedProjectId && (
+        <CollaborationPanel
+          workspaceId={selectedWorkspaceId}
+          projectId={selectedProjectId}
+          canEdit={selectedWorkspace?.role !== 'viewer'}
+        />
+      )}
+
       <footer className="card muted small">
-        <strong>P12</strong> review, cryptographic provenance &amp; verifiable export active ·
-        Collaboration &amp; offline sync will be added in <strong>P13</strong>.
+        <strong>P13</strong> collaboration &amp; offline synchronisation active · Security,
+        packaging &amp; release will be completed in <strong>P14</strong>.
       </footer>
     </div>
   );

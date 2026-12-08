@@ -539,3 +539,40 @@ export const exportArtifacts = pgTable('export_artifacts', {
   manifestJson: jsonb('manifest_json').$type<Record<string, unknown>>().notNull().default({}),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 });
+
+export const annotationDrafts = pgTable('annotation_drafts', {
+  id: text('id').primaryKey(),
+  resultId: text('result_id')
+    .notNull()
+    .unique()
+    .references(() => analysisResults.id, { onDelete: 'cascade' }),
+  workspaceId: text('workspace_id')
+    .notNull()
+    .references(() => workspaces.id, { onDelete: 'cascade' }),
+  projectId: text('project_id')
+    .notNull()
+    .references(() => projects.id, { onDelete: 'cascade' }),
+  content: text('content').notNull().default(''),
+  revision: integer('revision').notNull().default(1),
+  updatedByUserId: text('updated_by_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'restrict' }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const syncOperationReceipts = pgTable('sync_operation_receipts', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .notNull()
+    .references(() => workspaces.id, { onDelete: 'cascade' }),
+  actorUserId: text('actor_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  clientOpId: text('client_op_id').notNull(),
+  opType: text('op_type').notNull(),
+  resourceType: text('resource_type').notNull(),
+  resourceId: text('resource_id'),
+  outcome: text('outcome').notNull(),
+  responseJson: jsonb('response_json').$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});

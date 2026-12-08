@@ -33,6 +33,7 @@ import {
 } from '../../db/schema.js';
 import type { MediaStorageAdapter } from '../../storage/media-storage.js';
 import { getAuthContext } from '../auth/auth.plugin.js';
+import type { CollaborationHub } from '../collaboration/collaboration.hub.js';
 import { canCreateProject, canManageMembers } from '../workspaces/workspaces.policy.js';
 import { normalizeRole } from '../workspaces/workspaces.routes.js';
 import {
@@ -47,6 +48,7 @@ export interface ReviewsExportsRoutesOptions {
   db: AppDb;
   mediaStorage: MediaStorageAdapter;
   requireAuth: (request: FastifyRequest) => Promise<void>;
+  collabHub?: CollaborationHub;
 }
 
 async function requireResultMembership(
@@ -240,7 +242,13 @@ export const reviewsExportsRoutes: FastifyPluginAsync<ReviewsExportsRoutesOption
         }
       });
 
-      return reply.code(201).send(serializeAnnotationRow(inserted));
+      const serialized = serializeAnnotationRow(inserted);
+      opts.collabHub?.publish(result.workspaceId, 'annotation.created', inserted.id, auth.user.id, {
+        result_id: result.id,
+        annotation: serialized
+      });
+
+      return reply.code(201).send(serialized);
     }
   );
 
@@ -368,7 +376,13 @@ export const reviewsExportsRoutes: FastifyPluginAsync<ReviewsExportsRoutesOption
         }
       });
 
-      return reply.send(serializeAnnotationRow(saved));
+      const serialized = serializeAnnotationRow(saved);
+      opts.collabHub?.publish(saved.workspaceId, 'annotation.updated', saved.id, auth.user.id, {
+        result_id: saved.resultId,
+        annotation: serialized
+      });
+
+      return reply.send(serialized);
     }
   );
 
@@ -446,7 +460,14 @@ export const reviewsExportsRoutes: FastifyPluginAsync<ReviewsExportsRoutesOption
         }
       });
 
-      return reply.code(201).send(serializeReviewRow(inserted));
+      const serializedReview = serializeReviewRow(inserted);
+      opts.collabHub?.publish(result.workspaceId, 'review.recorded', inserted.id, auth.user.id, {
+        result_id: result.id,
+        decision: inserted.decision,
+        revision: inserted.revision
+      });
+
+      return reply.code(201).send(serializedReview);
     }
   );
 

@@ -2,6 +2,7 @@ import type {
   AnalysisJob,
   AnalysisJobListResponse,
   AnalysisResult,
+  AnnotationDraft,
   AnnotationListResponse,
   AnnotationRecord,
   AssignableWorkspaceRole,
@@ -42,6 +43,8 @@ import type {
   ModelArtifact,
   ModelArtifactListResponse,
   NodeSummaryResponse,
+  OfflineSyncBatchRequest,
+  OfflineSyncBatchResponse,
   PairingSessionResponse,
   PatchAnnotationRequest,
   Project,
@@ -59,10 +62,12 @@ import type {
   TaskPackSummary,
   TaskPackVersion,
   TaskPackVersionListResponse,
+  UpsertAnnotationDraftRequest,
   Workspace,
   WorkspaceListResponse,
   WorkspaceMember,
-  WorkspaceMemberListResponse
+  WorkspaceMemberListResponse,
+  WorkspacePresenceResponse
 } from '@camera-intel/api-contracts';
 import { uploadWithResume } from '../transfer/resumable-upload.js';
 
@@ -682,4 +687,48 @@ export async function downloadExportFile(
   const filename = match?.[1] ?? `${exportId}.bin`;
   const sha256 = response.headers.get('X-Export-Sha256');
   return { blob, filename, sha256 };
+}
+
+export async function getWorkspacePresence(
+  workspaceId: string
+): Promise<WorkspacePresenceResponse> {
+  const res = await requestJson<WorkspacePresenceResponse>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/presence`
+  );
+  return res.data;
+}
+
+export async function getResultDraft(resultId: string): Promise<AnnotationDraft> {
+  const res = await requestJson<AnnotationDraft>(
+    `/api/v1/results/${encodeURIComponent(resultId)}/draft`
+  );
+  return res.data;
+}
+
+export async function upsertResultDraft(
+  resultId: string,
+  body: UpsertAnnotationDraftRequest
+): Promise<AnnotationDraft> {
+  const res = await requestJson<AnnotationDraft>(
+    `/api/v1/results/${encodeURIComponent(resultId)}/draft`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(body)
+    }
+  );
+  return res.data;
+}
+
+export async function syncOfflineBatch(
+  workspaceId: string,
+  body: OfflineSyncBatchRequest
+): Promise<OfflineSyncBatchResponse> {
+  const res = await requestJson<OfflineSyncBatchResponse>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/sync/batch`,
+    {
+      method: 'POST',
+      body: JSON.stringify(body)
+    }
+  );
+  return res.data;
 }
