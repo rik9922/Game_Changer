@@ -1,6 +1,6 @@
 # Camera Intelligence Platform (`v0.1.0` Release Candidate)
 
-**Status:** All engineering phases `P00`–`P14` (`M00`–`M14`) implemented and verified locally (`P14` pending owner release acceptance)  
+**Status:** All engineering phases `P00`–`P14` (`M00`–`M14`) implemented, verified, and `ACCEPTED` (`v0.1.0`)  
 **Date:** 8 December 2026  
 **Budget constraint:** ₹0 mandatory infrastructure spend  
 **Initial hardware:** Apple-silicon MacBook Air M5, 16 GB unified memory, 512 GB storage; laptop and mobile-device cameras  
