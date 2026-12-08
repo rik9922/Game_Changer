@@ -41,6 +41,7 @@ import { MediaLibraryPanel } from './media/MediaLibraryPanel.js';
 import { QualityRestorationPanel } from './quality/QualityRestorationPanel.js';
 import { ReviewExportPanel } from './reviews/ReviewExportPanel.js';
 import { TaskPacksPanel } from './task-packs/TaskPacksPanel.js';
+import { ModelStudioPanel } from './training/ModelStudioPanel.js';
 
 function formatBytes(bytes: number): string {
   if (bytes <= 0) return '0 B';
@@ -793,6 +794,10 @@ export function App() {
         />
       )}
 
+      {user && selectedWorkspace && selectedProjectId && (
+        <ModelStudioPanel projectId={selectedProjectId} userRole={selectedWorkspace.role} />
+      )}
+
       {user && selectedProjectId && (
         <JobsQueuePanel
           projectId={selectedProjectId}
@@ -837,8 +842,8 @@ export function App() {
       )}
 
       <footer className="card muted small">
-        <strong>v0.1.0 (P17 Dataset Curation &amp; Leakage Prevention)</strong> · Local-first visual
-        intelligence platform (<code>M00</code>–<code>M17</code>).
+        <strong>v0.1.0 (P18 Model Studio &amp; Reproducible Training)</strong> · Local-first visual
+        intelligence platform (<code>M00</code>–<code>M18</code>).
       </footer>
     </div>
   );

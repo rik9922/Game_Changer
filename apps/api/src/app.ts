@@ -45,6 +45,9 @@ import { reviewsExportsRoutes } from './modules/reviews/reviews-exports.routes.j
 import { ResourceSlotsService } from './modules/runtime/resource-slots.service.js';
 import { taskPackRoutes } from './modules/task-packs/task-packs.routes.js';
 import { TaskPackService } from './modules/task-packs/task-packs.service.js';
+import { trainingRoutes } from './modules/training/training.routes.js';
+import type { TrainingEngineRunner } from './modules/training/training.runner.js';
+import { TrainingService } from './modules/training/training.service.js';
 import { workspaceRoutes } from './modules/workspaces/workspaces.routes.js';
 import type { MediaStorageAdapter } from './storage/media-storage.js';
 
@@ -66,6 +69,7 @@ export interface BuildAppDeps {
   mediaProbeRunner?: MediaProbeRunner;
   qualityRestorationRunner?: QualityRestorationRunner;
   perceptualHashRunner?: PerceptualHashRunner;
+  trainingRunner?: TrainingEngineRunner;
 }
 
 export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
@@ -195,6 +199,12 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
     mediaLifecycle.registerDeletionBlockerProvider(provider);
   }
   mediaLifecycle.registerPurgeExceptionHook(datasetsService.getPurgeExceptionHook());
+  const trainingService = new TrainingService(
+    deps.db,
+    deps.mediaStorage,
+    resourceSlots,
+    deps.trainingRunner
+  );
   const jobService = new JobOrchestrationService(
     deps.db,
     transferHub,
@@ -295,6 +305,13 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
     requireAuth
   });
 
+  await app.register(trainingRoutes, {
+    db: deps.db,
+    trainingService,
+    requireAuth,
+    workerAuthToken
+  });
+
   await app.register(taskPackRoutes, {
     db: deps.db,
     taskPackService,
@@ -324,6 +341,7 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
   if (deps.config.nodeEnv !== 'test') {
     const reclaimTimer = setInterval(() => {
       void jobService.reclaimExpiredAndPromoteDue().catch(() => undefined);
+      void trainingService.reclaimExpiredTrainingJobs().catch(() => undefined);
     }, 5000);
     reclaimTimer.unref();
     app.addHook('onClose', async () => {

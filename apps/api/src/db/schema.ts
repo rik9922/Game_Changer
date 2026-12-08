@@ -396,6 +396,24 @@ export const modelArtifacts = pgTable('model_artifacts', {
     .notNull()
     .default({}),
   status: text('status').notNull().default('active'),
+  artifactKind: text('artifact_kind').notNull().default('builtin_adapter'),
+  lifecycleStatus: text('lifecycle_status').notNull().default('approved'),
+  architecture: text('architecture'),
+  trainingRunId: text('training_run_id'),
+  datasetVersionId: text('dataset_version_id').references(() => trainingDatasetVersions.id, {
+    onDelete: 'restrict'
+  }),
+  inputSpecJson: jsonb('input_spec_json').$type<Record<string, unknown>>().notNull().default({}),
+  outputSpecJson: jsonb('output_spec_json').$type<Record<string, unknown>>().notNull().default({}),
+  signatureAlgorithm: text('signature_algorithm'),
+  signatureB64: text('signature_b64'),
+  signingKeyId: text('signing_key_id'),
+  signedAt: timestamp('signed_at', { withTimezone: true }),
+  approvedByUserId: text('approved_by_user_id').references(() => users.id, {
+    onDelete: 'set null'
+  }),
+  approvedAt: timestamp('approved_at', { withTimezone: true }),
+  approvalRationale: text('approval_rationale'),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 });
 
@@ -1093,4 +1111,119 @@ export const datasetComplianceStatus = pgTable('dataset_compliance_status', {
   withdrawnAssetCount: integer('withdrawn_asset_count').notNull().default(0),
   lastEventAt: timestamp('last_event_at', { withTimezone: true }),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const trainingJobs = pgTable('training_jobs', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .notNull()
+    .references(() => workspaces.id, { onDelete: 'restrict' }),
+  projectId: text('project_id')
+    .notNull()
+    .references(() => projects.id, { onDelete: 'restrict' }),
+  datasetVersionId: text('dataset_version_id')
+    .notNull()
+    .references(() => trainingDatasetVersions.id, { onDelete: 'restrict' }),
+  architecture: text('architecture').notNull(),
+  hyperparametersJson: jsonb('hyperparameters_json')
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
+  resourceBudgetJson: jsonb('resource_budget_json')
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
+  idempotencyKey: text('idempotency_key'),
+  state: text('state').notNull().default('queued'),
+  progressStage: text('progress_stage').notNull().default('queued'),
+  progressPercent: integer('progress_percent').notNull().default(0),
+  workerId: text('worker_id'),
+  leaseToken: text('lease_token'),
+  leaseExpiresAt: timestamp('lease_expires_at', { withTimezone: true }),
+  checkpointStorageKey: text('checkpoint_storage_key'),
+  cancelRequestedAt: timestamp('cancel_requested_at', { withTimezone: true }),
+  errorCode: text('error_code'),
+  errorMessage: text('error_message'),
+  requestedByUserId: text('requested_by_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'restrict' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  startedAt: timestamp('started_at', { withTimezone: true }),
+  finishedAt: timestamp('finished_at', { withTimezone: true })
+});
+
+export const trainingRuns = pgTable('training_runs', {
+  id: text('id').primaryKey(),
+  trainingJobId: text('training_job_id')
+    .notNull()
+    .unique()
+    .references(() => trainingJobs.id, { onDelete: 'restrict' }),
+  workspaceId: text('workspace_id')
+    .notNull()
+    .references(() => workspaces.id, { onDelete: 'restrict' }),
+  datasetVersionId: text('dataset_version_id')
+    .notNull()
+    .references(() => trainingDatasetVersions.id, { onDelete: 'restrict' }),
+  datasetSnapshotSha256: text('dataset_snapshot_sha256').notNull(),
+  seed: integer('seed').notNull(),
+  backendUsed: text('backend_used').notNull(),
+  dependencyVersionsJson: jsonb('dependency_versions_json')
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
+  epochMetricsJson: jsonb('epoch_metrics_json')
+    .$type<Array<Record<string, unknown>>>()
+    .notNull()
+    .default([]),
+  validationMetricsJson: jsonb('validation_metrics_json')
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
+  peakRssMb: doublePrecision('peak_rss_mb'),
+  artifactStorageKey: text('artifact_storage_key'),
+  artifactSha256: text('artifact_sha256'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const trustedSigningKeys = pgTable('trusted_signing_keys', {
+  id: text('id').primaryKey(),
+  keyId: text('key_id').notNull().unique(),
+  algorithm: text('algorithm').notNull(),
+  publicKeyPem: text('public_key_pem').notNull(),
+  fingerprintSha256: text('fingerprint_sha256').notNull(),
+  ownerLabel: text('owner_label').notNull(),
+  status: text('status').notNull().default('active'),
+  registeredByUserId: text('registered_by_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'restrict' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  revokedAt: timestamp('revoked_at', { withTimezone: true })
+});
+
+export const modelEvaluations = pgTable('model_evaluations', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .notNull()
+    .references(() => workspaces.id, { onDelete: 'restrict' }),
+  modelArtifactId: text('model_artifact_id')
+    .notNull()
+    .references(() => modelArtifacts.id, { onDelete: 'restrict' }),
+  trainingRunId: text('training_run_id')
+    .notNull()
+    .references(() => trainingRuns.id, { onDelete: 'restrict' }),
+  datasetVersionId: text('dataset_version_id')
+    .notNull()
+    .references(() => trainingDatasetVersions.id, { onDelete: 'restrict' }),
+  evaluatedSplit: text('evaluated_split').notNull(),
+  metricsJson: jsonb('metrics_json').$type<Record<string, unknown>>().notNull().default({}),
+  confusionOrErrorJson: jsonb('confusion_or_error_json')
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
+  latencyBenchmarkJson: jsonb('latency_benchmark_json')
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
+  evaluatedByWorkerId: text('evaluated_by_worker_id'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 });

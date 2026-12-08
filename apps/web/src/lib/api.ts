@@ -29,6 +29,7 @@ import type {
   CreateReviewRequest,
   CreateTrainingAuthorizationRequest,
   CreateTrainingDatasetRequest,
+  CreateTrainingJobRequest,
   DatasetVersionDetailResponse,
   DeletionCheckResponse,
   Device,
@@ -100,11 +101,16 @@ import type {
   TaskPackSummary,
   TaskPackVersion,
   TaskPackVersionListResponse,
+  TrainedModelDetailResponse,
+  TrainedModelSummary,
   TrainingAuthorization,
   TrainingAuthorizationResolution,
   TrainingDataset,
   TrainingDatasetVersion,
   TrainingEligibilityRecord,
+  TrainingJob,
+  TrainingJobDetailResponse,
+  TrustedSigningKey,
   UpdateRetentionRequest,
   UpsertAcquisitionGroupRequest,
   UpsertAnnotationDraftRequest,
@@ -1212,4 +1218,65 @@ export async function verifyDatasetSnapshot(
     `/api/v1/dataset-versions/${encodeURIComponent(versionId)}/verify-snapshot`
   );
   return res.data;
+}
+
+export async function listProjectTrainingJobs(projectId: string): Promise<TrainingJob[]> {
+  const res = await requestJson<{ jobs: TrainingJob[] }>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/training-jobs`
+  );
+  return res.data.jobs;
+}
+
+export async function submitTrainingJob(
+  projectId: string,
+  body: CreateTrainingJobRequest
+): Promise<TrainingJob> {
+  const res = await requestJson<TrainingJob>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/training-jobs`,
+    {
+      method: 'POST',
+      body: JSON.stringify(body)
+    }
+  );
+  return res.data;
+}
+
+export async function runTrainingJobLocally(jobId: string): Promise<TrainingJobDetailResponse> {
+  const res = await requestJson<TrainingJobDetailResponse>(
+    `/api/v1/training-jobs/${encodeURIComponent(jobId)}/run-local`,
+    {
+      method: 'POST',
+      body: JSON.stringify({})
+    }
+  );
+  return res.data;
+}
+
+export async function cancelTrainingJob(jobId: string): Promise<TrainingJob> {
+  const res = await requestJson<TrainingJob>(
+    `/api/v1/training-jobs/${encodeURIComponent(jobId)}/cancel`,
+    {
+      method: 'POST',
+      body: JSON.stringify({})
+    }
+  );
+  return res.data;
+}
+
+export async function listTrainedModels(includeBuiltin = false): Promise<TrainedModelSummary[]> {
+  const qs = includeBuiltin ? '?include_builtin=true' : '';
+  const res = await requestJson<{ models: TrainedModelSummary[] }>(`/api/v1/trained-models${qs}`);
+  return res.data.models;
+}
+
+export async function getTrainedModelDetail(modelId: string): Promise<TrainedModelDetailResponse> {
+  const res = await requestJson<TrainedModelDetailResponse>(
+    `/api/v1/trained-models/${encodeURIComponent(modelId)}`
+  );
+  return res.data;
+}
+
+export async function listSigningKeys(): Promise<TrustedSigningKey[]> {
+  const res = await requestJson<{ keys: TrustedSigningKey[] }>('/api/v1/signing-keys');
+  return res.data.keys;
 }

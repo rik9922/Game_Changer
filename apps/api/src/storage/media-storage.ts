@@ -42,6 +42,8 @@ export interface MediaStorageAdapter {
   buildQuarantineKey(assetId: string, ext: string, date?: Date): string;
   buildOriginalKey(assetId: string, ext: string, date?: Date): string;
   buildDerivativeKey(derivativeId: string, kind: DerivativeKind, ext: string): string;
+  buildModelWeightKey(modelArtifactId: string, ext: string): string;
+  buildModelCheckpointKey(trainingJobId: string, ext: string): string;
   buildExportKey(exportId: string, format: ExportFormat): string;
   resolveAbsolutePath(storageKey: string): string;
   createTempFilePath(prefix: string, ext: string): string;
@@ -58,6 +60,10 @@ export interface MediaStorageAdapter {
   writeDerivativeFromTempAtomic(
     tempAbsolutePath: string,
     derivativeKey: string
+  ): Promise<{ byteSize: number; sha256: string }>;
+  promoteTempFileAtomic(
+    tempAbsolutePath: string,
+    targetKey: string
   ): Promise<{ byteSize: number; sha256: string }>;
   writeExportAtomic(
     storageKey: string,
@@ -92,6 +98,8 @@ export interface MediaStorageAdapter {
 }
 
 const ALLOWED_EXTENSIONS = new Set(['jpg', 'jpeg', 'png', 'webp', 'webm', 'mp4', 'mov']);
+const MODEL_EXTENSIONS = new Set(['json', 'onnx']);
+const TEMP_EXTENSIONS = new Set([...ALLOWED_EXTENSIONS, ...MODEL_EXTENSIONS]);
 const OPAQUE_ID_RE = /^[a-zA-Z0-9_-]{8,80}$/;
 
 /** Local filesystem media store rooted at `<varRoot>/data/media`. */
@@ -117,6 +125,8 @@ export class LocalFilesystemMediaStorage implements MediaStorageAdapter {
       path.join(this.mediaRoot, 'derivatives', 'masks'),
       path.join(this.mediaRoot, 'derivatives', 'crops'),
       path.join(this.mediaRoot, 'exports'),
+      path.join(this.mediaRoot, 'models', 'weights'),
+      path.join(this.mediaRoot, 'models', 'checkpoints'),
       this.tempUploadsDir,
       path.join(this.mediaRoot, 'temporary', 'processing')
     ];
@@ -161,12 +171,33 @@ export class LocalFilesystemMediaStorage implements MediaStorageAdapter {
     return `derivatives/${kind}s/${derivativeId}.${cleanExt}`;
   }
 
+  buildModelWeightKey(modelArtifactId: string, ext: string): string {
+    this.validateOpaqueId(modelArtifactId);
+    const cleanExt = ext.trim().toLowerCase().replace(/^\./, '');
+    if (!MODEL_EXTENSIONS.has(cleanExt)) {
+      throw new Error(`Unsupported model artifact extension: ${ext}`);
+    }
+    return `models/weights/${modelArtifactId}.${cleanExt}`;
+  }
+
+  buildModelCheckpointKey(trainingJobId: string, ext: string): string {
+    this.validateOpaqueId(trainingJobId);
+    const cleanExt = ext.trim().toLowerCase().replace(/^\./, '');
+    if (!MODEL_EXTENSIONS.has(cleanExt)) {
+      throw new Error(`Unsupported model checkpoint extension: ${ext}`);
+    }
+    return `models/checkpoints/${trainingJobId}.${cleanExt}`;
+  }
+
   resolveAbsolutePath(storageKey: string): string {
     return this.resolveSafePath(storageKey);
   }
 
   createTempFilePath(prefix: string, ext: string): string {
-    const cleanExt = this.normalizeExtension(ext);
+    const cleanExt = ext.trim().toLowerCase().replace(/^\./, '');
+    if (!TEMP_EXTENSIONS.has(cleanExt)) {
+      throw new Error(`Unsupported temp file extension: ${ext}`);
+    }
     const safePrefix = prefix.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 32) || 'tmp';
     return path.join(
       this.mediaRoot,
@@ -431,20 +462,27 @@ export class LocalFilesystemMediaStorage implements MediaStorageAdapter {
     tempAbsolutePath: string,
     derivativeKey: string
   ): Promise<{ byteSize: number; sha256: string }> {
+    return this.promoteTempFileAtomic(tempAbsolutePath, derivativeKey);
+  }
+
+  async promoteTempFileAtomic(
+    tempAbsolutePath: string,
+    targetKey: string
+  ): Promise<{ byteSize: number; sha256: string }> {
     await this.ensureLayout();
     const resolvedTemp = path.resolve(tempAbsolutePath);
     const processingDir = path.join(this.mediaRoot, 'temporary', 'processing');
     if (!resolvedTemp.startsWith(`${processingDir}${path.sep}`)) {
-      throw new Error('Temp derivative path escapes processing directory');
+      throw new Error('Temp file path escapes processing directory');
     }
     const stat = await fs.stat(resolvedTemp);
     if (!stat.isFile() || stat.size <= 0) {
-      throw new Error('Generated derivative file is empty or missing');
+      throw new Error('Generated temp file is empty or missing');
     }
-    const dstPath = this.resolveSafePath(derivativeKey);
+    const dstPath = this.resolveSafePath(targetKey);
     await fs.mkdir(path.dirname(dstPath), { recursive: true });
     await fs.rename(resolvedTemp, dstPath);
-    return this.hashStoredFile(derivativeKey);
+    return this.hashStoredFile(targetKey);
   }
 
   async cleanupUploadStaging(uploadId: string): Promise<void> {

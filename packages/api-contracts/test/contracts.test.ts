@@ -13,6 +13,7 @@ import {
   AnnotationDraftSchema,
   AnnotationListResponseSchema,
   AnnotationRecordSchema,
+  AttachModelSignatureRequestSchema,
   AuditEventListResponseSchema,
   CalibrationProfileListResponseSchema,
   CalibrationProfileSchema,
@@ -32,6 +33,7 @@ import {
   CreateRetentionHoldRequestSchema,
   CreateReviewRequestSchema,
   CreateTrainingAuthorizationRequestSchema,
+  CreateTrainingJobRequestSchema,
   CreateUploadRequestSchema,
   CreateWorkspaceRequestSchema,
   DatasetComplianceEventSchema,
@@ -66,6 +68,7 @@ import {
   QualityAssessmentSchema,
   QualityProfileSchema,
   RegisterModelArtifactRequestSchema,
+  RegisterSigningKeyRequestSchema,
   RegisterTaskPackRequestSchema,
   ReleaseRetentionHoldRequestSchema,
   RequestDerivativeRequestSchema,
@@ -88,8 +91,11 @@ import {
   TaskPackListResponseSchema,
   TaskPackManifestSchema,
   TaskPackSummarySchema,
+  TrainedModelSummarySchema,
   TrainingAuthorizationSchema,
   TrainingDatasetVersionSchema,
+  TrainingJobSchema,
+  TrainingRunSchema,
   TransferProgressEventSchema,
   UpdateRetentionRequestSchema,
   UpdateTaskPackStatusRequestSchema,
@@ -1506,6 +1512,100 @@ describe('api-contracts TypeBox schemas', () => {
         published_at: '2026-12-08T00:00:00.000Z',
         created_at: '2026-12-08T00:00:00.000Z',
         compliance_status: statusObj
+      })
+    ).toBe(true);
+  });
+
+  it('validates P18 training job, run, signing key, and trained model contracts', () => {
+    expect(
+      Value.Check(CreateTrainingJobRequestSchema, {
+        dataset_version_id: 'dver_1',
+        architecture: 'classical_logreg_features',
+        hyperparameters: { seed: 42, epochs: 25 },
+        idempotency_key: 'train_key_1'
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(TrainingJobSchema, {
+        id: 'tjob_1',
+        workspace_id: 'ws_1',
+        project_id: 'prj_1',
+        dataset_version_id: 'dver_1',
+        architecture: 'classical_logreg_features',
+        hyperparameters: { seed: 42 },
+        resource_budget: { max_memory_mb: 2048 },
+        idempotency_key: 'train_key_1',
+        state: 'queued',
+        progress_stage: 'queued',
+        progress_percent: 0,
+        worker_id: null,
+        lease_expires_at: null,
+        checkpoint_storage_key: null,
+        cancel_requested_at: null,
+        error_code: null,
+        error_message: null,
+        requested_by_user_id: 'usr_1',
+        created_at: '2026-12-08T00:00:00.000Z',
+        started_at: null,
+        finished_at: null
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(TrainingRunSchema, {
+        id: 'trun_1',
+        training_job_id: 'tjob_1',
+        workspace_id: 'ws_1',
+        dataset_version_id: 'dver_1',
+        dataset_snapshot_sha256: 'a'.repeat(64),
+        seed: 42,
+        backend_used: 'numpy_opencv_cpu',
+        dependency_versions: { numpy: '2.5.5' },
+        epoch_metrics: [{ epoch: 1, train_loss: 0.4, train_accuracy: 0.9 }],
+        validation_metrics: { accuracy: 0.95 },
+        peak_rss_mb: 64.2,
+        artifact_storage_key: 'models/weights/mod_1.json',
+        artifact_sha256: 'b'.repeat(64),
+        created_at: '2026-12-08T00:00:00.000Z'
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(RegisterSigningKeyRequestSchema, {
+        key_id: 'ci-signing-key-1',
+        public_key_pem: '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA...\n-----END PUBLIC KEY-----',
+        owner_label: 'Lab Lead Signing Key'
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(AttachModelSignatureRequestSchema, {
+        signing_key_id: 'ci-signing-key-1',
+        signature_b64: 'dGVzdC1zaWduYXR1cmUtYjY0LXZhbHVl'
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(TrainedModelSummarySchema, {
+        id: 'mod_1',
+        name: 'quartz-logreg',
+        version: 'v1',
+        framework: 'numpy_opencv_cpu',
+        artifact_kind: 'classical_trained_model',
+        lifecycle_status: 'awaiting_approval',
+        architecture: 'classical_logreg_features',
+        training_run_id: 'trun_1',
+        dataset_version_id: 'dver_1',
+        storage_key: 'models/weights/mod_1.json',
+        sha256: 'b'.repeat(64),
+        checksum_intact: true,
+        signature_status: 'unsigned_checksum_only',
+        signing_key_id: null,
+        input_spec: { feature_dim: 51 },
+        output_spec: { classes: ['mica', 'quartz'] },
+        provenance: {},
+        created_at: '2026-12-08T00:00:00.000Z'
       })
     ).toBe(true);
   });
