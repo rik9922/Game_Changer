@@ -13,6 +13,7 @@ import type { AppDb } from './db/client.js';
 import { createRequireAuth } from './modules/auth/auth.plugin.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
 import { AuthService } from './modules/auth/auth.service.js';
+import { calibrationRoutes } from './modules/calibration/calibration.routes.js';
 import {
   createRequireDeviceAuth,
   createRequireUserOrDeviceAuth
@@ -198,6 +199,11 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
     jobService,
     requireAuth,
     workerAuthToken
+  });
+
+  await app.register(calibrationRoutes, {
+    db: deps.db,
+    requireAuth
   });
 
   if (deps.config.nodeEnv !== 'test') {

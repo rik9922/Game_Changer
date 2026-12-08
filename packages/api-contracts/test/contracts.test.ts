@@ -11,10 +11,14 @@ import {
   AnalysisJobSchema,
   AnalysisResultSchema,
   AuditEventListResponseSchema,
+  CalibrationProfileListResponseSchema,
+  CalibrationProfileSchema,
   CaptureSessionListResponseSchema,
   CaptureSessionSchema,
   CreateAnalysisJobRequestSchema,
+  CreateCalibrationProfileRequestSchema,
   CreateCaptureSessionRequestSchema,
+  CreateMeasurementRequestSchema,
   CreatePairingSessionRequestSchema,
   CreateUploadRequestSchema,
   CreateWorkspaceRequestSchema,
@@ -29,6 +33,8 @@ import {
   HealthReadyResponseSchema,
   JobEventListResponseSchema,
   LoginRequestSchema,
+  MeasurementListResponseSchema,
+  MeasurementSchema,
   MediaVerifyResponseSchema,
   NodeDiagnosticsResponseSchema,
   PairingSessionResponseSchema,
@@ -516,5 +522,101 @@ describe('api-contracts TypeBox schemas', () => {
         retryable: true
       })
     ).toBe(true);
+  });
+
+  it('validates P09 calibration profile and measurement contracts', () => {
+    expect(
+      Value.Check(CreateCalibrationProfileRequestSchema, {
+        name: 'Bench Scale 100mm',
+        method: 'reference_scale',
+        camera_mode: 'mac-webcam-1080p',
+        parameters: { reference_px: 500, reference_mm: 50 },
+        reference_target: { description: '50mm steel gauge block' }
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(CreateCalibrationProfileRequestSchema, {
+        name: 'Bad method',
+        method: 'uncalibrated_guess',
+        parameters: {},
+        reference_target: {}
+      })
+    ).toBe(false);
+
+    const profileSample = {
+      id: 'cal_1',
+      workspace_id: 'ws_1',
+      device_id: null,
+      name: 'Bench Scale 100mm',
+      version: 1,
+      supersedes_profile_id: null,
+      method: 'reference_scale',
+      camera_model: 'pinhole_brown_conrady',
+      camera_mode: 'mac-webcam-1080p',
+      parameters: { pixels_per_mm: 10 },
+      reference_target: { description: '50mm gauge block' },
+      uncertainty: { scale_relative_uncertainty: 0.005 },
+      valid_from: '2026-12-08T00:00:00.000Z',
+      valid_until: null,
+      status: 'active',
+      created_by: 'usr_1',
+      created_at: '2026-12-08T00:00:00.000Z',
+      revoked_at: null
+    };
+    expect(Value.Check(CalibrationProfileSchema, profileSample)).toBe(true);
+    expect(Value.Check(CalibrationProfileListResponseSchema, { profiles: [profileSample] })).toBe(
+      true
+    );
+
+    expect(
+      Value.Check(CreateMeasurementRequestSchema, {
+        measurement_kind: 'distance',
+        points_px: [
+          { x: 100, y: 200 },
+          { x: 350, y: 200 }
+        ],
+        calibration_profile_id: 'cal_1',
+        coplanar_verified: true
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(CreateMeasurementRequestSchema, {
+        measurement_kind: 'distance',
+        points_px: [{ x: 100, y: 200 }]
+      })
+    ).toBe(false);
+
+    const measurementSample = {
+      id: 'meas_1',
+      workspace_id: 'ws_1',
+      project_id: 'prj_1',
+      media_asset_id: null,
+      result_id: null,
+      calibration_profile_id: 'cal_1',
+      measurement_kind: 'distance',
+      label: 'Width',
+      value: 25,
+      unit: 'mm',
+      coordinate_space: 'planar_mm',
+      geometry: {
+        points_px: [
+          { x: 100, y: 200 },
+          { x: 350, y: 200 }
+        ]
+      },
+      uncertainty: { abs_uncertainty: 0.14, relative_uncertainty_pct: 0.56, unit: 'mm' },
+      provenance: { calibration_profile_id: 'cal_1', coordinate_space: 'planar_mm' },
+      method: 'reference_scale',
+      validity_status: 'valid',
+      warnings: [],
+      created_by: 'usr_1',
+      created_at: '2026-12-08T00:00:00.000Z'
+    };
+    expect(Value.Check(MeasurementSchema, measurementSample)).toBe(true);
+    expect(Value.Check(MeasurementListResponseSchema, { measurements: [measurementSample] })).toBe(
+      true
+    );
   });
 });

@@ -5,10 +5,14 @@ import type {
   AssignableWorkspaceRole,
   AuditEvent,
   AuditEventListResponse,
+  CalibrationProfile,
+  CalibrationProfileListResponse,
   CaptureSession,
   CaptureSessionListResponse,
   CreateAnalysisJobRequest,
+  CreateCalibrationProfileRequest,
   CreateCaptureSessionRequest,
+  CreateMeasurementRequest,
   CreatePairingSessionRequest,
   Device,
   DeviceListResponse,
@@ -22,6 +26,8 @@ import type {
   JobEvent,
   JobEventListResponse,
   MeResponse,
+  Measurement,
+  MeasurementListResponse,
   MediaAsset,
   MediaAssetListResponse,
   MediaVerifyResponse,
@@ -408,6 +414,59 @@ export async function retryAnalysisJob(jobId: string): Promise<AnalysisJob> {
 export async function getAnalysisResult(resultId: string): Promise<AnalysisResult> {
   const res = await requestJson<AnalysisResult>(
     `/api/v1/analysis-results/${encodeURIComponent(resultId)}`
+  );
+  return res.data;
+}
+
+export async function listCalibrationProfiles(workspaceId: string): Promise<CalibrationProfile[]> {
+  const res = await requestJson<CalibrationProfileListResponse>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/calibration-profiles`
+  );
+  return res.data.profiles;
+}
+
+export async function createCalibrationProfile(
+  workspaceId: string,
+  body: CreateCalibrationProfileRequest
+): Promise<CalibrationProfile> {
+  const res = await requestJson<CalibrationProfile>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/calibration-profiles`,
+    {
+      method: 'POST',
+      body: JSON.stringify(body)
+    }
+  );
+  return res.data;
+}
+
+export async function revokeCalibrationProfile(profileId: string): Promise<CalibrationProfile> {
+  const res = await requestJson<CalibrationProfile>(
+    `/api/v1/calibration-profiles/${encodeURIComponent(profileId)}/revoke`,
+    {
+      method: 'POST',
+      body: JSON.stringify({})
+    }
+  );
+  return res.data;
+}
+
+export async function listProjectMeasurements(projectId: string): Promise<Measurement[]> {
+  const res = await requestJson<MeasurementListResponse>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/measurements`
+  );
+  return res.data.measurements;
+}
+
+export async function createProjectMeasurement(
+  projectId: string,
+  body: CreateMeasurementRequest
+): Promise<Measurement> {
+  const res = await requestJson<Measurement>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/measurements`,
+    {
+      method: 'POST',
+      body: JSON.stringify(body)
+    }
   );
   return res.data;
 }

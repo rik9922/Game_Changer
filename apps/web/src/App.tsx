@@ -9,6 +9,7 @@ import type {
   WorkspaceMember
 } from '@camera-intel/api-contracts';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { CalibrationPanel } from './calibration/CalibrationPanel.js';
 import { CameraCapturePanel } from './camera/CameraCapturePanel.js';
 import { DevicePairingPanel } from './devices/DevicePairingPanel.js';
 import { MobileCompanionView, PAIRED_DEVICE_STORAGE_KEY } from './devices/MobileCompanionView.js';
@@ -734,9 +735,18 @@ export function App() {
         />
       )}
 
+      {user && selectedWorkspaceId && selectedProjectId && (
+        <CalibrationPanel
+          workspaceId={selectedWorkspaceId}
+          projectId={selectedProjectId}
+          assets={assets}
+          canManage={selectedWorkspace?.role !== 'viewer'}
+        />
+      )}
+
       <footer className="card muted small">
-        <strong>P08</strong> local Python vision worker runtime active · Camera calibration &
-        measurement will be added in <strong>P09</strong>.
+        <strong>P09</strong> camera calibration &amp; planar measurement active · Task Pack runtime
+        will be added in <strong>P10</strong>.
       </footer>
     </div>
   );

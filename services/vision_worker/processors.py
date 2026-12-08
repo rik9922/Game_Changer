@@ -10,6 +10,12 @@ from typing import Any
 import cv2
 import numpy as np
 
+from vision_worker.calibration import (
+    CalibrationError,
+    calibrate_charuco,
+    calibrate_checkerboard,
+    measure_planar_distance,
+)
 from vision_worker.contracts import AnalysisResultEnvelope, JobInputManifestItem
 from vision_worker.runtime_providers import detect_runtime_capabilities
 
@@ -35,6 +41,7 @@ def _analyze_single_image(
     *,
     max_pixels: int,
     min_region_area_px: int,
+    calibration: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     actual_sha = hashlib.sha256(raw_bytes).hexdigest()
     if actual_sha.lower() != manifest.sha256.lower():
@@ -108,13 +115,33 @@ def _analyze_single_image(
         h = int(stats[label_idx, cv2.CC_STAT_HEIGHT])
         cx = round(float(centroids[label_idx, 0]), 2)
         cy = round(float(centroids[label_idx, 1]), 2)
-        regions.append(
-            {
-                "bbox_px": {"x": x, "y": y, "width": w, "height": h},
-                "area_px": area,
-                "centroid_px": {"x": cx, "y": cy},
-            }
-        )
+        region_entry: dict[str, Any] = {
+            "bbox_px": {"x": x, "y": y, "width": w, "height": h},
+            "area_px": area,
+            "centroid_px": {"x": cx, "y": cy},
+        }
+        if calibration is not None:
+            width_meas = measure_planar_distance(
+                (float(x), float(y)),
+                (float(x + w), float(y)),
+                calibration=calibration,
+            )
+            height_meas = measure_planar_distance(
+                (float(x), float(y)),
+                (float(x), float(y + h)),
+                calibration=calibration,
+            )
+            if (
+                width_meas["coordinate_space"] == "planar_mm"
+                and height_meas["coordinate_space"] == "planar_mm"
+            ):
+                region_entry["bbox_mm"] = {
+                    "width_mm": width_meas["value"],
+                    "height_mm": height_meas["value"],
+                    "width_uncertainty_mm": width_meas["uncertainty"]["abs_uncertainty"],
+                    "height_uncertainty_mm": height_meas["uncertainty"]["abs_uncertainty"],
+                }
+        regions.append(region_entry)
 
     regions.sort(key=lambda item: int(item["area_px"]), reverse=True)
 
@@ -151,6 +178,8 @@ def run_baseline_inspection(
     started = time.perf_counter()
     raw_min_area = parameters.get("minimum_object_area_px", 16)
     min_area_px = max(1, int(raw_min_area)) if isinstance(raw_min_area, (int, float)) else 16
+    raw_calibration = parameters.get("calibration")
+    calibration_cfg = raw_calibration if isinstance(raw_calibration, dict) else None
 
     per_image_results: list[dict[str, Any]] = []
     all_flags: set[str] = set()
@@ -173,6 +202,7 @@ def run_baseline_inspection(
             raw_bytes,
             max_pixels=max_pixels,
             min_region_area_px=min_area_px,
+            calibration=calibration_cfg,
         )
         per_image_results.append(res)
         all_flags.update(res["quality_flags"])
@@ -182,26 +212,45 @@ def run_baseline_inspection(
     total_regions = sum(int(item["detected_region_count"]) for item in per_image_results)
     total_area_px = sum(int(item["foreground_area_px"]) for item in per_image_results)
 
+    has_planar_calibration = calibration_cfg is not None and (
+        "homography_px_to_mm" in calibration_cfg or "pixels_per_mm" in calibration_cfg
+    )
+    coordinate_space = "planar_mm" if has_planar_calibration else "pixel"
+    limitations = (
+        [
+            (
+                "Calibrated 2D planar analysis only; co-planarity with the reference plane is "
+                "operator-verified. No depth, mass, or chemical composition inferred."
+            )
+        ]
+        if has_planar_calibration
+        else [
+            (
+                "Uncalibrated 2D pixel analysis only; no physical units, depth, mass, "
+                "or chemical composition inferred."
+            )
+        ]
+    )
+
+    payload: dict[str, Any] = {
+        "coordinate_space": coordinate_space,
+        "detected_region_count": total_regions,
+        "foreground_area_px": total_area_px,
+        "minimum_object_area_px": min_area_px,
+        "items": per_image_results,
+    }
+    if has_planar_calibration and calibration_cfg is not None:
+        payload["calibration_profile_id"] = calibration_cfg.get("calibration_profile_id")
+
     return AnalysisResultEnvelope(
         schema_version="1.0",
         status="complete",
-        payload={
-            "coordinate_space": "pixel",
-            "detected_region_count": total_regions,
-            "foreground_area_px": total_area_px,
-            "minimum_object_area_px": min_area_px,
-            "items": per_image_results,
-        },
+        payload=payload,
         quality={
             "flags": sorted(all_flags),
             "input_count": len(per_image_results),
         },
-        limitations=[
-            (
-                "Uncalibrated 2D pixel analysis only; no physical units, depth, mass, "
-                "or chemical composition inferred."
-            ),
-        ],
+        limitations=limitations,
         execution={
             "algorithm_version": "opencv-baseline-0.1",
             "runtime": "python",
@@ -211,6 +260,95 @@ def run_baseline_inspection(
             "available_providers": caps.onnxruntime_providers,
             "active_provider": "CPUExecutionProvider",
             "torch_mps_available": caps.torch_mps_available,
+            "worker_id": worker_id,
+            "elapsed_ms": elapsed_ms,
+            "peak_rss_mb": get_process_rss_mb(),
+        },
+    )
+
+
+def run_calibration_check(
+    inputs: list[tuple[JobInputManifestItem, bytes]],
+    parameters: dict[str, Any],
+    *,
+    worker_id: str,
+    progress_cb: Callable[[str, int], None] | None = None,
+) -> AnalysisResultEnvelope:
+    if len(inputs) < 3:
+        raise ProcessingError(
+            "INSUFFICIENT_CALIBRATION_VIEWS",
+            "calibration-check requires at least 3 multi-view calibration target images",
+            retryable=False,
+        )
+
+    started = time.perf_counter()
+    decoded_images: list[np.ndarray[Any, np.dtype[np.uint8]]] = []
+    for idx, (manifest, raw_bytes) in enumerate(inputs):
+        if progress_cb is not None:
+            progress_cb(f"decoding_view_{idx + 1}_of_{len(inputs)}", 20 + idx * 10)
+        actual_sha = hashlib.sha256(raw_bytes).hexdigest()
+        if actual_sha.lower() != manifest.sha256.lower():
+            raise ProcessingError(
+                "INPUT_HASH_MISMATCH",
+                f"Asset {manifest.asset_id} SHA-256 mismatch against job manifest",
+                retryable=False,
+            )
+        decoded = cv2.imdecode(np.frombuffer(raw_bytes, dtype=np.uint8), cv2.IMREAD_COLOR)
+        if decoded is None or decoded.size == 0:
+            raise ProcessingError(
+                "INVALID_IMAGE_DECODE",
+                f"Asset {manifest.asset_id} could not be decoded as a valid image",
+                retryable=False,
+            )
+        decoded_images.append(np.asarray(decoded, dtype=np.uint8))
+
+    if progress_cb is not None:
+        progress_cb("calibrating_intrinsics", 80)
+
+    target_type = str(parameters.get("target_type", "checkerboard"))
+    try:
+        if target_type == "charuco":
+            cal_result = calibrate_charuco(
+                decoded_images,
+                int(parameters.get("squares_x", 5)),
+                int(parameters.get("squares_y", 7)),
+                float(parameters.get("square_length_mm", 20.0)),
+                float(parameters.get("marker_length_mm", 14.0)),
+                max_reprojection_error_px=float(parameters.get("max_reprojection_error_px", 1.5)),
+            )
+        else:
+            cal_result = calibrate_checkerboard(
+                decoded_images,
+                int(parameters.get("cols", 7)),
+                int(parameters.get("rows", 5)),
+                float(parameters.get("square_size_mm", 20.0)),
+                max_reprojection_error_px=float(parameters.get("max_reprojection_error_px", 1.5)),
+            )
+    except CalibrationError as exc:
+        raise ProcessingError(exc.error_code, exc.message, retryable=False) from exc
+
+    elapsed_ms = round((time.perf_counter() - started) * 1000.0, 2)
+    caps = detect_runtime_capabilities()
+    return AnalysisResultEnvelope(
+        schema_version="1.0",
+        status="complete",
+        payload=cal_result,
+        quality={
+            "valid_views": cal_result["valid_views"],
+            "total_views": cal_result["total_views"],
+            "reprojection_error_px": cal_result["reprojection_error_px"],
+        },
+        limitations=[
+            (
+                "Intrinsics calibration only; planar scale or homography is required "
+                "for mm measurements."
+            )
+        ],
+        execution={
+            "algorithm_version": "opencv-calibration-0.1",
+            "runtime": "python",
+            "python_version": caps.python_version,
+            "opencv_version": caps.opencv_version,
             "worker_id": worker_id,
             "elapsed_ms": elapsed_ms,
             "peak_rss_mb": get_process_rss_mb(),
@@ -233,6 +371,13 @@ def dispatch_task_pack(
             inputs,
             parameters,
             max_pixels=max_pixels,
+            worker_id=worker_id,
+            progress_cb=progress_cb,
+        )
+    if task_pack_id == "calibration-check":
+        return run_calibration_check(
+            inputs,
+            parameters,
             worker_id=worker_id,
             progress_cb=progress_cb,
         )

@@ -1,4 +1,13 @@
-import { bigint, integer, jsonb, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core';
+import {
+  bigint,
+  doublePrecision,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp
+} from 'drizzle-orm/pg-core';
 
 export const users = pgTable('users', {
   id: text('id').primaryKey(),
@@ -307,5 +316,63 @@ export const analysisResults = pgTable('analysis_results', {
   qualityJson: jsonb('quality_json').$type<Record<string, unknown>>().notNull().default({}),
   limitationsJson: jsonb('limitations_json').$type<string[]>().notNull().default([]),
   executionJson: jsonb('execution_json').$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const calibrationProfiles = pgTable('calibration_profiles', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .notNull()
+    .references(() => workspaces.id, { onDelete: 'cascade' }),
+  deviceId: text('device_id').references(() => devices.id, { onDelete: 'set null' }),
+  name: text('name').notNull(),
+  version: integer('version').notNull().default(1),
+  supersedesProfileId: text('supersedes_profile_id'),
+  method: text('method').notNull(),
+  cameraModel: text('camera_model').notNull().default('pinhole_brown_conrady'),
+  cameraMode: text('camera_mode').notNull().default('unspecified'),
+  parametersJson: jsonb('parameters_json').$type<Record<string, unknown>>().notNull().default({}),
+  referenceTargetJson: jsonb('reference_target_json')
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
+  uncertaintyJson: jsonb('uncertainty_json').$type<Record<string, unknown>>().notNull().default({}),
+  validFrom: timestamp('valid_from', { withTimezone: true }).notNull().defaultNow(),
+  validUntil: timestamp('valid_until', { withTimezone: true }),
+  status: text('status').notNull().default('active'),
+  createdBy: text('created_by')
+    .notNull()
+    .references(() => users.id, { onDelete: 'restrict' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  revokedAt: timestamp('revoked_at', { withTimezone: true })
+});
+
+export const measurements = pgTable('measurements', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .notNull()
+    .references(() => workspaces.id, { onDelete: 'cascade' }),
+  projectId: text('project_id')
+    .notNull()
+    .references(() => projects.id, { onDelete: 'cascade' }),
+  mediaAssetId: text('media_asset_id').references(() => mediaAssets.id, { onDelete: 'set null' }),
+  resultId: text('result_id').references(() => analysisResults.id, { onDelete: 'set null' }),
+  calibrationProfileId: text('calibration_profile_id').references(() => calibrationProfiles.id, {
+    onDelete: 'set null'
+  }),
+  measurementKind: text('measurement_kind').notNull(),
+  label: text('label'),
+  value: doublePrecision('value').notNull(),
+  unit: text('unit').notNull(),
+  coordinateSpace: text('coordinate_space').notNull(),
+  geometryJson: jsonb('geometry_json').$type<Record<string, unknown>>().notNull().default({}),
+  uncertaintyJson: jsonb('uncertainty_json').$type<Record<string, unknown>>().notNull().default({}),
+  provenanceJson: jsonb('provenance_json').$type<Record<string, unknown>>().notNull().default({}),
+  method: text('method').notNull(),
+  validityStatus: text('validity_status').notNull(),
+  warningsJson: jsonb('warnings_json').$type<string[]>().notNull().default([]),
+  createdBy: text('created_by')
+    .notNull()
+    .references(() => users.id, { onDelete: 'restrict' }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 });
