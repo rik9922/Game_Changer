@@ -5,3 +5,5 @@
 5674700606832095f20e1d4c56f77a75bf512888:apps/api/test/media-asset-manager.integration.test.ts:generic-api-key:1177
 5674700606832095f20e1d4c56f77a75bf512888:apps/api/test/media-asset-manager.integration.test.ts:generic-api-key:1187
 5674700606832095f20e1d4c56f77a75bf512888:apps/api/test/media-asset-manager.integration.test.ts:generic-api-key:1254
+# False positive on non-secret seeded PostgreSQL slot identifier literal ('heavy_compute_slot_0') in P18 test
+26f38c2792d5c6169f02cdd6a49246b30dee3b44:apps/api/test/training-evaluation.integration.test.ts:generic-api-key:445
