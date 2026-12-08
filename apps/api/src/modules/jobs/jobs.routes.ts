@@ -136,6 +136,8 @@ export const jobsRoutes: FastifyPluginAsync<JobsRoutesOptions> = async (fastify,
           401: ErrorEnvelopeSchema,
           403: ErrorEnvelopeSchema,
           404: ErrorEnvelopeSchema,
+          409: ErrorEnvelopeSchema,
+          422: ErrorEnvelopeSchema,
           429: ErrorEnvelopeSchema
         }
       }
@@ -357,7 +359,8 @@ export const jobsRoutes: FastifyPluginAsync<JobsRoutesOptions> = async (fastify,
           400: ErrorEnvelopeSchema,
           401: ErrorEnvelopeSchema,
           404: ErrorEnvelopeSchema,
-          409: ErrorEnvelopeSchema
+          409: ErrorEnvelopeSchema,
+          422: ErrorEnvelopeSchema
         }
       }
     },
@@ -390,7 +393,8 @@ export const jobsRoutes: FastifyPluginAsync<JobsRoutesOptions> = async (fastify,
           400: ErrorEnvelopeSchema,
           401: ErrorEnvelopeSchema,
           404: ErrorEnvelopeSchema,
-          409: ErrorEnvelopeSchema
+          409: ErrorEnvelopeSchema,
+          422: ErrorEnvelopeSchema
         }
       }
     },
@@ -411,7 +415,8 @@ export const jobsRoutes: FastifyPluginAsync<JobsRoutesOptions> = async (fastify,
           400: ErrorEnvelopeSchema,
           401: ErrorEnvelopeSchema,
           404: ErrorEnvelopeSchema,
-          409: ErrorEnvelopeSchema
+          409: ErrorEnvelopeSchema,
+          422: ErrorEnvelopeSchema
         }
       }
     },

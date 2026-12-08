@@ -366,24 +366,14 @@ def dispatch_task_pack(
     worker_id: str,
     progress_cb: Callable[[str, int], None] | None = None,
 ) -> AnalysisResultEnvelope:
-    if task_pack_id == "baseline-inspection":
-        return run_baseline_inspection(
-            inputs,
-            parameters,
-            max_pixels=max_pixels,
-            worker_id=worker_id,
-            progress_cb=progress_cb,
-        )
-    if task_pack_id == "calibration-check":
-        return run_calibration_check(
-            inputs,
-            parameters,
-            worker_id=worker_id,
-            progress_cb=progress_cb,
-        )
+    from vision_worker.adapters import execute_trusted_task_pack
 
-    raise ProcessingError(
-        "UNSUPPORTED_TASK_PACK",
-        f"Task Pack '{task_pack_id}@{task_pack_version}' is not registered in this worker runtime",
-        retryable=False,
+    return execute_trusted_task_pack(
+        task_pack_id,
+        task_pack_version,
+        inputs,
+        parameters,
+        max_pixels=max_pixels,
+        worker_id=worker_id,
+        progress_cb=progress_cb,
     )

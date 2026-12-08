@@ -230,6 +230,62 @@ export const deviceSessions = pgTable('device_sessions', {
   lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow()
 });
 
+export const taskPacks = pgTable('task_packs', {
+  id: text('id').primaryKey(),
+  displayName: text('display_name').notNull(),
+  description: text('description').notNull().default(''),
+  domain: text('domain').notNull(),
+  publisher: text('publisher').notNull().default('local-platform'),
+  currentStatus: text('current_status').notNull().default('enabled'),
+  createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const taskPackVersions = pgTable('task_pack_versions', {
+  id: text('id').primaryKey(),
+  taskPackId: text('task_pack_id')
+    .notNull()
+    .references(() => taskPacks.id, { onDelete: 'cascade' }),
+  version: text('version').notNull(),
+  manifestVersion: text('manifest_version').notNull().default('1'),
+  manifestJson: jsonb('manifest_json').$type<Record<string, unknown>>().notNull(),
+  manifestSha256: text('manifest_sha256').notNull(),
+  parametersSchemaJson: jsonb('parameters_schema_json')
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
+  resultSchemaJson: jsonb('result_schema_json')
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
+  compatibilityJson: jsonb('compatibility_json')
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
+  licenceJson: jsonb('licence_json').$type<Record<string, unknown>>().notNull().default({}),
+  status: text('status').notNull().default('enabled'),
+  publishedBy: text('published_by').references(() => users.id, { onDelete: 'set null' }),
+  publishedAt: timestamp('published_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const modelArtifacts = pgTable('model_artifacts', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  version: text('version').notNull(),
+  framework: text('framework').notNull(),
+  storageKey: text('storage_key'),
+  sha256: text('sha256').notNull(),
+  licenceJson: jsonb('licence_json').$type<Record<string, unknown>>().notNull().default({}),
+  provenanceJson: jsonb('provenance_json').$type<Record<string, unknown>>().notNull().default({}),
+  runtimeRequirementsJson: jsonb('runtime_requirements_json')
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
+  status: text('status').notNull().default('active'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});
+
 export const analysisJobs = pgTable('analysis_jobs', {
   id: text('id').primaryKey(),
   workspaceId: text('workspace_id')
@@ -240,6 +296,10 @@ export const analysisJobs = pgTable('analysis_jobs', {
     .references(() => projects.id, { onDelete: 'cascade' }),
   taskPackId: text('task_pack_id').notNull(),
   taskPackVersion: text('task_pack_version').notNull(),
+  taskPackVersionId: text('task_pack_version_id').references(() => taskPackVersions.id, {
+    onDelete: 'restrict'
+  }),
+  manifestSha256: text('manifest_sha256'),
   requestedBy: text('requested_by')
     .notNull()
     .references(() => users.id, { onDelete: 'restrict' }),

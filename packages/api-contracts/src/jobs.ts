@@ -45,6 +45,8 @@ export const AnalysisJobSchema = Type.Object({
   project_id: Type.String(),
   task_pack_id: Type.String(),
   task_pack_version: Type.String(),
+  task_pack_version_id: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+  manifest_sha256: Type.Optional(Type.Union([Type.String(), Type.Null()])),
   requested_by: Type.String(),
   idempotency_key: Type.Union([Type.String(), Type.Null()]),
   state: JobStateSchema,

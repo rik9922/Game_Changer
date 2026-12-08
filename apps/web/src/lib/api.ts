@@ -31,11 +31,19 @@ import type {
   MediaAsset,
   MediaAssetListResponse,
   MediaVerifyResponse,
+  ModelArtifact,
+  ModelArtifactListResponse,
   NodeSummaryResponse,
   PairingSessionResponse,
   Project,
   ProjectListResponse,
+  RegisterTaskPackRequest,
   SessionResponse,
+  TaskPackListResponse,
+  TaskPackStatus,
+  TaskPackSummary,
+  TaskPackVersion,
+  TaskPackVersionListResponse,
   Workspace,
   WorkspaceListResponse,
   WorkspaceMember,
@@ -469,4 +477,50 @@ export async function createProjectMeasurement(
     }
   );
   return res.data;
+}
+
+export async function listTaskPacks(): Promise<TaskPackSummary[]> {
+  const res = await requestJson<TaskPackListResponse>('/api/v1/task-packs');
+  return res.data.task_packs;
+}
+
+export async function listTaskPackVersions(taskPackId: string): Promise<TaskPackVersion[]> {
+  const res = await requestJson<TaskPackVersionListResponse>(
+    `/api/v1/task-packs/${encodeURIComponent(taskPackId)}/versions`
+  );
+  return res.data.versions;
+}
+
+export async function registerTaskPack(
+  workspaceId: string,
+  body: RegisterTaskPackRequest
+): Promise<TaskPackVersion> {
+  const res = await requestJson<TaskPackVersion>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/task-packs`,
+    {
+      method: 'POST',
+      body: JSON.stringify(body)
+    }
+  );
+  return res.data;
+}
+
+export async function updateTaskPackStatus(
+  workspaceId: string,
+  taskPackId: string,
+  status: TaskPackStatus
+): Promise<TaskPackSummary> {
+  const res = await requestJson<TaskPackSummary>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/task-packs/${encodeURIComponent(taskPackId)}/status`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ status })
+    }
+  );
+  return res.data;
+}
+
+export async function listModelArtifacts(): Promise<ModelArtifact[]> {
+  const res = await requestJson<ModelArtifactListResponse>('/api/v1/models');
+  return res.data.models;
 }

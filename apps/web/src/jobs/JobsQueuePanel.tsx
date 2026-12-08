@@ -2,7 +2,8 @@ import type {
   AnalysisJob,
   AnalysisResult,
   JobEvent,
-  MediaAsset
+  MediaAsset,
+  TaskPackSummary
 } from '@camera-intel/api-contracts';
 import { type FormEvent, useCallback, useEffect, useId, useState } from 'react';
 import {
@@ -20,6 +21,7 @@ export interface JobsQueuePanelProps {
   assets: MediaAsset[];
   canSubmitJobs: boolean;
   refreshSignal?: number;
+  taskPacks?: TaskPackSummary[];
 }
 
 function getErrorText(err: unknown): string {
@@ -45,7 +47,8 @@ export function JobsQueuePanel({
   projectId,
   assets,
   canSubmitJobs,
-  refreshSignal = 0
+  refreshSignal = 0,
+  taskPacks
 }: JobsQueuePanelProps) {
   const packInputId = useId();
   const [jobs, setJobs] = useState<AnalysisJob[]>([]);
@@ -215,13 +218,29 @@ export function JobsQueuePanel({
         <form className="form" onSubmit={(e) => void handleSubmitJob(e)}>
           <div className="camera-select-group">
             <label htmlFor={packInputId}>Task Pack (baseline workflow identifier)</label>
-            <input
-              id={packInputId}
-              type="text"
-              value={taskPackId}
-              onChange={(e) => setTaskPackId(e.target.value)}
-              required
-            />
+            {taskPacks && taskPacks.length > 0 ? (
+              <select
+                id={packInputId}
+                value={taskPackId}
+                onChange={(e) => setTaskPackId(e.target.value)}
+              >
+                {taskPacks
+                  .filter((p) => p.current_status === 'enabled')
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.display_name} ({p.id}@{p.latest_version?.version ?? '0.1.0'})
+                    </option>
+                  ))}
+              </select>
+            ) : (
+              <input
+                id={packInputId}
+                type="text"
+                value={taskPackId}
+                onChange={(e) => setTaskPackId(e.target.value)}
+                required
+              />
+            )}
           </div>
 
           <div>
@@ -280,7 +299,9 @@ export function JobsQueuePanel({
                     <div>
                       <strong>{job.task_pack_id}</strong>{' '}
                       <span className="muted small">
-                        v{job.task_pack_version} · {job.id}
+                        v{job.task_pack_version}
+                        {job.manifest_sha256 ? ` (${job.manifest_sha256.slice(0, 10)})` : ''} ·{' '}
+                        {job.id}
                       </span>
                     </div>
                     <div className="inline-actions">
@@ -357,10 +378,20 @@ export function JobsQueuePanel({
                         <strong>Result Status:</strong> {result.status} ·{' '}
                         <span className="muted small">{result.id}</span>
                       </div>
-                      <div className="muted small">
-                        Regions detected: {String(result.payload.detected_region_count ?? 0)} ·
-                        Coordinate space: {String(result.payload.coordinate_space ?? 'pixel')}
-                      </div>
+                      {typeof result.payload.detected_region_count === 'number' && (
+                        <div className="muted small">
+                          Regions detected: {String(result.payload.detected_region_count)} ·
+                          Coordinate space: {String(result.payload.coordinate_space ?? 'pixel')}
+                        </div>
+                      )}
+                      {typeof result.payload.detected_region_count !== 'number' && (
+                        <pre
+                          className="muted small"
+                          style={{ overflowX: 'auto', margin: '0.25rem 0', whiteSpace: 'pre-wrap' }}
+                        >
+                          {JSON.stringify(result.payload, null, 2)}
+                        </pre>
+                      )}
                       <div className="muted small">
                         Quality flags:{' '}
                         {Array.isArray(result.quality.flags) && result.quality.flags.length > 0
@@ -376,6 +407,9 @@ export function JobsQueuePanel({
                         Execution: {String(result.execution.algorithm_version ?? 'unknown')} ·{' '}
                         {String(result.execution.active_provider ?? 'CPU')} ·{' '}
                         {String(result.execution.elapsed_ms ?? '?')} ms
+                        {typeof result.execution.manifest_sha256 === 'string'
+                          ? ` · manifest_sha256:${result.execution.manifest_sha256.slice(0, 12)}`
+                          : ''}
                       </div>
                     </div>
                   )}

@@ -1,0 +1,54 @@
+{
+  "manifest_version": "1",
+  "id": "baseline-inspection",
+  "version": "0.1.0",
+  "display_name": "Baseline Classical Inspection",
+  "description": "General-purpose classical OpenCV thresholding, morphology, connected components, and optional planar calibration projection.",
+  "domain": "general",
+  "publisher": "camera-intel-platform",
+  "intended_use": [
+    "Foreground region segmentation and counting on controlled studio/bench captures",
+    "Image quality diagnostics (resolution, luminance, blur variance)"
+  ],
+  "non_goals": [
+    "Material or chemical composition identification",
+    "Mass estimation or 3D thickness from uncalibrated 2D imagery"
+  ],
+  "inputs": {
+    "media": ["image/png", "image/jpeg", "image/webp"],
+    "min_images": 1,
+    "max_images": 10
+  },
+  "parameters_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "minimum_object_area_px": { "type": "integer", "minimum": 1, "maximum": 100000 },
+      "calibration": { "type": "object", "additionalProperties": true }
+    }
+  },
+  "result_schema": {
+    "type": "object",
+    "additionalProperties": true
+  },
+  "execution": {
+    "adapter": "opencv_baseline",
+    "max_runtime_seconds": 300,
+    "max_memory_mb": 2048,
+    "cancellation_supported": true
+  },
+  "requirements": {
+    "calibration": "optional_for_pixel_geometry",
+    "network": false,
+    "min_platform_version": "0.1.0"
+  },
+  "model_references": [{ "name": "opencv-baseline-algorithm", "version": "0.1.0" }],
+  "licence": {
+    "pack": "MIT",
+    "third_party_notices": ["OpenCV (Apache-2.0)", "NumPy (BSD-3-Clause)"]
+  },
+  "limitations": [
+    "2D projected view only; touching or occluded objects may merge into single components.",
+    "Physical mm units require an active co-planar calibration profile."
+  ]
+}

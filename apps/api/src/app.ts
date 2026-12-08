@@ -27,6 +27,8 @@ import { captureSessionRoutes } from './modules/media/capture-sessions.routes.js
 import { mediaRoutes } from './modules/media/media.routes.js';
 import { UploadConcurrencyLimiter } from './modules/media/upload-concurrency.js';
 import { projectRoutes } from './modules/projects/projects.routes.js';
+import { taskPackRoutes } from './modules/task-packs/task-packs.routes.js';
+import { TaskPackService } from './modules/task-packs/task-packs.service.js';
 import { workspaceRoutes } from './modules/workspaces/workspaces.routes.js';
 import type { MediaStorageAdapter } from './storage/media-storage.js';
 
@@ -131,11 +133,18 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
   const requireUserOrDeviceAuth = createRequireUserOrDeviceAuth(requireAuth, requireDeviceAuth);
   const transferHub = new TransferEventHub();
   const concurrencyLimiter = new UploadConcurrencyLimiter(deps.maxConcurrentChunkWrites ?? 4);
-  const jobService = new JobOrchestrationService(deps.db, transferHub, {
-    maxActivePerWorkspace: deps.maxActiveJobsPerWorkspace,
-    maxActiveTotal: deps.maxActiveJobsTotal,
-    retryBaseDelayMs: deps.jobRetryBaseDelayMs
-  });
+  const taskPackService = new TaskPackService(deps.db);
+  await taskPackService.syncBuiltInPacks();
+  const jobService = new JobOrchestrationService(
+    deps.db,
+    transferHub,
+    {
+      maxActivePerWorkspace: deps.maxActiveJobsPerWorkspace,
+      maxActiveTotal: deps.maxActiveJobsTotal,
+      retryBaseDelayMs: deps.jobRetryBaseDelayMs
+    },
+    taskPackService
+  );
   const envWorkerToken = process.env.WORKER_AUTH_TOKEN?.trim();
   const workerAuthToken =
     deps.workerAuthToken ??
@@ -203,6 +212,12 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
 
   await app.register(calibrationRoutes, {
     db: deps.db,
+    requireAuth
+  });
+
+  await app.register(taskPackRoutes, {
+    db: deps.db,
+    taskPackService,
     requireAuth
   });
 

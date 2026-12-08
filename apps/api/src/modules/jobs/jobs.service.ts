@@ -23,6 +23,7 @@ import {
   mediaAssets
 } from '../../db/schema.js';
 import type { TransferEventHub } from '../devices/transfer-events.js';
+import type { TaskPackService } from '../task-packs/task-packs.service.js';
 import {
   ACTIVE_JOB_STATES,
   assertValidJobTransition,
@@ -47,6 +48,8 @@ function serializeJob(
     project_id: row.projectId,
     task_pack_id: row.taskPackId,
     task_pack_version: row.taskPackVersion,
+    task_pack_version_id: row.taskPackVersionId,
+    manifest_sha256: row.manifestSha256,
     requested_by: row.requestedBy,
     idempotency_key: row.idempotencyKey,
     state: row.state as JobState,
@@ -157,7 +160,8 @@ export class JobOrchestrationService {
   constructor(
     private readonly db: AppDb,
     private readonly transferHub?: TransferEventHub,
-    opts?: JobOrchestrationOptions
+    opts?: JobOrchestrationOptions,
+    private readonly taskPackService?: TaskPackService
   ) {
     this.maxActivePerWorkspace = opts?.maxActivePerWorkspace ?? 50;
     this.maxActiveTotal = opts?.maxActiveTotal ?? 100;
@@ -287,6 +291,17 @@ export class JobOrchestrationService {
       };
     });
 
+    const requestedTimeout = input.body.timeout_seconds ?? 300;
+    const resolvedPack = this.taskPackService
+      ? await this.taskPackService.resolveForJobSubmission({
+          taskPackId: input.body.task_pack_id.trim(),
+          taskPackVersion: input.body.task_pack_version.trim(),
+          inputMimeTypes: manifest.map((item) => item.mime_type),
+          parameters: input.body.parameters ?? {},
+          requestedTimeoutSeconds: requestedTimeout
+        })
+      : null;
+
     const jobId = `job_${crypto.randomUUID()}`;
     const now = new Date();
 
@@ -300,6 +315,8 @@ export class JobOrchestrationService {
             projectId: input.projectId,
             taskPackId: input.body.task_pack_id.trim(),
             taskPackVersion: input.body.task_pack_version.trim(),
+            taskPackVersionId: resolvedPack?.taskPackVersionId ?? null,
+            manifestSha256: resolvedPack?.manifestSha256 ?? null,
             requestedBy: input.requestedBy,
             idempotencyKey,
             state: 'queued',
@@ -309,7 +326,7 @@ export class JobOrchestrationService {
             progressStage: 'queued',
             progressPercent: 0,
             nextRunAt: now,
-            timeoutSeconds: input.body.timeout_seconds ?? 300,
+            timeoutSeconds: resolvedPack?.effectiveTimeoutSeconds ?? requestedTimeout,
             attempt: 0,
             maxAttempts: input.body.max_attempts ?? 3,
             createdAt: now
@@ -743,6 +760,19 @@ export class JobOrchestrationService {
       }
       assertValidJobTransition('running', 'succeeded');
 
+      if (this.taskPackService && job.taskPackVersionId) {
+        await this.taskPackService.validateWorkerResultPayload(
+          job.taskPackVersionId,
+          body.result.payload
+        );
+      }
+
+      const executionProvenance: Record<string, unknown> = {
+        ...body.result.execution,
+        ...(job.taskPackVersionId ? { task_pack_version_id: job.taskPackVersionId } : {}),
+        ...(job.manifestSha256 ? { manifest_sha256: job.manifestSha256 } : {})
+      };
+
       const [insertedResult] = await tx
         .insert(analysisResults)
         .values({
@@ -755,7 +785,7 @@ export class JobOrchestrationService {
           payloadJson: body.result.payload,
           qualityJson: body.result.quality ?? {},
           limitationsJson: body.result.limitations ?? [],
-          executionJson: body.result.execution,
+          executionJson: executionProvenance,
           createdAt: now
         })
         .returning();

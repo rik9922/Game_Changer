@@ -36,9 +36,17 @@ import {
   MeasurementListResponseSchema,
   MeasurementSchema,
   MediaVerifyResponseSchema,
+  ModelArtifactListResponseSchema,
+  ModelArtifactSchema,
   NodeDiagnosticsResponseSchema,
   PairingSessionResponseSchema,
+  RegisterModelArtifactRequestSchema,
+  RegisterTaskPackRequestSchema,
+  TaskPackListResponseSchema,
+  TaskPackManifestSchema,
+  TaskPackSummarySchema,
   TransferProgressEventSchema,
+  UpdateTaskPackStatusRequestSchema,
   UpdateWorkspaceMemberRoleRequestSchema,
   WorkerClaimJobRequestSchema,
   WorkerClaimJobResponseSchema,
@@ -618,5 +626,86 @@ describe('api-contracts TypeBox schemas', () => {
     expect(Value.Check(MeasurementListResponseSchema, { measurements: [measurementSample] })).toBe(
       true
     );
+  });
+
+  it('validates P10 task pack manifest, version, and model artifact contracts', () => {
+    const manifest = {
+      manifest_version: '1',
+      id: 'sample-color-stats',
+      version: '0.1.0',
+      display_name: 'Sample Color Stats',
+      domain: 'diagnostics',
+      intended_use: ['Pixel histogram diagnostics'],
+      non_goals: ['Colorimetry'],
+      inputs: { media: ['image/png'], min_images: 1, max_images: 5 },
+      parameters_schema: { type: 'object' },
+      result_schema: { type: 'object' },
+      execution: {
+        adapter: 'sample_color_histogram',
+        max_runtime_seconds: 60,
+        max_memory_mb: 1024,
+        cancellation_supported: true
+      },
+      requirements: {
+        calibration: 'none',
+        network: false,
+        min_platform_version: '0.1.0'
+      },
+      licence: { pack: 'MIT' },
+      limitations: ['Relative pixel stats only']
+    };
+    expect(Value.Check(TaskPackManifestSchema, manifest)).toBe(true);
+    expect(Value.Check(RegisterTaskPackRequestSchema, { manifest })).toBe(true);
+    expect(Value.Check(UpdateTaskPackStatusRequestSchema, { status: 'disabled' })).toBe(true);
+    expect(Value.Check(UpdateTaskPackStatusRequestSchema, { status: 'deleted' })).toBe(false);
+
+    const versionSample = {
+      id: 'tpv_1',
+      task_pack_id: 'sample-color-stats',
+      version: '0.1.0',
+      manifest_version: '1',
+      manifest_sha256: 'a'.repeat(64),
+      manifest,
+      parameters_schema: manifest.parameters_schema,
+      result_schema: manifest.result_schema,
+      compatibility: { network: false },
+      licence: manifest.licence,
+      status: 'enabled',
+      published_by: null,
+      published_at: '2026-12-08T00:00:00.000Z'
+    };
+    const packSample = {
+      id: 'sample-color-stats',
+      display_name: 'Sample Color Stats',
+      description: 'Diagnostics',
+      domain: 'diagnostics',
+      publisher: 'camera-intel-platform',
+      current_status: 'enabled',
+      latest_version: versionSample,
+      created_at: '2026-12-08T00:00:00.000Z',
+      updated_at: '2026-12-08T00:00:00.000Z'
+    };
+    expect(Value.Check(TaskPackSummarySchema, packSample)).toBe(true);
+    expect(Value.Check(TaskPackListResponseSchema, { task_packs: [packSample] })).toBe(true);
+
+    const modelReq = {
+      name: 'sample-color-histogram-adapter',
+      version: '0.1.0',
+      framework: 'opencv-cpu',
+      sha256: 'b'.repeat(64),
+      licence: { spdx: 'MIT' },
+      provenance: { source: 'built-in' }
+    };
+    expect(Value.Check(RegisterModelArtifactRequestSchema, modelReq)).toBe(true);
+    const modelSample = {
+      id: 'mdl_1',
+      ...modelReq,
+      storage_key: null,
+      runtime_requirements: {},
+      status: 'active',
+      created_at: '2026-12-08T00:00:00.000Z'
+    };
+    expect(Value.Check(ModelArtifactSchema, modelSample)).toBe(true);
+    expect(Value.Check(ModelArtifactListResponseSchema, { models: [modelSample] })).toBe(true);
   });
 });

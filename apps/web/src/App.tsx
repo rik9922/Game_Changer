@@ -5,6 +5,7 @@ import type {
   MediaAsset,
   NodeSummaryResponse,
   Project,
+  TaskPackSummary,
   Workspace,
   WorkspaceMember
 } from '@camera-intel/api-contracts';
@@ -24,6 +25,7 @@ import {
   getCurrentSession,
   listProjectAssets,
   listProjects,
+  listTaskPacks,
   listWorkspaceMembers,
   listWorkspaces,
   login,
@@ -32,6 +34,7 @@ import {
   uploadProjectFile,
   verifyAssetIntegrity
 } from './lib/api.js';
+import { TaskPacksPanel } from './task-packs/TaskPacksPanel.js';
 
 function formatBytes(bytes: number): string {
   if (bytes <= 0) return '0 B';
@@ -105,6 +108,7 @@ export function App() {
   const [newMemberRole, setNewMemberRole] = useState<AssignableWorkspaceRole>('member');
   const [addingMember, setAddingMember] = useState(false);
   const [jobsRefreshSignal, setJobsRefreshSignal] = useState(0);
+  const [taskPacks, setTaskPacks] = useState<TaskPackSummary[]>([]);
 
   const loadHealth = useCallback(async () => {
     setHealthLoading(true);
@@ -219,9 +223,23 @@ export function App() {
     void loadSession();
   }, [loadHealth, loadSession]);
 
+  const loadTaskPacks = useCallback(async () => {
+    if (!user) {
+      setTaskPacks([]);
+      return;
+    }
+    try {
+      const packs = await listTaskPacks();
+      setTaskPacks(packs);
+    } catch {
+      // Keep previous list if registry refresh momentarily fails
+    }
+  }, [user]);
+
   useEffect(() => {
     void loadWorkspaces();
-  }, [loadWorkspaces]);
+    void loadTaskPacks();
+  }, [loadTaskPacks, loadWorkspaces]);
 
   useEffect(() => {
     void loadProjects(selectedWorkspaceId);
@@ -732,6 +750,15 @@ export function App() {
           assets={assets}
           canSubmitJobs={selectedWorkspace?.role !== 'viewer'}
           refreshSignal={jobsRefreshSignal}
+          taskPacks={taskPacks}
+        />
+      )}
+
+      {user && selectedWorkspaceId && (
+        <TaskPacksPanel
+          workspaceId={selectedWorkspaceId}
+          canManage={selectedWorkspace?.role === 'owner' || selectedWorkspace?.role === 'admin'}
+          onPacksChanged={() => void loadTaskPacks()}
         />
       )}
 
@@ -745,8 +772,8 @@ export function App() {
       )}
 
       <footer className="card muted small">
-        <strong>P09</strong> camera calibration &amp; planar measurement active · Task Pack runtime
-        will be added in <strong>P10</strong>.
+        <strong>P10</strong> declarative Task Pack runtime active · Particle &amp; material
+        inspection will be added in <strong>P11</strong>.
       </footer>
     </div>
   );
