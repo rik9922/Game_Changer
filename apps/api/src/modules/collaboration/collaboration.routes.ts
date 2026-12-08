@@ -807,6 +807,9 @@ export const collaborationRoutes: FastifyPluginAsync<CollaborationRoutesOptions>
     '/api/v1/workspaces/:workspaceId/sync/batch',
     {
       preHandler: opts.requireAuth,
+      config: {
+        rateLimit: { max: 60, timeWindow: '1 minute' }
+      },
       schema: {
         params: Type.Object({ workspaceId: Type.String({ minLength: 1 }) }),
         body: OfflineSyncBatchRequestSchema,

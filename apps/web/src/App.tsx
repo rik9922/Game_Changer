@@ -790,8 +790,8 @@ export function App() {
       )}
 
       <footer className="card muted small">
-        <strong>P13</strong> collaboration &amp; offline synchronisation active · Security,
-        packaging &amp; release will be completed in <strong>P14</strong>.
+        <strong>v0.1.0 (P14 Release Candidate)</strong> · Local-first visual intelligence platform (
+        <code>M00</code>–<code>M14</code>).
       </footer>
     </div>
   );

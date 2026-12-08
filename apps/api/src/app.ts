@@ -78,6 +78,11 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
 
   app.addHook('onSend', async (request, reply) => {
     reply.header('x-request-id', request.id);
+    reply.header('x-content-type-options', 'nosniff');
+    reply.header('x-frame-options', 'DENY');
+    reply.header('referrer-policy', 'no-referrer');
+    reply.header('permissions-policy', 'camera=(self), microphone=(), geolocation=()');
+    reply.header('cross-origin-resource-policy', 'same-site');
   });
 
   await app.register(cookie);

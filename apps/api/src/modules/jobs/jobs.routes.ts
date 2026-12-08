@@ -126,6 +126,9 @@ export const jobsRoutes: FastifyPluginAsync<JobsRoutesOptions> = async (fastify,
     '/api/v1/projects/:projectId/analysis-jobs',
     {
       preHandler: opts.requireAuth,
+      config: {
+        rateLimit: { max: 60, timeWindow: '1 minute' }
+      },
       schema: {
         params: Type.Object({ projectId: Type.String({ minLength: 1 }) }),
         body: CreateAnalysisJobRequestSchema,

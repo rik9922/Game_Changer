@@ -264,6 +264,9 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
     '/api/v1/projects/:projectId/uploads',
     {
       preHandler: actorPreHandler,
+      config: {
+        rateLimit: { max: 60, timeWindow: '1 minute' }
+      },
       schema: {
         params: Type.Object({ projectId: Type.String({ minLength: 1 }) }),
         body: CreateUploadRequestSchema,

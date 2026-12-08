@@ -571,6 +571,9 @@ export const reviewsExportsRoutes: FastifyPluginAsync<ReviewsExportsRoutesOption
     '/api/v1/exports',
     {
       preHandler: opts.requireAuth,
+      config: {
+        rateLimit: { max: 60, timeWindow: '1 minute' }
+      },
       schema: {
         body: CreateExportRequestSchema,
         response: {
@@ -775,12 +778,20 @@ export const reviewsExportsRoutes: FastifyPluginAsync<ReviewsExportsRoutesOption
       });
 
       const filename = `${artifact.id}.${artifact.format}`;
-      return reply
+      reply
         .header('Content-Type', artifact.mimeType)
         .header('Content-Disposition', `attachment; filename="${filename}"`)
         .header('X-Export-Sha256', artifact.sha256)
-        .header('Cache-Control', 'no-store')
-        .send(buffer);
+        .header('Cache-Control', 'no-store');
+
+      if (artifact.format === 'html') {
+        reply.header(
+          'Content-Security-Policy',
+          "default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'none'"
+        );
+      }
+
+      return reply.send(buffer);
     }
   );
 };

@@ -32,13 +32,15 @@
     "backup": "bash scripts/db/backup.sh",
     "restore:verify": "bash scripts/db/restore-verify.sh",
     "health": "bash scripts/dev/health.sh",
-    "security:secrets": "gitleaks detect --no-banner --source ."
+    "security:secrets": "gitleaks detect --no-banner --source .",
+    "security:full": "just security-full",
+    "sbom": "node scripts/release/generate-sbom-and-licences.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "^1.9.4",
     "@types/node": "^22.15.0",
     "tsx": "^4.19.3",
     "typescript": "^5.8.2",
-    "vitest": "^3.1.1"
+    "vitest": "^4.1.12"
   }
 }

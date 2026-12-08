@@ -1,10 +1,25 @@
-# Game_Changer — Camera Intelligence Ecosystem (Baseline v1.0)
+# Camera Intelligence Platform (`v0.1.0` Release Candidate)
 
-**Status:** Provisional baseline, approved for research and proof-of-concept work only  
-**Date:** 7 December 2026  
+**Status:** All engineering phases `P00`–`P14` (`M00`–`M14`) implemented and verified locally (`P14` pending owner release acceptance)  
+**Date:** 8 December 2026  
 **Budget constraint:** ₹0 mandatory infrastructure spend  
 **Initial hardware:** Apple-silicon MacBook Air M5, 16 GB unified memory, 512 GB storage; laptop and mobile-device cameras  
 **Product direction:** Camera-first, local-first, edge-native visual intelligence ecosystem
+
+## Quick Start & Release Documentation
+
+```bash
+bash scripts/release/install-and-verify.sh
+pnpm db:seed
+./scripts/dev/start.sh && ./scripts/dev/start-worker.sh
+pnpm --filter @camera-intel/web dev --port 5173
+```
+
+- [Release Notes (`v0.1.0`)](docs/release/RELEASE_NOTES_v0.1.0.md)
+- [Installation & Upgrade Guide](docs/release/INSTALLATION_AND_UPGRADE_GUIDE.md)
+- [Security & Threat Model Review](docs/release/SECURITY_AND_THREAT_MODEL_REVIEW.md)
+- [Dependency & Licence Audit](docs/release/LICENCE_AUDIT.md) · [CycloneDX SBOM](docs/release/SBOM.cdx.json)
+- [Target-Machine Performance & Thermal Benchmark](docs/release/PERFORMANCE_AND_THERMAL_BENCHMARK.md)
 
 ## Purpose
 
