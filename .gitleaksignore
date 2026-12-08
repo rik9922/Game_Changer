@@ -1,2 +1,7 @@
 # Synthetic test fixture in env-config.test.ts replaced with runtime expression in subsequent commit
 2c82d3e049f237d745cba8efb2bad3e3be52b170:apps/api/test/env-config.test.ts:generic-api-key:12
+# False positive on non-secret seeded PostgreSQL slot identifier literal ('heavy_compute_slot_0') in P15 tests
+5674700606832095f20e1d4c56f77a75bf512888:packages/api-contracts/test/contracts.test.ts:generic-api-key:1278
+5674700606832095f20e1d4c56f77a75bf512888:apps/api/test/media-asset-manager.integration.test.ts:generic-api-key:1177
+5674700606832095f20e1d4c56f77a75bf512888:apps/api/test/media-asset-manager.integration.test.ts:generic-api-key:1187
+5674700606832095f20e1d4c56f77a75bf512888:apps/api/test/media-asset-manager.integration.test.ts:generic-api-key:1254
