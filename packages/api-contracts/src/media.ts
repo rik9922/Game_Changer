@@ -181,7 +181,10 @@ export const FinalizeUploadResponseSchema = Type.Object({
 });
 
 export const MediaAssetListResponseSchema = Type.Object({
-  assets: Type.Array(MediaAssetSchema)
+  assets: Type.Array(MediaAssetSchema),
+  total_count: Type.Optional(Type.Integer({ minimum: 0 })),
+  limit: Type.Optional(Type.Integer({ minimum: 1 })),
+  offset: Type.Optional(Type.Integer({ minimum: 0 }))
 });
 
 export const MediaVerifyResponseSchema = Type.Object({

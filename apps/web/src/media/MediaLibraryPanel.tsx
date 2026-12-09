@@ -3,12 +3,13 @@ import type {
   HoldKind,
   MediaAsset,
   MediaDerivative,
+  MediaVerifyResponse,
   RetentionEvent,
   RetentionHold,
   RetentionMode,
   WorkspaceRole
 } from '@camera-intel/api-contracts';
-import { type FormEvent, useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useId, useState } from 'react';
 import {
   cancelAssetDerivative,
   checkAssetDeletion,
@@ -17,12 +18,13 @@ import {
   listAssetDerivatives,
   listAssetHolds,
   listAssetRetentionEvents,
-  listProjectAssets,
+  listProjectAssetsPage,
   releaseAssetHold,
   restoreMediaAsset,
   retryAssetDerivative,
   safeDeleteAsset,
   updateAssetRetention,
+  verifyAssetIntegrity,
   verifyAssetStructure
 } from '../lib/api.js';
 
@@ -59,11 +61,17 @@ export function MediaLibraryPanel({
   refreshSignal,
   onAssetsChanged
 }: MediaLibraryPanelProps) {
+  const PAGE_LIMIT = 12;
   const uid = useId();
   const [assets, setAssets] = useState<MediaAsset[]>([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [offset, setOffset] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [integrityCheckResult, setIntegrityCheckResult] = useState<MediaVerifyResponse | null>(
+    null
+  );
 
   const [searchQuery, setSearchQuery] = useState('');
   const [verificationFilter, setVerificationFilter] = useState('all');
@@ -93,18 +101,26 @@ export function MediaLibraryPanel({
     setLoading(true);
     setError(null);
     try {
-      const list = await listProjectAssets(projectId, includeDeleted);
-      setAssets(list);
+      const page = await listProjectAssetsPage(projectId, {
+        includeDeleted,
+        q: searchQuery,
+        verificationStatus: verificationFilter,
+        retentionMode: retentionFilter,
+        limit: PAGE_LIMIT,
+        offset
+      });
+      setAssets(page.assets);
+      setTotalCount(page.total_count);
       setSelectedAssetId((prev) => {
-        if (prev && list.some((a) => a.id === prev)) return prev;
-        return list[0]?.id ?? null;
+        if (prev && page.assets.some((a) => a.id === prev)) return prev;
+        return page.assets[0]?.id ?? null;
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load media library');
     } finally {
       setLoading(false);
     }
-  }, [projectId, includeDeleted]);
+  }, [projectId, includeDeleted, searchQuery, verificationFilter, retentionFilter, offset]);
 
   const loadAssetDetails = useCallback(async (assetId: string | null) => {
     if (!assetId) {
@@ -139,41 +155,40 @@ export function MediaLibraryPanel({
     }
   }, [loadLibrary, refreshSignal]);
 
-  const selectedAsset = useMemo(
-    () => assets.find((a) => a.id === selectedAssetId) ?? null,
-    [assets, selectedAssetId]
-  );
+  const selectedAsset = assets.find((a) => a.id === selectedAssetId) ?? null;
 
   useEffect(() => {
+    setIntegrityCheckResult(null);
     if (selectedAsset) {
       setRetentionModeDraft((selectedAsset.retention_mode ?? 'standard') as RetentionMode);
     }
     void loadAssetDetails(selectedAssetId);
   }, [loadAssetDetails, selectedAsset, selectedAssetId]);
 
-  const filteredAssets = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return assets.filter((asset) => {
-      if (q && !asset.original_filename.toLowerCase().includes(q) && !asset.id.includes(q)) {
-        return false;
-      }
-      if (
-        verificationFilter !== 'all' &&
-        (asset.verification_status ?? 'legacy_unverified') !== verificationFilter
-      ) {
-        return false;
-      }
-      if (retentionFilter !== 'all' && (asset.retention_mode ?? 'standard') !== retentionFilter) {
-        return false;
-      }
-      return true;
-    });
-  }, [assets, searchQuery, verificationFilter, retentionFilter]);
-
   async function refreshAll(assetId?: string | null) {
     await loadLibrary();
     await loadAssetDetails(assetId ?? selectedAssetId);
     await onAssetsChanged?.();
+  }
+
+  async function handleVerifyIntegrity(assetId: string) {
+    setBusyAction(true);
+    setError(null);
+    setActionNotice(null);
+    try {
+      const res = await verifyAssetIntegrity(assetId);
+      setIntegrityCheckResult(res);
+      setActionNotice(
+        res.valid
+          ? `SHA-256 integrity verified (${res.byte_size} bytes matched)`
+          : 'SHA-256 mismatch detected against original media file'
+      );
+      await loadAssetDetails(assetId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'SHA-256 integrity verification failed');
+    } finally {
+      setBusyAction(false);
+    }
   }
 
   async function handleVerifyStructure(assetId: string) {
@@ -381,7 +396,10 @@ export function MediaLibraryPanel({
             type="search"
             placeholder="Filename or asset ID..."
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => {
+              setOffset(0);
+              setSearchQuery(e.target.value);
+            }}
           />
         </div>
         <div className="ml-field">
@@ -389,7 +407,10 @@ export function MediaLibraryPanel({
           <select
             id={`${uid}-ver-filter`}
             value={verificationFilter}
-            onChange={(e) => setVerificationFilter(e.target.value)}
+            onChange={(e) => {
+              setOffset(0);
+              setVerificationFilter(e.target.value);
+            }}
           >
             <option value="all">All verification states</option>
             <option value="verified">Verified Structure</option>
@@ -404,7 +425,10 @@ export function MediaLibraryPanel({
           <select
             id={`${uid}-ret-filter`}
             value={retentionFilter}
-            onChange={(e) => setRetentionFilter(e.target.value)}
+            onChange={(e) => {
+              setOffset(0);
+              setRetentionFilter(e.target.value);
+            }}
           >
             <option value="all">All retention modes</option>
             <option value="standard">standard</option>
@@ -417,18 +441,48 @@ export function MediaLibraryPanel({
             id={`${uid}-inc-del`}
             type="checkbox"
             checked={includeDeleted}
-            onChange={(e) => setIncludeDeleted(e.target.checked)}
+            onChange={(e) => {
+              setOffset(0);
+              setIncludeDeleted(e.target.checked);
+            }}
           />
           <span>Show soft-deleted &amp; tombstones</span>
         </label>
       </div>
 
-      {filteredAssets.length === 0 ? (
+      {totalCount > 0 && (
+        <div className="ml-pagination-bar" data-testid="media-pagination-controls">
+          <span className="ml-muted small">
+            Showing {offset + 1}–{Math.min(offset + assets.length, totalCount)} of {totalCount}{' '}
+            assets
+          </span>
+          <div className="inline-actions">
+            <button
+              type="button"
+              className="ml-btn-secondary"
+              onClick={() => setOffset((prev) => Math.max(0, prev - PAGE_LIMIT))}
+              disabled={offset === 0 || loading}
+            >
+              Previous
+            </button>
+            <button
+              type="button"
+              className="ml-btn-secondary"
+              onClick={() => setOffset((prev) => prev + PAGE_LIMIT)}
+              disabled={offset + assets.length >= totalCount || loading}
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      )}
+
+      {assets.length === 0 ? (
         <p className="ml-muted small">No media assets match the current filters.</p>
       ) : (
         <div className="ml-layout">
           <div className="ml-grid">
-            {filteredAssets.map((asset) => {
+            {assets.map((asset) => {
               const badge = getVerificationBadge(asset);
               const thumb = getReadyThumbnail(asset);
               const isSelected = asset.id === selectedAssetId;
@@ -501,15 +555,58 @@ export function MediaLibraryPanel({
               </div>
 
               <div className="ml-subcard">
-                <h4>Structural Verification &amp; Probed Metadata</h4>
+                <div className="row-between">
+                  <h4>Structural Verification &amp; Probed Metadata</h4>
+                  {selectedAsset.state !== 'purged' && (
+                    <button
+                      type="button"
+                      className="ml-btn-secondary"
+                      data-testid="verify-sha256-btn"
+                      onClick={() => void handleVerifyIntegrity(selectedAsset.id)}
+                      disabled={busyAction}
+                    >
+                      Verify SHA-256 Integrity
+                    </button>
+                  )}
+                </div>
                 <p className="ml-muted small">
                   SHA-256: <code>{selectedAsset.sha256}</code>
                 </p>
+                {integrityCheckResult && (
+                  <p
+                    className={
+                      integrityCheckResult.valid ? 'ml-notice small' : 'ml-error-text small'
+                    }
+                    data-testid="sha256-integrity-status"
+                  >
+                    <strong>
+                      {integrityCheckResult.valid ? 'SHA-256 VALID' : 'SHA-256 MISMATCH'}
+                    </strong>{' '}
+                    · Stored: <code>{integrityCheckResult.stored_sha256.slice(0, 12)}…</code> ·
+                    Computed: <code>{integrityCheckResult.computed_sha256.slice(0, 12)}…</code> (
+                    {integrityCheckResult.byte_size} B)
+                  </p>
+                )}
                 <p className="ml-muted small">
                   Verified Probed At:{' '}
                   {selectedAsset.verified_probed_at ??
                     'Not yet probed (legacy/pending gate active)'}
                 </p>
+                {selectedAsset.probed_metadata &&
+                  Object.keys(selectedAsset.probed_metadata).length > 0 && (
+                    <dl className="ml-meta-grid" data-testid="probed-metadata-grid">
+                      {Object.entries(selectedAsset.probed_metadata).map(([key, value]) => (
+                        <div key={key} className="ml-meta-cell">
+                          <dt>{key}</dt>
+                          <dd>
+                            {typeof value === 'object' && value !== null
+                              ? JSON.stringify(value)
+                              : String(value)}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
                 {selectedAsset.verification_error_code && (
                   <p className="ml-error-text small">
                     Error ({selectedAsset.verification_error_code}):{' '}
@@ -599,21 +696,32 @@ export function MediaLibraryPanel({
               <div className="ml-subcard">
                 <h4>Retention Policy &amp; Holds</h4>
                 {canWrite && selectedAsset.state !== 'purged' && (
-                  <form className="ml-inline-form" onSubmit={(e) => void handleUpdateRetention(e)}>
-                    <label htmlFor={`${uid}-ret-mode`}>Retention mode</label>
-                    <select
-                      id={`${uid}-ret-mode`}
-                      value={retentionModeDraft}
-                      onChange={(e) => setRetentionModeDraft(e.target.value as RetentionMode)}
+                  <>
+                    <form
+                      className="ml-inline-form"
+                      onSubmit={(e) => void handleUpdateRetention(e)}
                     >
-                      <option value="standard">standard</option>
-                      <option value="training_enabled">training_enabled</option>
-                      <option value="ephemeral">ephemeral</option>
-                    </select>
-                    <button type="submit" className="ml-btn-primary" disabled={busyAction}>
-                      Save Policy
-                    </button>
-                  </form>
+                      <label htmlFor={`${uid}-ret-mode`}>Retention mode</label>
+                      <select
+                        id={`${uid}-ret-mode`}
+                        value={retentionModeDraft}
+                        onChange={(e) => setRetentionModeDraft(e.target.value as RetentionMode)}
+                      >
+                        <option value="standard">standard</option>
+                        <option value="training_enabled">training_enabled</option>
+                        <option value="ephemeral">ephemeral</option>
+                      </select>
+                      <button type="submit" className="ml-btn-primary" disabled={busyAction}>
+                        Save Policy
+                      </button>
+                    </form>
+                    <p className="ml-muted small" data-testid="retention-policy-note">
+                      <strong>standard</strong> preserves originals &amp; provenance.{' '}
+                      <strong>training_enabled</strong> allows P17 training authorization opt-in
+                      (separate authorization still required). <strong>ephemeral</strong> marks
+                      temporary captures that cannot enter datasets.
+                    </p>
+                  </>
                 )}
 
                 {canWrite && selectedAsset.state !== 'purged' && (

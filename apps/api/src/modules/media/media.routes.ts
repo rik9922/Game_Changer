@@ -21,18 +21,34 @@ import {
   RetentionEventListResponseSchema,
   RetentionHoldListResponseSchema,
   RetentionHoldSchema,
+  RetentionModeSchema,
   RuntimeResourceSlotListResponseSchema,
   SafeDeleteRequestSchema,
   SafeDeleteResponseSchema,
   UpdateRetentionRequestSchema,
   UploadChunkResponseSchema,
   UploadSessionResponseSchema,
+  VerificationStatusSchema,
   type WorkspaceRole
 } from '@camera-intel/api-contracts';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import { Type } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
-import { and, asc, desc, eq, inArray, ne, notInArray } from 'drizzle-orm';
+import {
+  type SQL,
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  ilike,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  notInArray,
+  or
+} from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { AppError } from '../../common/errors.js';
 import type { AppDb } from '../../db/client.js';
@@ -893,7 +909,13 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
       schema: {
         params: Type.Object({ projectId: Type.String({ minLength: 1 }) }),
         querystring: Type.Object({
-          include_deleted: Type.Optional(Type.Boolean())
+          include_deleted: Type.Optional(Type.Boolean()),
+          q: Type.Optional(Type.String({ maxLength: 120 })),
+          state: Type.Optional(Type.String({ minLength: 1, maxLength: 40 })),
+          retention_mode: Type.Optional(RetentionModeSchema),
+          verification_status: Type.Optional(VerificationStatusSchema),
+          limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+          offset: Type.Optional(Type.Integer({ minimum: 0 }))
         }),
         response: {
           200: MediaAssetListResponseSchema,
@@ -911,18 +933,63 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
       );
 
       const includeDeleted = request.query.include_deleted === true;
+      const limit = request.query.limit ?? 50;
+      const offset = request.query.offset ?? 0;
+
+      const conditions: SQL[] = [eq(mediaAssets.projectId, project.id)];
+      if (includeDeleted) {
+        conditions.push(ne(mediaAssets.state, 'deleted'));
+      } else {
+        conditions.push(notInArray(mediaAssets.state, ['soft_deleted', 'purged', 'deleted']));
+      }
+
+      if (request.query.state) {
+        conditions.push(eq(mediaAssets.state, request.query.state));
+      }
+      if (request.query.retention_mode) {
+        conditions.push(eq(mediaAssets.retentionMode, request.query.retention_mode));
+      }
+      if (request.query.verification_status) {
+        const vs = request.query.verification_status;
+        if (vs === 'verified') {
+          conditions.push(
+            and(eq(mediaAssets.state, 'ready'), isNotNull(mediaAssets.verifiedProbedAt))!
+          );
+        } else if (vs === 'legacy_unverified') {
+          conditions.push(
+            and(eq(mediaAssets.state, 'ready'), isNull(mediaAssets.verifiedProbedAt))!
+          );
+        } else if (vs === 'pending_verification') {
+          conditions.push(inArray(mediaAssets.state, ['quarantined', 'verifying']));
+        } else if (vs === 'verification_failed') {
+          conditions.push(eq(mediaAssets.state, 'verification_failed'));
+        } else if (vs === 'purged') {
+          conditions.push(eq(mediaAssets.state, 'purged'));
+        }
+      }
+      const rawQ = request.query.q?.trim();
+      if (rawQ) {
+        const escaped = rawQ.replace(/[%_\\]/g, '\\$&');
+        const pattern = `%${escaped}%`;
+        conditions.push(
+          or(ilike(mediaAssets.originalFilename, pattern), ilike(mediaAssets.id, pattern))!
+        );
+      }
+
+      const whereClause = and(...conditions);
+      const countRows = await opts.db
+        .select({ total: count() })
+        .from(mediaAssets)
+        .where(whereClause);
+      const totalCount = Number(countRows[0]?.total ?? 0);
+
       const rows = await opts.db
         .select()
         .from(mediaAssets)
-        .where(
-          includeDeleted
-            ? and(eq(mediaAssets.projectId, project.id), ne(mediaAssets.state, 'deleted'))
-            : and(
-                eq(mediaAssets.projectId, project.id),
-                notInArray(mediaAssets.state, ['soft_deleted', 'purged', 'deleted'])
-              )
-        )
-        .orderBy(desc(mediaAssets.ingestedAt));
+        .where(whereClause)
+        .orderBy(desc(mediaAssets.ingestedAt))
+        .limit(limit)
+        .offset(offset);
 
       const assetIds = rows.map((r) => r.id);
       const holdCounts = await opts.mediaLifecycle.getActiveHoldCountMap(assetIds);
@@ -947,7 +1014,10 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
             activeHoldCount: holdCounts.get(row.id) ?? 0,
             derivatives: derivMap.get(row.id) ?? []
           })
-        )
+        ),
+        total_count: totalCount,
+        limit,
+        offset
       };
     }
   );

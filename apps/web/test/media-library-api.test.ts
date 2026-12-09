@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   ApiClientError,
   checkAssetDeletion,
+  listProjectAssetsPage,
   restoreMediaAsset,
   safeDeleteAsset,
   setCsrfToken,
@@ -90,6 +91,43 @@ describe('P15 web media lifecycle api client helpers', () => {
     } finally {
       fetchSpy.mockRestore();
       setCsrfToken(null);
+    }
+  });
+
+  it('builds server-side search, filter, and pagination parameters on listProjectAssetsPage', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          assets: [],
+          total_count: 14,
+          limit: 12,
+          offset: 12
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )
+    );
+    try {
+      const page = await listProjectAssetsPage('prj_1', {
+        includeDeleted: true,
+        q: 'quartz',
+        retentionMode: 'training_enabled',
+        verificationStatus: 'verified',
+        limit: 12,
+        offset: 12
+      });
+      expect(page.total_count).toBe(14);
+      expect(page.limit).toBe(12);
+      expect(page.offset).toBe(12);
+      const url = String(fetchSpy.mock.calls[0]?.[0] ?? '');
+      expect(url).toContain('/api/v1/projects/prj_1/assets?');
+      expect(url).toContain('include_deleted=true');
+      expect(url).toContain('q=quartz');
+      expect(url).toContain('retention_mode=training_enabled');
+      expect(url).toContain('verification_status=verified');
+      expect(url).toContain('limit=12');
+      expect(url).toContain('offset=12');
+    } finally {
+      fetchSpy.mockRestore();
     }
   });
 });

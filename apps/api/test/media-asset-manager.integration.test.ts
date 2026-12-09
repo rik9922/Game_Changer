@@ -1258,4 +1258,90 @@ describe('P15 Media Asset Manager integration tests', () => {
       await app.close();
     }
   });
+
+  it('supports server-side paginated filtering by q, retention_mode, and verification_status (P25)', async () => {
+    const app = await buildApp({
+      config: makeTestConfig(tempVarRoot),
+      db: dbContext.db,
+      pool: dbContext.pool,
+      mediaStorage,
+      workerAuthToken: WORKER_HEADER_VALUE
+    });
+
+    try {
+      await seedUser('owner-p25@local.dev', 'owner-pass-123', 'P25 Owner');
+      const owner = await loginAs(app, 'owner-p25@local.dev', 'owner-pass-123');
+      const { projectId } = await createWsProject(app, owner);
+
+      const png1 = makeValidPngBuffer(0x11, 0x22, { width: 32, height: 24 });
+      const png2 = makeValidPngBuffer(0x33, 0x44, { width: 32, height: 24 });
+      const png3 = makeValidPngBuffer(0x55, 0x66, { width: 32, height: 24 });
+
+      await uploadMediaViaApi(app, owner, projectId, {
+        filename: 'alpha_sample.png',
+        mimeType: 'image/png',
+        bytes: png1,
+        retentionMode: 'standard'
+      });
+      await uploadMediaViaApi(app, owner, projectId, {
+        filename: 'beta_grain.png',
+        mimeType: 'image/png',
+        bytes: png2,
+        retentionMode: 'training_enabled'
+      });
+      await uploadMediaViaApi(app, owner, projectId, {
+        filename: 'alpha_ephemeral.png',
+        mimeType: 'image/png',
+        bytes: png3,
+        retentionMode: 'ephemeral'
+      });
+
+      const page1 = await app.inject({
+        method: 'GET',
+        url: `/api/v1/projects/${projectId}/assets?q=alpha&limit=1&offset=0`,
+        headers: { cookie: owner.cookie }
+      });
+      expect(page1.statusCode).toBe(200);
+      const p1Body = page1.json<{
+        assets: Array<{ original_filename: string }>;
+        total_count: number;
+        limit: number;
+        offset: number;
+      }>();
+      expect(p1Body.total_count).toBe(2);
+      expect(p1Body.assets).toHaveLength(1);
+      expect(p1Body.limit).toBe(1);
+      expect(p1Body.offset).toBe(0);
+
+      const page2 = await app.inject({
+        method: 'GET',
+        url: `/api/v1/projects/${projectId}/assets?q=alpha&limit=1&offset=1`,
+        headers: { cookie: owner.cookie }
+      });
+      expect(page2.statusCode).toBe(200);
+      const p2Body = page2.json<{
+        assets: Array<{ original_filename: string }>;
+        total_count: number;
+      }>();
+      expect(p2Body.total_count).toBe(2);
+      expect(p2Body.assets).toHaveLength(1);
+      expect(p2Body.assets[0]?.original_filename).not.toBe(p1Body.assets[0]?.original_filename);
+
+      const trainFilter = await app.inject({
+        method: 'GET',
+        url: `/api/v1/projects/${projectId}/assets?retention_mode=training_enabled&verification_status=verified`,
+        headers: { cookie: owner.cookie }
+      });
+      expect(trainFilter.statusCode).toBe(200);
+      const tfBody = trainFilter.json<{
+        assets: Array<{ original_filename: string; retention_mode: string }>;
+        total_count: number;
+      }>();
+      expect(tfBody.total_count).toBe(1);
+      expect(tfBody.assets[0]?.original_filename).toBe('beta_grain.png');
+      expect(tfBody.assets[0]?.retention_mode).toBe('training_enabled');
+    } finally {
+      await app.close();
+    }
+  });
 });

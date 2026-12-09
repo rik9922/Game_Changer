@@ -57,6 +57,7 @@ import {
   LoginRequestSchema,
   MeasurementListResponseSchema,
   MeasurementSchema,
+  MediaAssetListResponseSchema,
   MediaAssetSchema,
   MediaDerivativeSchema,
   MediaVerificationJobSchema,
@@ -1768,6 +1769,15 @@ describe('api-contracts TypeBox schemas', () => {
           started_at: '2026-12-09T00:00:00.000Z',
           finished_at: null
         }
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(MediaAssetListResponseSchema, {
+        assets: [],
+        total_count: 42,
+        limit: 12,
+        offset: 24
       })
     ).toBe(true);
   });

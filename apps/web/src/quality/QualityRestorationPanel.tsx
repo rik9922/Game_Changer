@@ -8,6 +8,7 @@ import type {
   WorkspaceRole
 } from '@camera-intel/api-contracts';
 import { type FormEvent, useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { WipeCompareViewer } from '../components/WipeCompareViewer.js';
 import {
   deprecateQualityProfile,
   deprecateRestorationProfile,
@@ -33,6 +34,15 @@ const VERDICT_BADGES: Record<string, { label: string; cls: string }> = {
   warn: { label: 'WARN', cls: 'ml-pill-warn' },
   fail: { label: 'FAIL', cls: 'ml-pill-danger' }
 };
+
+function getRestorationOperationLabel(profiles: RestorationProfile[], run: RestorationRun): string {
+  const profile = profiles.find((p) => p.id === run.restoration_profile_id);
+  const ops = profile?.operations_schema.operations;
+  if (Array.isArray(ops) && ops.length > 0) {
+    return ops.map(String).join(' + ');
+  }
+  return profile?.name ?? run.algorithm_version;
+}
 
 export function QualityRestorationPanel({
   workspaceId,
@@ -380,7 +390,7 @@ export function QualityRestorationPanel({
             <div className="ml-subcard" data-testid="latest-restoration-run">
               <div className="row-between">
                 <h4>
-                  Controlled Restoration Side-by-Side (v
+                  Controlled Restoration Comparison (v
                   {latestRestoration.restoration_profile_version})
                 </h4>
                 <span
@@ -389,6 +399,7 @@ export function QualityRestorationPanel({
                       ? 'ml-pill ml-pill-ok'
                       : 'ml-pill ml-pill-danger'
                   }
+                  data-testid="restoration-metrology-status"
                 >
                   {latestRestoration.allowed_for_quantitative_measurement
                     ? 'Validated for Quantitative planar_mm'
@@ -402,29 +413,29 @@ export function QualityRestorationPanel({
               )}
               {latestRestoration.output_derivative_id &&
                 latestRestoration.status === 'succeeded' && (
-                  <div className="two-col">
-                    <div>
-                      <p className="ml-muted small">
-                        Original (Immutable SHA {selectedAsset.sha256.slice(0, 10)})
-                      </p>
-                      <img
-                        src={`/api/v1/assets/${encodeURIComponent(selectedAsset.id)}/content`}
-                        alt={`Original ${selectedAsset.original_filename}`}
-                        className="camera-preview-media"
-                      />
-                    </div>
-                    <div>
-                      <p className="ml-muted small">
-                        Restored Derivative (PSNR:{' '}
-                        {String(latestRestoration.parameters.psnr_vs_original_db ?? '-')} dB)
-                      </p>
-                      <img
-                        src={`/api/v1/assets/${encodeURIComponent(selectedAsset.id)}/derivatives/${encodeURIComponent(latestRestoration.output_derivative_id)}/content`}
-                        alt={`Restored ${selectedAsset.original_filename}`}
-                        className="camera-preview-media"
-                      />
-                    </div>
-                  </div>
+                  <WipeCompareViewer
+                    originalUrl={`/api/v1/assets/${encodeURIComponent(selectedAsset.id)}/content`}
+                    restoredUrl={`/api/v1/assets/${encodeURIComponent(selectedAsset.id)}/derivatives/${encodeURIComponent(latestRestoration.output_derivative_id)}/content`}
+                    originalLabel={`Original (Immutable SHA ${selectedAsset.sha256.slice(0, 10)})`}
+                    restoredLabel={`Restored Derivative (${getRestorationOperationLabel(
+                      restorationProfiles,
+                      latestRestoration
+                    )})`}
+                    operationName={getRestorationOperationLabel(
+                      restorationProfiles,
+                      latestRestoration
+                    )}
+                    profileVersion={latestRestoration.restoration_profile_version}
+                    profileSha256={latestRestoration.restoration_profile_sha256}
+                    parameters={latestRestoration.parameters}
+                    psnrDb={
+                      (latestRestoration.parameters.psnr_vs_original_db as
+                        | string
+                        | number
+                        | null
+                        | undefined) ?? null
+                    }
+                  />
                 )}
             </div>
           )}

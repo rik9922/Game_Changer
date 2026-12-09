@@ -314,6 +314,51 @@ export async function listAuditEvents(workspaceId: string): Promise<AuditEvent[]
   return res.data.events;
 }
 
+export interface ListProjectAssetsQuery {
+  includeDeleted?: boolean;
+  q?: string;
+  state?: string;
+  retentionMode?: string;
+  verificationStatus?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export interface ProjectAssetsPage {
+  assets: MediaAsset[];
+  total_count: number;
+  limit: number;
+  offset: number;
+}
+
+export async function listProjectAssetsPage(
+  projectId: string,
+  query: ListProjectAssetsQuery = {}
+): Promise<ProjectAssetsPage> {
+  const params = new URLSearchParams();
+  if (query.includeDeleted) params.set('include_deleted', 'true');
+  if (query.q && query.q.trim().length > 0) params.set('q', query.q.trim());
+  if (query.state && query.state !== 'all') params.set('state', query.state);
+  if (query.retentionMode && query.retentionMode !== 'all') {
+    params.set('retention_mode', query.retentionMode);
+  }
+  if (query.verificationStatus && query.verificationStatus !== 'all') {
+    params.set('verification_status', query.verificationStatus);
+  }
+  if (typeof query.limit === 'number') params.set('limit', String(query.limit));
+  if (typeof query.offset === 'number') params.set('offset', String(query.offset));
+  const qs = params.toString();
+  const res = await requestJson<MediaAssetListResponse>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/assets${qs ? `?${qs}` : ''}`
+  );
+  return {
+    assets: res.data.assets,
+    total_count: res.data.total_count ?? res.data.assets.length,
+    limit: res.data.limit ?? query.limit ?? 50,
+    offset: res.data.offset ?? query.offset ?? 0
+  };
+}
+
 export async function listProjectAssets(
   projectId: string,
   includeDeleted = false
