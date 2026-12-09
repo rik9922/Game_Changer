@@ -605,5 +605,30 @@ describe('P16 Quality Assessment & Controlled Restoration integration tests', ()
       restored.run.restoration_profile_sha256
     );
     expect(prov.source_media[0]?.restoration_run?.allowed_for_quantitative_measurement).toBe(false);
+
+    // Allowed quantitative job with calibration_profile_id + validated restoration derivative
+    const allowedCalJob = await app.inject({
+      method: 'POST',
+      url: `/api/v1/projects/${projectId}/analysis-jobs`,
+      headers: { cookie: owner.cookie, 'x-csrf-token': owner.csrfToken },
+      payload: {
+        task_pack_id: 'baseline-inspection',
+        task_pack_version: '0.1.0',
+        input_asset_ids: [sharpAsset.id],
+        input_derivative_id: valRest.derivative.id,
+        restoration_run_id: valRest.run.id,
+        calibration_profile_id: calProfileId,
+        parameters: { minimum_object_area_px: 20 }
+      }
+    });
+    expect(allowedCalJob.statusCode).toBe(201);
+    const allowedJobData = allowedCalJob.json<{
+      parameters: {
+        minimum_object_area_px?: number;
+        calibration?: { calibration_profile_id?: string };
+      };
+    }>();
+    expect(allowedJobData.parameters.minimum_object_area_px).toBe(20);
+    expect(allowedJobData.parameters.calibration?.calibration_profile_id).toBe(calProfileId);
   });
 });

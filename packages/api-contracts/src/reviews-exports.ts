@@ -222,7 +222,9 @@ export type ResultProvenanceManifest = Static<typeof ResultProvenanceManifestSch
 export const ExportFormatSchema = Type.Union([
   Type.Literal('json'),
   Type.Literal('csv'),
-  Type.Literal('html')
+  Type.Literal('html'),
+  Type.Literal('pdf'),
+  Type.Literal('overlay_png')
 ]);
 export type ExportFormat = Static<typeof ExportFormatSchema>;
 

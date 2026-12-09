@@ -39,7 +39,7 @@ import { normalizeRole } from '../workspaces/workspaces.routes.js';
 import {
   buildResultProvenance,
   compareProjectResults,
-  renderExportDocument,
+  renderExportDocumentAsync,
   serializeAnnotationRow,
   serializeReviewRow
 } from './provenance.service.js';
@@ -145,7 +145,7 @@ function serializeExportRow(row: typeof exportArtifacts.$inferSelect) {
     project_id: row.projectId,
     result_id: row.resultId,
     requested_by_user_id: row.requestedByUserId,
-    format: row.format as 'json' | 'csv' | 'html',
+    format: row.format as 'json' | 'csv' | 'html' | 'pdf' | 'overlay_png',
     redacted: row.redacted,
     mime_type: row.mimeType,
     byte_size: Number(row.byteSize),
@@ -603,7 +603,18 @@ export const reviewsExportsRoutes: FastifyPluginAsync<ReviewsExportsRoutesOption
       const includeReviews = request.body.include_reviews ?? true;
 
       const bundle = await buildResultProvenance(opts.db, opts.mediaStorage, result.id, redact);
-      const rendered = renderExportDocument({
+      let primaryImagePath: string | null = null;
+      if (bundle.primaryImageStorageKey) {
+        try {
+          const exists = await opts.mediaStorage.exists(bundle.primaryImageStorageKey);
+          if (exists) {
+            primaryImagePath = opts.mediaStorage.resolveAbsolutePath(bundle.primaryImageStorageKey);
+          }
+        } catch {
+          primaryImagePath = null;
+        }
+      }
+      const rendered = await renderExportDocumentAsync({
         format: request.body.format,
         manifest: bundle.manifest,
         resultPayload: bundle.resultRow.payloadJson,
@@ -615,7 +626,8 @@ export const reviewsExportsRoutes: FastifyPluginAsync<ReviewsExportsRoutesOption
         measurements: bundle.measurementsList,
         includeAnnotations,
         includeCorrections,
-        includeReviews
+        includeReviews,
+        primaryImagePath
       });
 
       const exportId = `exp_${crypto.randomUUID()}`;
@@ -777,7 +789,8 @@ export const reviewsExportsRoutes: FastifyPluginAsync<ReviewsExportsRoutesOption
         }
       });
 
-      const filename = `${artifact.id}.${artifact.format}`;
+      const ext = artifact.format === 'overlay_png' ? 'overlay.png' : artifact.format;
+      const filename = `${artifact.id}.${ext}`;
       reply
         .header('Content-Type', artifact.mimeType)
         .header('Content-Disposition', `attachment; filename="${filename}"`)

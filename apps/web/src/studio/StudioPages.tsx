@@ -4,7 +4,7 @@ import type {
   RetentionMode,
   WorkspaceMember
 } from '@camera-intel/api-contracts';
-import { Link } from '@tanstack/react-router';
+import { Link, useParams } from '@tanstack/react-router';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { CalibrationPanel } from '../calibration/CalibrationPanel.js';
 import { CameraCapturePanel } from '../camera/CameraCapturePanel.js';
@@ -592,9 +592,15 @@ export function TaskPacksPage() {
 }
 
 export function AnalyzeJobsPage() {
-  const { selectedWorkspace, selectedProjectId, assets, jobsRefreshSignal, taskPacks } =
-    useStudio();
-  if (!selectedProjectId) {
+  const {
+    selectedWorkspaceId,
+    selectedWorkspace,
+    selectedProjectId,
+    assets,
+    jobsRefreshSignal,
+    taskPacks
+  } = useStudio();
+  if (!selectedWorkspaceId || !selectedProjectId) {
     return (
       <section className="card">
         <h2>Analysis Queue</h2>
@@ -604,6 +610,7 @@ export function AnalyzeJobsPage() {
   }
   return (
     <JobsQueuePanel
+      workspaceId={selectedWorkspaceId}
       projectId={selectedProjectId}
       assets={assets}
       canSubmitJobs={selectedWorkspace?.role !== 'viewer'}
@@ -635,6 +642,7 @@ export function CalibrateMeasurePage() {
 
 export function ReviewResultsPage() {
   const { selectedWorkspaceId, selectedWorkspace, selectedProjectId } = useStudio();
+  const routeParams = useParams({ strict: false }) as { resultId?: string };
   if (!selectedWorkspaceId || !selectedProjectId) {
     return (
       <section className="card">
@@ -647,6 +655,7 @@ export function ReviewResultsPage() {
     <div className="stack">
       <ReviewExportPanel
         projectId={selectedProjectId}
+        initialResultId={routeParams.resultId}
         canAnnotate={selectedWorkspace?.role !== 'viewer'}
         canApprove={selectedWorkspace?.role === 'owner' || selectedWorkspace?.role === 'admin'}
       />

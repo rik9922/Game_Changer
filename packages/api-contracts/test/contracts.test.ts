@@ -477,6 +477,7 @@ describe('api-contracts TypeBox schemas', () => {
         task_pack_id: 'baseline-inspection',
         task_pack_version: '0.1.0',
         input_asset_ids: ['ast_1'],
+        calibration_profile_id: 'cal_1',
         parameters: { minimum_area_px: 12 },
         priority: 2,
         max_attempts: 3,
@@ -970,6 +971,20 @@ describe('api-contracts TypeBox schemas', () => {
       Value.Check(CreateExportRequestSchema, {
         result_id: 'res_1',
         format: 'json',
+        redact_sensitive_metadata: true
+      })
+    ).toBe(true);
+    expect(
+      Value.Check(CreateExportRequestSchema, {
+        result_id: 'res_1',
+        format: 'pdf',
+        redact_sensitive_metadata: true
+      })
+    ).toBe(true);
+    expect(
+      Value.Check(CreateExportRequestSchema, {
+        result_id: 'res_1',
+        format: 'overlay_png',
         redact_sensitive_metadata: true
       })
     ).toBe(true);

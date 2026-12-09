@@ -22,6 +22,7 @@ import {
   jobInputs,
   measurements,
   mediaAssets,
+  mediaDerivatives,
   modelArtifacts,
   qualityAssessments,
   restorationRuns,
@@ -31,6 +32,12 @@ import {
 } from '../../db/schema.js';
 import type { MediaStorageAdapter } from '../../storage/media-storage.js';
 import { classifyAssetVerification } from '../media/media-lifecycle.service.js';
+import {
+  extractResultOverlayBoxes,
+  renderFallbackOverlayPng,
+  renderInspectionOverlayPng
+} from './export-overlay-png.js';
+import { renderInspectionPdf } from './export-pdf.js';
 
 const SENSITIVE_KEY_PATTERNS = [
   'gps',
@@ -160,6 +167,7 @@ export interface FullResultBundle {
   resultRow: typeof analysisResults.$inferSelect;
   jobRow: typeof analysisJobs.$inferSelect;
   manifest: ResultProvenanceManifest;
+  primaryImageStorageKey: string | null;
   annotationsList: AnnotationRecord[];
   correctionsList: ResultCorrection[];
   reviewsList: ReviewRecord[];
@@ -220,13 +228,27 @@ export async function buildResultProvenance(
       asset: mediaAssets,
       deviceId: captureSessions.deviceId,
       captureContextJson: captureSessions.captureContextJson,
+      inputDerivativeId: jobInputs.inputDerivativeId,
       qualityAssessmentId: jobInputs.qualityAssessmentId,
       restorationRunId: jobInputs.restorationRunId
     })
     .from(jobInputs)
     .innerJoin(mediaAssets, eq(mediaAssets.id, jobInputs.mediaAssetId))
     .leftJoin(captureSessions, eq(captureSessions.id, mediaAssets.captureSessionId))
-    .where(eq(jobInputs.jobId, jobRow.id));
+    .where(eq(jobInputs.jobId, jobRow.id))
+    .orderBy(asc(jobInputs.inputOrder));
+
+  let primaryImageStorageKey: string | null = inputRows[0]?.asset.storageKey ?? null;
+  if (inputRows[0]?.inputDerivativeId) {
+    const derivRows = await db
+      .select({ storageKey: mediaDerivatives.storageKey })
+      .from(mediaDerivatives)
+      .where(eq(mediaDerivatives.id, inputRows[0].inputDerivativeId))
+      .limit(1);
+    if (derivRows[0]?.storageKey) {
+      primaryImageStorageKey = derivRows[0].storageKey;
+    }
+  }
 
   const qaIds = Array.from(
     new Set(inputRows.map((r) => r.qualityAssessmentId).filter((x): x is string => Boolean(x)))
@@ -333,7 +355,19 @@ export async function buildResultProvenance(
         .filter((id): id is string => typeof id === 'string' && id.length > 0)
     )
   );
-  const paramCalId = jobRow.parametersJson.calibration_profile_id;
+  const nestedCal =
+    jobRow.parametersJson.calibration &&
+    typeof jobRow.parametersJson.calibration === 'object' &&
+    !Array.isArray(jobRow.parametersJson.calibration)
+      ? (jobRow.parametersJson.calibration as Record<string, unknown>)
+      : null;
+  const paramCalId =
+    (typeof jobRow.parametersJson.calibration_profile_id === 'string'
+      ? jobRow.parametersJson.calibration_profile_id
+      : null) ??
+    (typeof nestedCal?.calibration_profile_id === 'string'
+      ? nestedCal.calibration_profile_id
+      : null);
   if (
     typeof paramCalId === 'string' &&
     paramCalId.length > 0 &&
@@ -475,6 +509,7 @@ export async function buildResultProvenance(
     resultRow,
     jobRow,
     manifest,
+    primaryImageStorageKey,
     annotationsList,
     correctionsList,
     reviewsList,
@@ -527,11 +562,30 @@ export interface RenderExportInput {
   includeReviews: boolean;
 }
 
-/** Renders a verifiable self-contained JSON, CSV, or standalone HTML export artifact. */
+/** Renders a verifiable self-contained JSON, CSV, HTML, PDF, or Overlay PNG export artifact synchronously. */
 export function renderExportDocument(input: RenderExportInput): {
   buffer: Buffer;
   mimeType: string;
 } {
+  if (input.format === 'pdf') {
+    return {
+      buffer: renderInspectionPdf(input),
+      mimeType: 'application/pdf'
+    };
+  }
+  if (input.format === 'overlay_png') {
+    const overlays = extractResultOverlayBoxes(
+      input.resultPayload,
+      input.annotations,
+      input.includeAnnotations
+    );
+    const width = input.manifest.source_media[0]?.width ?? 640;
+    const height = input.manifest.source_media[0]?.height ?? 480;
+    return {
+      buffer: renderFallbackOverlayPng(width, height, overlays),
+      mimeType: 'image/png'
+    };
+  }
   if (input.format === 'json') {
     const doc = {
       export_schema: 'p12.export.v1',
@@ -771,6 +825,29 @@ export function renderExportDocument(input: RenderExportInput): {
     buffer: Buffer.from(html, 'utf8'),
     mimeType: 'text/html; charset=utf-8'
   };
+}
+
+/** Async export renderer supporting image-backed Overlay PNG via Python Pillow when available. */
+export async function renderExportDocumentAsync(
+  input: RenderExportInput & { primaryImagePath?: string | null }
+): Promise<{
+  buffer: Buffer;
+  mimeType: string;
+}> {
+  if (input.format === 'overlay_png') {
+    const buffer = await renderInspectionOverlayPng({
+      manifest: input.manifest,
+      resultPayload: input.resultPayload,
+      annotations: input.annotations,
+      includeAnnotations: input.includeAnnotations,
+      primaryImagePath: input.primaryImagePath ?? null
+    });
+    return {
+      buffer,
+      mimeType: 'image/png'
+    };
+  }
+  return renderExportDocument(input);
 }
 
 function readNumericMetric(payload: Record<string, unknown>, key: string): number | null {

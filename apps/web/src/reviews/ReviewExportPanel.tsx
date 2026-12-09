@@ -10,7 +10,8 @@ import type {
   ReviewDecision,
   ReviewListResponse
 } from '@camera-intel/api-contracts';
-import { type FormEvent, useCallback, useEffect, useId, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { type CanvasOverlayBox, VisualCanvasViewer } from '../components/VisualCanvasViewer.js';
 import {
   ApiClientError,
   compareProjectResults,
@@ -29,6 +30,7 @@ import {
 
 export interface ReviewExportPanelProps {
   projectId: string;
+  initialResultId?: string;
   canAnnotate: boolean;
   canApprove: boolean;
 }
@@ -48,7 +50,97 @@ function getErrorText(err: unknown): string {
   return 'Unexpected error';
 }
 
-export function ReviewExportPanel({ projectId, canAnnotate, canApprove }: ReviewExportPanelProps) {
+export function extractReviewOverlayBoxes(
+  resultPayload: Record<string, unknown> | undefined,
+  annotations: AnnotationRecord[]
+): CanvasOverlayBox[] {
+  const boxes: CanvasOverlayBox[] = [];
+  const items = Array.isArray(resultPayload?.items) ? resultPayload.items : [];
+  for (const item of items) {
+    if (!item || typeof item !== 'object') continue;
+    const itemRec = item as Record<string, unknown>;
+    const regions = Array.isArray(itemRec.regions) ? itemRec.regions : [];
+    regions.forEach((reg, idx) => {
+      if (!reg || typeof reg !== 'object') return;
+      const r = reg as Record<string, unknown>;
+      const bbox = r.bbox_px as Record<string, unknown> | undefined;
+      if (!bbox || typeof bbox.x !== 'number' || typeof bbox.y !== 'number') return;
+      const centroid = r.centroid_px as Record<string, unknown> | undefined;
+      boxes.push({
+        id: `reg_${idx + 1}`,
+        bbox: {
+          x: Number(bbox.x),
+          y: Number(bbox.y),
+          width: Number(bbox.width ?? 10),
+          height: Number(bbox.height ?? 10)
+        },
+        ...(centroid && typeof centroid.x === 'number' && typeof centroid.y === 'number'
+          ? { centroid: { x: Number(centroid.x), y: Number(centroid.y) } }
+          : {}),
+        label:
+          typeof r.area_px === 'number'
+            ? `R${idx + 1} (${Math.round(r.area_px)}px)`
+            : `R${idx + 1}`,
+        tone: 'region'
+      });
+    });
+
+    const instances = Array.isArray(itemRec.instances) ? itemRec.instances : [];
+    for (const inst of instances) {
+      if (!inst || typeof inst !== 'object') continue;
+      const i = inst as Record<string, unknown>;
+      const bbox = i.bbox_px as Record<string, unknown> | undefined;
+      if (!bbox || typeof bbox.x !== 'number' || typeof bbox.y !== 'number') continue;
+      const centroid = i.centroid_px as Record<string, unknown> | undefined;
+      const classLabel = typeof i.class_label === 'string' ? i.class_label : 'granular_particle';
+      const instId = typeof i.instance_id === 'string' ? i.instance_id : `pt_${boxes.length + 1}`;
+      boxes.push({
+        id: instId,
+        bbox: {
+          x: Number(bbox.x),
+          y: Number(bbox.y),
+          width: Number(bbox.width ?? 10),
+          height: Number(bbox.height ?? 10)
+        },
+        ...(centroid && typeof centroid.x === 'number' && typeof centroid.y === 'number'
+          ? { centroid: { x: Number(centroid.x), y: Number(centroid.y) } }
+          : {}),
+        label: `${instId} · ${classLabel}`,
+        tone: classLabel === 'foreign_object' ? 'foreign' : 'particle'
+      });
+    }
+  }
+
+  for (const ann of annotations) {
+    const geom = ann.geometry as Record<string, unknown>;
+    if (
+      typeof geom.x === 'number' &&
+      typeof geom.y === 'number' &&
+      typeof geom.width === 'number' &&
+      typeof geom.height === 'number'
+    ) {
+      boxes.push({
+        id: ann.id,
+        bbox: {
+          x: Number(geom.x),
+          y: Number(geom.y),
+          width: Number(geom.width),
+          height: Number(geom.height)
+        },
+        label: `${ann.kind}: ${ann.body.slice(0, 18)}`,
+        tone: 'annotation'
+      });
+    }
+  }
+  return boxes;
+}
+
+export function ReviewExportPanel({
+  projectId,
+  initialResultId,
+  canAnnotate,
+  canApprove
+}: ReviewExportPanelProps) {
   const resultSelectId = useId();
   const annKindId = useId();
   const annBodyId = useId();
@@ -98,6 +190,9 @@ export function ReviewExportPanel({ projectId, canAnnotate, canApprove }: Review
       }
       setOptions(loaded);
       setSelectedResultId((prev) => {
+        if (initialResultId && loaded.some((item) => item.result.id === initialResultId)) {
+          return initialResultId;
+        }
         if (prev && loaded.some((item) => item.result.id === prev)) {
           return prev;
         }
@@ -114,7 +209,7 @@ export function ReviewExportPanel({ projectId, canAnnotate, canApprove }: Review
     } finally {
       setLoadingResults(false);
     }
-  }, [projectId]);
+  }, [projectId, initialResultId]);
 
   const loadSelectedDetails = useCallback(async (resultId: string, redact: boolean) => {
     if (!resultId) {
@@ -149,6 +244,32 @@ export function ReviewExportPanel({ projectId, canAnnotate, canApprove }: Review
   useEffect(() => {
     void loadSelectedDetails(selectedResultId, redactSensitive);
   }, [selectedResultId, redactSensitive, loadSelectedDetails]);
+
+  useEffect(() => {
+    if (initialResultId && options.some((opt) => opt.result.id === initialResultId)) {
+      setSelectedResultId(initialResultId);
+    }
+  }, [initialResultId, options]);
+
+  const activeOption = useMemo(
+    () => options.find((opt) => opt.result.id === selectedResultId) ?? null,
+    [options, selectedResultId]
+  );
+
+  const canvasOverlays = useMemo(
+    () => extractReviewOverlayBoxes(activeOption?.result.payload, annotationsList),
+    [activeOption, annotationsList]
+  );
+
+  const primaryImageUrl = useMemo(() => {
+    const src = provenance?.source_media[0];
+    if (!src || !src.mime_type.startsWith('image/')) return null;
+    const derivId = activeOption?.job.input_manifest[0]?.input_derivative_id;
+    if (typeof derivId === 'string' && derivId.length > 0) {
+      return `/api/v1/assets/${encodeURIComponent(src.media_asset_id)}/derivatives/${encodeURIComponent(derivId)}/content`;
+    }
+    return `/api/v1/assets/${encodeURIComponent(src.media_asset_id)}/content`;
+  }, [provenance, activeOption]);
 
   async function handleCreateAnnotation(e: FormEvent) {
     e.preventDefault();
@@ -369,6 +490,21 @@ export function ReviewExportPanel({ projectId, canAnnotate, canApprove }: Review
             </div>
           )}
 
+          <div style={{ marginTop: '0.75rem' }}>
+            <VisualCanvasViewer
+              title="Visual Overlay & Inspection Review"
+              imageUrl={primaryImageUrl}
+              emptyMessage="Source image preview unavailable for this result."
+              overlays={canvasOverlays}
+              pickMode="none"
+              footerNote={
+                activeOption
+                  ? `Showing ${canvasOverlays.length} overlay(s) from ${activeOption.job.task_pack_id} (${String(activeOption.result.payload.coordinate_space ?? 'pixel')}).`
+                  : undefined
+              }
+            />
+          </div>
+
           <div className="card" data-testid="annotations-section">
             <h3>Annotations ({annotationsList.length})</h3>
             {canAnnotate && (
@@ -530,12 +666,15 @@ export function ReviewExportPanel({ projectId, canAnnotate, canApprove }: Review
                   Format{' '}
                   <select
                     id={exportFormatId}
+                    data-testid="export-format-select"
                     value={exportFormat}
                     onChange={(e) => setExportFormat(e.target.value as ExportFormat)}
                   >
                     <option value="json">json</option>
                     <option value="csv">csv</option>
                     <option value="html">html</option>
+                    <option value="pdf">pdf (Verifiable Report)</option>
+                    <option value="overlay_png">overlay_png (Rendered Visual Overlays)</option>
                   </select>
                 </label>
                 <label htmlFor={redactCheckId}>

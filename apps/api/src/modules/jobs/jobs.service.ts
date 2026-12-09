@@ -18,6 +18,7 @@ import {
   analysisJobs,
   analysisResults,
   auditEvents,
+  calibrationProfiles,
   jobEvents,
   jobInputs,
   mediaAssets
@@ -297,16 +298,59 @@ export class JobOrchestrationService {
       }
     }
 
+    const paramCalObj =
+      input.body.parameters?.calibration &&
+      typeof input.body.parameters.calibration === 'object' &&
+      !Array.isArray(input.body.parameters.calibration)
+        ? (input.body.parameters.calibration as Record<string, unknown>)
+        : null;
+    const requestedCalibrationProfileId =
+      input.body.calibration_profile_id?.trim() ||
+      (typeof input.body.parameters?.calibration_profile_id === 'string'
+        ? input.body.parameters.calibration_profile_id.trim()
+        : '') ||
+      (typeof paramCalObj?.calibration_profile_id === 'string'
+        ? paramCalObj.calibration_profile_id.trim()
+        : '') ||
+      null;
+
     if (
       this.qualityService &&
-      typeof input.body.parameters?.calibration_profile_id === 'string' &&
-      input.body.parameters.calibration_profile_id.length > 0 &&
+      requestedCalibrationProfileId &&
       (input.body.input_derivative_id || input.body.restoration_run_id)
     ) {
       await this.qualityService.assertQuantitativeMeasurementAllowed(this.db, {
         derivativeId: input.body.input_derivative_id,
         restorationRunId: input.body.restoration_run_id
       });
+    }
+
+    const effectiveParameters: Record<string, unknown> = { ...(input.body.parameters ?? {}) };
+    if (input.body.calibration_profile_id && input.body.calibration_profile_id.trim().length > 0) {
+      const calRows = await this.db
+        .select()
+        .from(calibrationProfiles)
+        .where(
+          and(
+            eq(calibrationProfiles.id, input.body.calibration_profile_id.trim()),
+            eq(calibrationProfiles.workspaceId, input.workspaceId)
+          )
+        )
+        .limit(1);
+      const calRow = calRows[0];
+      if (!calRow) {
+        throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Calibration profile not found in workspace');
+      }
+      if (calRow.status !== 'active') {
+        throw new AppError(409, 'CALIBRATION_NOT_ACTIVE', 'Calibration profile must be active');
+      }
+      effectiveParameters.calibration = {
+        calibration_profile_id: calRow.id,
+        method: calRow.method,
+        camera_model: calRow.cameraModel,
+        ...calRow.parametersJson,
+        uncertainty: calRow.uncertaintyJson
+      };
     }
 
     const assetById = new Map(assetRows.map((a) => [a.id, a]));
@@ -335,7 +379,7 @@ export class JobOrchestrationService {
           taskPackId: input.body.task_pack_id.trim(),
           taskPackVersion: input.body.task_pack_version.trim(),
           inputMimeTypes: manifest.map((item) => item.mime_type),
-          parameters: input.body.parameters ?? {},
+          parameters: effectiveParameters,
           requestedTimeoutSeconds: requestedTimeout
         })
       : null;
@@ -359,7 +403,7 @@ export class JobOrchestrationService {
             idempotencyKey,
             state: 'queued',
             priority: input.body.priority ?? 0,
-            parametersJson: input.body.parameters ?? {},
+            parametersJson: effectiveParameters,
             inputManifestJson: manifest as unknown as Array<Record<string, unknown>>,
             progressStage: 'queued',
             progressPercent: 0,

@@ -4,7 +4,8 @@ import {
   escapeCsvCell,
   escapeHtml,
   redactSensitiveMetadata,
-  renderExportDocument
+  renderExportDocument,
+  renderExportDocumentAsync
 } from '../src/modules/reviews/provenance.service.js';
 
 function makeSampleManifest(redacted: boolean): ResultProvenanceManifest {
@@ -109,7 +110,7 @@ describe('P12 provenance redaction and export renderer unit tests', () => {
     expect(unredacted.gps_latitude).toBe(37.7749);
   });
 
-  it('escapes HTML entities cleanly and renders valid JSON, CSV, and self-contained HTML exports', () => {
+  it('escapes HTML entities cleanly and renders valid JSON, CSV, and self-contained HTML exports', async () => {
     expect(escapeHtml('<script>"test"&\'x\'</script>')).toBe(
       '&lt;script&gt;&quot;test&quot;&amp;&#39;x&#39;&lt;/script&gt;'
     );
@@ -208,5 +209,36 @@ describe('P12 provenance redaction and export renderer unit tests', () => {
     expect(htmlText).not.toContain('<script>alert(1)</script>');
     expect(htmlText).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
     expect(htmlText).toContain('&lt;b&gt;tag&lt;/b&gt;');
+
+    const pdfOut = renderExportDocument({ format: 'pdf', ...common });
+    expect(pdfOut.mimeType).toBe('application/pdf');
+    const pdfText = pdfOut.buffer.toString('latin1');
+    expect(pdfText.startsWith('%PDF-1.4')).toBe(true);
+    expect(pdfText).toContain('%%EOF');
+    expect(pdfText).toContain('res_test_1');
+    expect(pdfText).toContain('aaaaaaaaaaaa');
+
+    const overlayOut = await renderExportDocumentAsync({
+      format: 'overlay_png',
+      ...common,
+      resultPayload: {
+        ...common.resultPayload,
+        items: [
+          {
+            regions: [
+              {
+                bbox_px: { x: 20, y: 30, width: 120, height: 80 },
+                centroid_px: { x: 80, y: 70 },
+                area_px: 9600
+              }
+            ]
+          }
+        ]
+      }
+    });
+    expect(overlayOut.mimeType).toBe('image/png');
+    expect(overlayOut.buffer.subarray(0, 8)).toEqual(
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    );
   });
 });

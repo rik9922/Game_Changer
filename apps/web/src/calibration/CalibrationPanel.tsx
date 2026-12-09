@@ -6,7 +6,8 @@ import type {
   MediaAsset,
   Point2D
 } from '@camera-intel/api-contracts';
-import { type FormEvent, useCallback, useEffect, useId, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { VisualCanvasViewer } from '../components/VisualCanvasViewer.js';
 import {
   ApiClientError,
   createCalibrationProfile,
@@ -48,6 +49,23 @@ function formatScaleSummary(profile: CalibrationProfile): string {
     parts.push(`reproj ${reproj} px`);
   }
   return parts.join(' · ') || profile.method;
+}
+
+function parsePointsSafe(text: string): Point2D[] {
+  const out: Point2D[] = [];
+  for (const part of text.split(';')) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const coords = trimmed.split(',').map((s) => Number(s.trim()));
+    if (coords.length === 2 && Number.isFinite(coords[0]) && Number.isFinite(coords[1])) {
+      out.push({ x: coords[0]!, y: coords[1]! });
+    }
+  }
+  return out;
+}
+
+function formatPointsText(points: Point2D[]): string {
+  return points.map((pt) => `${pt.x},${pt.y}`).join('; ');
 }
 
 const DEFAULT_HOMOGRAPHY_CORRESPONDENCES = JSON.stringify(
@@ -107,9 +125,16 @@ export function CalibrationPanel({
   const [selectedAssetId, setSelectedAssetId] = useState('');
   const [measurementLabel, setMeasurementLabel] = useState('');
   const [pointsText, setPointsText] = useState('100,100; 350,100');
+  const [usingPresetPoints, setUsingPresetPoints] = useState(true);
   const [coplanarVerified, setCoplanarVerified] = useState(true);
   const [outOfPlane, setOutOfPlane] = useState(false);
   const [creatingMeasurement, setCreatingMeasurement] = useState(false);
+
+  const readyImageAssets = useMemo(
+    () => assets.filter((a) => a.mime_type.startsWith('image/') && a.state === 'ready'),
+    [assets]
+  );
+  const pickedPoints = useMemo(() => parsePointsSafe(pointsText), [pointsText]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -135,7 +160,33 @@ export function CalibrationPanel({
     void loadData();
   }, [loadData]);
 
+  useEffect(() => {
+    if (!selectedAssetId && readyImageAssets.length > 0) {
+      setSelectedAssetId(readyImageAssets[0]!.id);
+    }
+  }, [readyImageAssets, selectedAssetId]);
+
   const activeProfiles = profiles.filter((p) => p.status === 'active');
+
+  function handleCanvasPickPoint(pt: Point2D) {
+    const basePoints = usingPresetPoints ? [] : pickedPoints;
+    const maxPts = measurementKind === 'distance' ? 2 : measurementKind === 'angle' ? 3 : 20;
+    const nextPoints = basePoints.length >= maxPts ? [pt] : [...basePoints, pt];
+    setUsingPresetPoints(false);
+    setPointsText(formatPointsText(nextPoints));
+  }
+
+  function handleUndoPickedPoint() {
+    const basePoints = usingPresetPoints ? [] : pickedPoints;
+    if (basePoints.length === 0) return;
+    setUsingPresetPoints(false);
+    setPointsText(formatPointsText(basePoints.slice(0, -1)));
+  }
+
+  function handleClearPickedPoints() {
+    setUsingPresetPoints(false);
+    setPointsText('');
+  }
 
   async function handleCreateProfile(e: FormEvent) {
     e.preventDefault();
@@ -323,6 +374,20 @@ export function CalibrationPanel({
                   required
                 />
               </label>
+              {pickedPoints.length >= 2 && (
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => {
+                    const p1 = pickedPoints[0]!;
+                    const p2 = pickedPoints[1]!;
+                    const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+                    setReferencePx(dist.toFixed(2));
+                  }}
+                >
+                  Use P1–P2 Canvas Span
+                </button>
+              )}
             </div>
           ) : (
             <div style={{ marginTop: '0.5rem' }}>
@@ -409,6 +474,7 @@ export function CalibrationPanel({
                 onChange={(e) => {
                   const next = e.target.value as MeasurementKind;
                   setMeasurementKind(next);
+                  setUsingPresetPoints(true);
                   if (next === 'angle') {
                     setPointsText('100,200; 100,100; 200,100');
                   } else if (next === 'area') {
@@ -474,8 +540,12 @@ export function CalibrationPanel({
               <input
                 id={pointsInputId}
                 type="text"
+                data-testid="calibration-points-input"
                 value={pointsText}
-                onChange={(e) => setPointsText(e.target.value)}
+                onChange={(e) => {
+                  setUsingPresetPoints(false);
+                  setPointsText(e.target.value);
+                }}
                 style={{ width: '100%' }}
                 required
               />
@@ -508,6 +578,27 @@ export function CalibrationPanel({
           </div>
         </form>
       )}
+
+      <div style={{ marginBottom: '1rem' }}>
+        <VisualCanvasViewer
+          title="Interactive Calibration & Metrology Canvas"
+          imageUrl={
+            selectedAssetId ? `/api/v1/assets/${encodeURIComponent(selectedAssetId)}/content` : null
+          }
+          emptyMessage="Select an Evidence Asset above to pick calibration or measurement points directly on the image."
+          pickMode={canManage ? 'points' : 'none'}
+          measurementLineKind={measurementKind}
+          pickedPoints={usingPresetPoints ? [] : pickedPoints}
+          onPickPoint={handleCanvasPickPoint}
+          onUndoPoint={handleUndoPickedPoint}
+          onClearPoints={handleClearPickedPoints}
+          footerNote={
+            canManage
+              ? 'Click directly on the canvas to pick pixel coordinates (Shift+drag or switch to Pan mode to pan).'
+              : undefined
+          }
+        />
+      </div>
 
       <h3>Project Measurements ({measurements.length})</h3>
       {measurements.length === 0 ? (

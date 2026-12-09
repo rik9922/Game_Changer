@@ -33,6 +33,7 @@ export const CreateAnalysisJobRequestSchema = Type.Object({
   input_derivative_id: Type.Optional(Type.Union([Type.String({ minLength: 1 }), Type.Null()])),
   restoration_run_id: Type.Optional(Type.Union([Type.String({ minLength: 1 }), Type.Null()])),
   quality_assessment_id: Type.Optional(Type.Union([Type.String({ minLength: 1 }), Type.Null()])),
+  calibration_profile_id: Type.Optional(Type.Union([Type.String({ minLength: 1 }), Type.Null()])),
   parameters: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
   priority: Type.Optional(Type.Integer({ minimum: -10, maximum: 10 })),
   max_attempts: Type.Optional(Type.Integer({ minimum: 1, maximum: 10 })),

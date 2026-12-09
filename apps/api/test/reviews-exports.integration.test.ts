@@ -430,10 +430,10 @@ describe('P12 review, cryptographic provenance, comparison & export integration 
     expect(comp.diff.particle_count_delta).toBe(5);
     expect(comp.diff.foreign_object_count_delta).toBe(1);
 
-    // Generate & download verifiable redacted JSON, CSV, and HTML exports
+    // Generate & download verifiable redacted JSON, CSV, HTML, PDF, and Overlay PNG exports
     let lastJsonDownloadPath = '';
     let lastJsonExportId = '';
-    for (const format of ['json', 'csv', 'html'] as const) {
+    for (const format of ['json', 'csv', 'html', 'pdf', 'overlay_png'] as const) {
       const expRes = await app.inject({
         method: 'POST',
         url: '/api/v1/exports',
@@ -475,6 +475,14 @@ describe('P12 review, cryptographic provenance, comparison & export integration 
       } else if (format === 'html') {
         expect(dlRes.body).toContain('Verifiable Visual Inspection Report');
         expect(dlRes.body).toContain('approved');
+      } else if (format === 'pdf') {
+        expect(dlRes.headers['content-type']).toContain('application/pdf');
+        expect(dlRes.rawPayload.subarray(0, 8).toString('latin1')).toContain('%PDF-1.4');
+      } else if (format === 'overlay_png') {
+        expect(dlRes.headers['content-type']).toContain('image/png');
+        expect(dlRes.rawPayload.subarray(0, 8)).toEqual(
+          Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+        );
       }
     }
 

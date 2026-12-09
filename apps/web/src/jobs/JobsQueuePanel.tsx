@@ -1,19 +1,26 @@
 import type {
   AnalysisJob,
   AnalysisResult,
+  CalibrationProfile,
   CorrectionType,
   JobEvent,
   MediaAsset,
+  MediaDerivative,
+  RestorationRun,
   ResultCorrectionListResponse,
   TaskPackSummary
 } from '@camera-intel/api-contracts';
-import { type FormEvent, useCallback, useEffect, useId, useState } from 'react';
+import { Link } from '@tanstack/react-router';
+import { type FormEvent, useCallback, useEffect, useId, useMemo, useState } from 'react';
 import {
   ApiClientError,
   cancelAnalysisJob,
   createAnalysisJob,
   createResultCorrection,
   getAnalysisResult,
+  listAssetDerivatives,
+  listAssetRestorationRuns,
+  listCalibrationProfiles,
   listJobEvents,
   listProjectAnalysisJobs,
   listResultCorrections,
@@ -21,11 +28,20 @@ import {
 } from '../lib/api.js';
 
 export interface JobsQueuePanelProps {
+  workspaceId?: string;
   projectId: string;
   assets: MediaAsset[];
   canSubmitJobs: boolean;
   refreshSignal?: number;
   taskPacks?: TaskPackSummary[];
+}
+
+interface SchemaPropertySpec {
+  type?: string;
+  minimum?: number;
+  maximum?: number;
+  enum?: string[];
+  description?: string;
 }
 
 function getErrorText(err: unknown): string {
@@ -48,6 +64,7 @@ function makeClientRequestId(): string {
 const ACTIVE_STATES = new Set(['queued', 'leased', 'running', 'retry_wait']);
 
 export function JobsQueuePanel({
+  workspaceId,
   projectId,
   assets,
   canSubmitJobs,
@@ -55,6 +72,9 @@ export function JobsQueuePanel({
   taskPacks
 }: JobsQueuePanelProps) {
   const packInputId = useId();
+  const calibrationSelectId = useId();
+  const derivativeSelectId = useId();
+  const derivativeCautionId = useId();
   const [jobs, setJobs] = useState<AnalysisJob[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -62,6 +82,13 @@ export function JobsQueuePanel({
 
   const [selectedAssetIds, setSelectedAssetIds] = useState<string[]>([]);
   const [taskPackId, setTaskPackId] = useState('baseline-inspection');
+  const [paramValues, setParamValues] = useState<Record<string, string>>({});
+  const [calibrationProfiles, setCalibrationProfiles] = useState<CalibrationProfile[]>([]);
+  const [selectedCalibrationId, setSelectedCalibrationId] = useState('');
+  const [assetDerivatives, setAssetDerivatives] = useState<MediaDerivative[]>([]);
+  const [assetRestorations, setAssetRestorations] = useState<RestorationRun[]>([]);
+  const [selectedDerivativeId, setSelectedDerivativeId] = useState('');
+  const [derivativeCautionConfirmed, setDerivativeCautionConfirmed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const [expandedEvents, setExpandedEvents] = useState<Record<string, JobEvent[]>>({});
@@ -106,6 +133,80 @@ export function JobsQueuePanel({
     setSelectedAssetIds((prev) => prev.filter((id) => validIds.has(id)));
   }, [assets]);
 
+  useEffect(() => {
+    if (!workspaceId) {
+      setCalibrationProfiles([]);
+      return;
+    }
+    let active = true;
+    listCalibrationProfiles(workspaceId)
+      .then((list) => {
+        if (active) setCalibrationProfiles(list.filter((p) => p.status === 'active'));
+      })
+      .catch(() => {
+        if (active) setCalibrationProfiles([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [workspaceId]);
+
+  const primaryAssetId = selectedAssetIds[0] ?? '';
+  useEffect(() => {
+    setSelectedDerivativeId('');
+    setDerivativeCautionConfirmed(false);
+    if (!primaryAssetId) {
+      setAssetDerivatives([]);
+      setAssetRestorations([]);
+      return;
+    }
+    let active = true;
+    Promise.all([
+      listAssetDerivatives(primaryAssetId).catch(() => [] as MediaDerivative[]),
+      listAssetRestorationRuns(primaryAssetId).catch(() => [] as RestorationRun[])
+    ]).then(([derivs, runs]) => {
+      if (!active) return;
+      setAssetDerivatives(
+        derivs.filter(
+          (d) =>
+            d.status === 'ready' &&
+            d.derivative_kind !== 'thumbnail' &&
+            d.derivative_kind !== 'preview'
+        )
+      );
+      setAssetRestorations(runs);
+    });
+    return () => {
+      active = false;
+    };
+  }, [primaryAssetId]);
+
+  const selectedPack = useMemo(
+    () => taskPacks?.find((p) => p.id === taskPackId) ?? null,
+    [taskPacks, taskPackId]
+  );
+
+  const schemaFields = useMemo(() => {
+    const rawSchema = selectedPack?.latest_version?.parameters_schema as
+      | { properties?: Record<string, SchemaPropertySpec> }
+      | undefined;
+    const props = rawSchema?.properties ?? {};
+    return Object.entries(props).filter(([key]) => key !== 'calibration');
+  }, [selectedPack]);
+
+  const supportsCalibration = useMemo(() => {
+    const rawSchema = selectedPack?.latest_version?.parameters_schema as
+      | { properties?: Record<string, unknown> }
+      | undefined;
+    if (!rawSchema?.properties) return true;
+    return 'calibration' in rawSchema.properties;
+  }, [selectedPack]);
+
+  const matchingRestorationRun = useMemo(() => {
+    if (!selectedDerivativeId) return null;
+    return assetRestorations.find((r) => r.output_derivative_id === selectedDerivativeId) ?? null;
+  }, [assetRestorations, selectedDerivativeId]);
+
   const toggleAssetSelection = (assetId: string) => {
     setSelectedAssetIds((prev) =>
       prev.includes(assetId) ? prev.filter((id) => id !== assetId) : [...prev, assetId]
@@ -115,14 +216,38 @@ export function JobsQueuePanel({
   async function handleSubmitJob(e: FormEvent) {
     e.preventDefault();
     if (selectedAssetIds.length === 0 || !taskPackId.trim()) return;
+    if (selectedDerivativeId && !derivativeCautionConfirmed) return;
     setSubmitting(true);
     setError(null);
     setStatusMessage(null);
     try {
+      const builtParameters: Record<string, unknown> = {};
+      for (const [key, spec] of schemaFields) {
+        const raw = paramValues[key]?.trim();
+        if (!raw) continue;
+        if (spec.type === 'integer') {
+          const parsed = Number.parseInt(raw, 10);
+          if (Number.isFinite(parsed)) builtParameters[key] = parsed;
+        } else if (spec.type === 'number') {
+          const parsed = Number.parseFloat(raw);
+          if (Number.isFinite(parsed)) builtParameters[key] = parsed;
+        } else if (spec.type === 'boolean') {
+          builtParameters[key] = raw === 'true';
+        } else {
+          builtParameters[key] = raw;
+        }
+      }
+
       const created = await createAnalysisJob(projectId, {
         task_pack_id: taskPackId.trim(),
-        task_pack_version: '0.1.0',
+        task_pack_version: selectedPack?.latest_version?.version ?? '0.1.0',
         input_asset_ids: selectedAssetIds,
+        ...(selectedDerivativeId ? { input_derivative_id: selectedDerivativeId } : {}),
+        ...(matchingRestorationRun ? { restoration_run_id: matchingRestorationRun.id } : {}),
+        ...(supportsCalibration && selectedCalibrationId
+          ? { calibration_profile_id: selectedCalibrationId }
+          : {}),
+        ...(Object.keys(builtParameters).length > 0 ? { parameters: builtParameters } : {}),
         client_request_id: makeClientRequestId()
       });
       setStatusMessage(`Queued job ${created.id} (${created.state})`);
@@ -258,8 +383,12 @@ export function JobsQueuePanel({
             {taskPacks && taskPacks.length > 0 ? (
               <select
                 id={packInputId}
+                data-testid="job-task-pack-select"
                 value={taskPackId}
-                onChange={(e) => setTaskPackId(e.target.value)}
+                onChange={(e) => {
+                  setTaskPackId(e.target.value);
+                  setParamValues({});
+                }}
               >
                 {taskPacks
                   .filter((p) => p.current_status === 'enabled')
@@ -279,6 +408,300 @@ export function JobsQueuePanel({
               />
             )}
           </div>
+
+          {schemaFields.length > 0 && (
+            <div data-testid="job-dynamic-parameters">
+              <span className="muted small">Task Pack Parameters (from schema)</span>
+              <div className="visual-schema-grid" style={{ marginTop: '0.35rem' }}>
+                {schemaFields.map(([key, spec]) => {
+                  const val = paramValues[key] ?? '';
+                  const fieldId = `${packInputId}-param-${key}`;
+                  return (
+                    <label key={key} htmlFor={fieldId} className="small">
+                      {key}
+                      {Array.isArray(spec.enum) ? (
+                        <select
+                          id={fieldId}
+                          data-testid={`job-param-${key}`}
+                          value={val}
+                          onChange={(e) =>
+                            setParamValues((prev) => ({ ...prev, [key]: e.target.value }))
+                          }
+                        >
+                          <option value="">Default</option>
+                          {spec.enum.map((opt) => (
+                            <option key={opt} value={opt}>
+                              {opt}
+                            </option>
+                          ))}
+                        </select>
+                      ) : spec.type === 'boolean' ? (
+                        <select
+                          id={fieldId}
+                          data-testid={`job-param-${key}`}
+                          value={val}
+                          onChange={(e) =>
+                            setParamValues((prev) => ({ ...prev, [key]: e.target.value }))
+                          }
+                        >
+                          <option value="">Default</option>
+                          <option value="true">true</option>
+                          <option value="false">false</option>
+                        </select>
+                      ) : (
+                        <input
+                          id={fieldId}
+                          data-testid={`job-param-${key}`}
+                          type={
+                            spec.type === 'integer' || spec.type === 'number' ? 'number' : 'text'
+                          }
+                          min={spec.minimum}
+                          max={spec.maximum}
+                          step={spec.type === 'integer' ? 1 : 'any'}
+                          placeholder={
+                            spec.minimum !== undefined || spec.maximum !== undefined
+                              ? `${spec.minimum ?? ''}..${spec.maximum ?? ''}`
+                              : 'Optional'
+                          }
+                          value={val}
+                          onChange={(e) =>
+                            setParamValues((prev) => ({ ...prev, [key]: e.target.value }))
+                          }
+                        />
+                      )}
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <div className="visual-schema-grid">
+            {supportsCalibration && (
+              <label htmlFor={calibrationSelectId} className="small">
+                Calibration Profile
+                <select
+                  id={calibrationSelectId}
+                  data-testid="job-calibration-select"
+                  value={selectedCalibrationId}
+                  onChange={(e) => setSelectedCalibrationId(e.target.value)}
+                >
+                  <option value="">Uncalibrated (pixel-only)</option>
+                  {calibrationProfiles.map((cp) => (
+                    <option key={cp.id} value={cp.id}>
+                      {cp.name} (v{cp.version} · {cp.method})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            <label htmlFor={derivativeSelectId} className="small">
+              Input Asset / Restored Derivative
+              <select
+                id={derivativeSelectId}
+                data-testid="job-derivative-select"
+                value={selectedDerivativeId}
+                onChange={(e) => {
+                  setSelectedDerivativeId(e.target.value);
+                  setDerivativeCautionConfirmed(false);
+                }}
+              >
+                <option value="">Original Verified Source (Immutable)</option>
+                {assetDerivatives.map((deriv) => {
+                  const run = assetRestorations.find((r) => r.output_derivative_id === deriv.id);
+                  return (
+                    <option key={deriv.id} value={deriv.id}>
+                      {deriv.derivative_kind} · {deriv.id.slice(0, 12)} (
+                      {deriv.byte_size
+                        ? `${Math.round(deriv.byte_size / 1024)} KB`
+                        : deriv.mime_type}
+                      {run
+                        ? run.allowed_for_quantitative_measurement
+                          ? ' · quantitative ok'
+                          : ' · visual review only'
+                        : ''}
+                      )
+                    </option>
+                  );
+                })}
+              </select>
+            </label>
+          </div>
+
+          {selectedDerivativeId && (
+            <div className="visual-caution-box small" data-testid="job-derivative-caution">
+              <p style={{ margin: '0 0 0.35rem 0' }}>
+                <strong>Metrology Caution:</strong> You selected a processed derivative instead of
+                the immutable original capture. Filtering/restoration may alter edges, small grains,
+                or local intensity.
+                {matchingRestorationRun &&
+                  !matchingRestorationRun.allowed_for_quantitative_measurement &&
+                  selectedCalibrationId &&
+                  ' Calibrated runs on unvalidated restorations are rejected (422).'}
+              </p>
+              <label htmlFor={derivativeCautionId} className="checkbox-row">
+                <input
+                  id={derivativeCautionId}
+                  data-testid="job-derivative-caution-confirm"
+                  type="checkbox"
+                  checked={derivativeCautionConfirmed}
+                  onChange={(e) => setDerivativeCautionConfirmed(e.target.checked)}
+                />
+                <span>
+                  I confirm this derived input should be used for analysis and provenance will link
+                  the transformation.
+                </span>
+              </label>
+            </div>
+          )}
+
+          {schemaFields.length > 0 && (
+            <div data-testid="job-dynamic-parameters">
+              <span className="muted small">Task Pack Parameters (from schema)</span>
+              <div className="visual-schema-grid" style={{ marginTop: '0.35rem' }}>
+                {schemaFields.map(([key, spec]) => {
+                  const val = paramValues[key] ?? '';
+                  const fieldId = `${packInputId}-param-${key}`;
+                  return (
+                    <label key={key} htmlFor={fieldId} className="small">
+                      {key}
+                      {Array.isArray(spec.enum) ? (
+                        <select
+                          id={fieldId}
+                          data-testid={`job-param-${key}`}
+                          value={val}
+                          onChange={(e) =>
+                            setParamValues((prev) => ({ ...prev, [key]: e.target.value }))
+                          }
+                        >
+                          <option value="">Default</option>
+                          {spec.enum.map((opt) => (
+                            <option key={opt} value={opt}>
+                              {opt}
+                            </option>
+                          ))}
+                        </select>
+                      ) : spec.type === 'boolean' ? (
+                        <select
+                          id={fieldId}
+                          data-testid={`job-param-${key}`}
+                          value={val}
+                          onChange={(e) =>
+                            setParamValues((prev) => ({ ...prev, [key]: e.target.value }))
+                          }
+                        >
+                          <option value="">Default</option>
+                          <option value="true">true</option>
+                          <option value="false">false</option>
+                        </select>
+                      ) : (
+                        <input
+                          id={fieldId}
+                          data-testid={`job-param-${key}`}
+                          type={
+                            spec.type === 'integer' || spec.type === 'number' ? 'number' : 'text'
+                          }
+                          min={spec.minimum}
+                          max={spec.maximum}
+                          step={spec.type === 'integer' ? 1 : 'any'}
+                          placeholder={
+                            spec.minimum !== undefined || spec.maximum !== undefined
+                              ? `${spec.minimum ?? ''}..${spec.maximum ?? ''}`
+                              : 'Optional'
+                          }
+                          value={val}
+                          onChange={(e) =>
+                            setParamValues((prev) => ({ ...prev, [key]: e.target.value }))
+                          }
+                        />
+                      )}
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <div className="visual-schema-grid">
+            {supportsCalibration && (
+              <label htmlFor={calibrationSelectId} className="small">
+                Calibration Profile
+                <select
+                  id={calibrationSelectId}
+                  data-testid="job-calibration-select"
+                  value={selectedCalibrationId}
+                  onChange={(e) => setSelectedCalibrationId(e.target.value)}
+                >
+                  <option value="">Uncalibrated (pixel-only)</option>
+                  {calibrationProfiles.map((cp) => (
+                    <option key={cp.id} value={cp.id}>
+                      {cp.name} (v{cp.version} · {cp.method})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            <label htmlFor={derivativeSelectId} className="small">
+              Input Asset / Restored Derivative
+              <select
+                id={derivativeSelectId}
+                data-testid="job-derivative-select"
+                value={selectedDerivativeId}
+                onChange={(e) => {
+                  setSelectedDerivativeId(e.target.value);
+                  setDerivativeCautionConfirmed(false);
+                }}
+              >
+                <option value="">Original Verified Source (Immutable)</option>
+                {assetDerivatives.map((deriv) => {
+                  const run = assetRestorations.find((r) => r.output_derivative_id === deriv.id);
+                  return (
+                    <option key={deriv.id} value={deriv.id}>
+                      {deriv.derivative_kind} · {deriv.id.slice(0, 12)} (
+                      {deriv.byte_size
+                        ? `${Math.round(deriv.byte_size / 1024)} KB`
+                        : deriv.mime_type}
+                      {run
+                        ? run.allowed_for_quantitative_measurement
+                          ? ' · quantitative ok'
+                          : ' · visual review only'
+                        : ''}
+                      )
+                    </option>
+                  );
+                })}
+              </select>
+            </label>
+          </div>
+
+          {selectedDerivativeId && (
+            <div className="visual-caution-box small" data-testid="job-derivative-caution">
+              <p style={{ margin: '0 0 0.35rem 0' }}>
+                <strong>Metrology Caution:</strong> You selected a processed derivative instead of
+                the immutable original capture. Filtering/restoration may alter edges, small grains,
+                or local intensity.
+                {matchingRestorationRun &&
+                  !matchingRestorationRun.allowed_for_quantitative_measurement &&
+                  selectedCalibrationId &&
+                  ' Calibrated runs on unvalidated restorations are rejected (422).'}
+              </p>
+              <label htmlFor={derivativeCautionId} className="checkbox-row">
+                <input
+                  id={derivativeCautionId}
+                  data-testid="job-derivative-caution-confirm"
+                  type="checkbox"
+                  checked={derivativeCautionConfirmed}
+                  onChange={(e) => setDerivativeCautionConfirmed(e.target.checked)}
+                />
+                <span>
+                  I confirm this derived input should be used for analysis and provenance will link
+                  the transformation.
+                </span>
+              </label>
+            </div>
+          )}
 
           <div>
             <span className="muted small">Select 1 or more project assets for job input:</span>
@@ -311,7 +734,13 @@ export function JobsQueuePanel({
           <div>
             <button
               type="submit"
-              disabled={submitting || selectedAssetIds.length === 0 || !taskPackId.trim()}
+              disabled={
+                submitting ||
+                selectedAssetIds.length === 0 ||
+                !taskPackId.trim() ||
+                (Boolean(selectedDerivativeId) && !derivativeCautionConfirmed)
+              }
+              data-testid="submit-analysis-job"
             >
               {submitting ? 'Queueing...' : 'Queue Analysis Job'}
             </button>
@@ -399,13 +828,22 @@ export function JobsQueuePanel({
                       {evts ? 'Hide Events' : 'Event History'}
                     </button>
                     {job.state === 'succeeded' && job.result_id && (
-                      <button
-                        type="button"
-                        className="btn-secondary"
-                        onClick={() => void handleToggleResult(job.id, job.result_id!)}
-                      >
-                        {result ? 'Hide Result' : 'View Result'}
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          onClick={() => void handleToggleResult(job.id, job.result_id!)}
+                        >
+                          {result ? 'Hide Result' : 'View Result'}
+                        </button>
+                        <Link
+                          to="/projects/$projectId/results/$resultId"
+                          params={{ projectId, resultId: job.result_id }}
+                          className="studio-quick-link"
+                        >
+                          Open Visual Review
+                        </Link>
+                      </>
                     )}
                   </div>
 

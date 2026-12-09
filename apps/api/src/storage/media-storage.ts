@@ -3,7 +3,7 @@ import { type ReadStream, createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Readable } from 'node:stream';
-import type { DerivativeKind } from '@camera-intel/api-contracts';
+import type { DerivativeKind, ExportFormat } from '@camera-intel/api-contracts';
 
 export interface StoredMediaResult {
   storageKey: string;
@@ -35,7 +35,7 @@ export class ChunkSizeExceededError extends Error {
   }
 }
 
-export type ExportFormat = 'json' | 'csv' | 'html';
+export type { ExportFormat };
 
 export interface MediaStorageAdapter {
   ensureLayout(): Promise<void>;
@@ -209,10 +209,17 @@ export class LocalFilesystemMediaStorage implements MediaStorageAdapter {
 
   buildExportKey(exportId: string, format: ExportFormat): string {
     this.validateOpaqueId(exportId);
-    if (format !== 'json' && format !== 'csv' && format !== 'html') {
+    if (
+      format !== 'json' &&
+      format !== 'csv' &&
+      format !== 'html' &&
+      format !== 'pdf' &&
+      format !== 'overlay_png'
+    ) {
       throw new Error(`Unsupported export format: ${String(format)}`);
     }
-    return `exports/${exportId}.${format}`;
+    const ext = format === 'overlay_png' ? 'overlay.png' : format;
+    return `exports/${exportId}.${ext}`;
   }
 
   private resolveSafePath(storageKey: string): string {
