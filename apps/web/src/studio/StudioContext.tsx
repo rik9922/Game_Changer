@@ -103,13 +103,43 @@ interface StudioContextValue {
   offlinePendingCount: number;
 }
 
+const WORKSPACE_STORAGE_KEY = 'ci_selected_workspace_id';
+const PROJECT_STORAGE_KEY = 'ci_selected_project_id';
+
+function readStoredId(key: string): string | null {
+  try {
+    if (typeof window === 'undefined') return null;
+    const val = window.localStorage.getItem(key);
+    return val && val.trim().length > 0 ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredId(key: string, value: string | null): void {
+  try {
+    if (typeof window === 'undefined') return;
+    if (value) {
+      window.localStorage.setItem(key, value);
+    } else {
+      window.localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage restriction errors in sandboxed/private browsers
+  }
+}
+
 const StudioContext = createContext<StudioContextValue | null>(null);
 
 export function StudioProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
 
-  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string | null>(null);
-  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string | null>(() =>
+    readStoredId(WORKSPACE_STORAGE_KEY)
+  );
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(() =>
+    readStoredId(PROJECT_STORAGE_KEY)
+  );
   const [authError, setAuthError] = useState<string | null>(null);
   const [mediaRefreshSignal, setMediaRefreshSignal] = useState(0);
   const [jobsRefreshSignal, setJobsRefreshSignal] = useState(0);
@@ -161,15 +191,19 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const workspaces = workspacesQuery.data ?? [];
 
   useEffect(() => {
+    if (sessionQuery.isPending) return;
     if (!user) {
       setSelectedWorkspaceId(null);
       return;
     }
+    if (!workspacesQuery.data) return;
     setSelectedWorkspaceId((prev) => {
-      if (prev && workspaces.some((w) => w.id === prev)) return prev;
-      return workspaces[0]?.id ?? null;
+      if (prev && workspacesQuery.data.some((w) => w.id === prev)) return prev;
+      const stored = readStoredId(WORKSPACE_STORAGE_KEY);
+      if (stored && workspacesQuery.data.some((w) => w.id === stored)) return stored;
+      return workspacesQuery.data[0]?.id ?? null;
     });
-  }, [user, workspaces]);
+  }, [user, sessionQuery.isPending, workspacesQuery.data]);
 
   const projectsQuery = useQuery({
     queryKey: ['studio', 'projects', selectedWorkspaceId],
@@ -180,15 +214,31 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const projects = projectsQuery.data ?? [];
 
   useEffect(() => {
+    if (sessionQuery.isPending) return;
     if (!selectedWorkspaceId) {
       setSelectedProjectId(null);
       return;
     }
+    if (!projectsQuery.data) return;
     setSelectedProjectId((prev) => {
-      if (prev && projects.some((p) => p.id === prev)) return prev;
-      return projects[0]?.id ?? null;
+      if (prev && projectsQuery.data.some((p) => p.id === prev)) return prev;
+      const stored = readStoredId(PROJECT_STORAGE_KEY);
+      if (stored && projectsQuery.data.some((p) => p.id === stored)) return stored;
+      return projectsQuery.data[0]?.id ?? null;
     });
-  }, [selectedWorkspaceId, projects]);
+  }, [sessionQuery.isPending, selectedWorkspaceId, projectsQuery.data]);
+
+  useEffect(() => {
+    if (!sessionQuery.isPending) {
+      writeStoredId(WORKSPACE_STORAGE_KEY, selectedWorkspaceId);
+    }
+  }, [sessionQuery.isPending, selectedWorkspaceId]);
+
+  useEffect(() => {
+    if (!sessionQuery.isPending) {
+      writeStoredId(PROJECT_STORAGE_KEY, selectedProjectId);
+    }
+  }, [sessionQuery.isPending, selectedProjectId]);
 
   const assetsQuery = useQuery({
     queryKey: ['studio', 'assets', selectedProjectId],
@@ -250,6 +300,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     setAuthError(null);
     await logout();
     qc.setQueryData(['studio', 'session'], null);
+    writeStoredId(WORKSPACE_STORAGE_KEY, null);
+    writeStoredId(PROJECT_STORAGE_KEY, null);
     setSelectedWorkspaceId(null);
     setSelectedProjectId(null);
     await qc.invalidateQueries({ queryKey: ['studio', 'workspaces'] });
