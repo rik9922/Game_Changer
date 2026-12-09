@@ -11,9 +11,38 @@ export const TrustedExecutionAdapterSchema = Type.Union([
   Type.Literal('opencv_baseline'),
   Type.Literal('opencv_calibration'),
   Type.Literal('sample_color_histogram'),
-  Type.Literal('opencv_particle_watershed')
+  Type.Literal('opencv_particle_watershed'),
+  Type.Literal('declarative_pipeline')
 ]);
 export type TrustedExecutionAdapter = Static<typeof TrustedExecutionAdapterSchema>;
+
+export const TaskPackPipelineStageKindSchema = Type.Union([
+  Type.Literal('preprocess'),
+  Type.Literal('quality_gate'),
+  Type.Literal('classical_cv'),
+  Type.Literal('onnx_classifier'),
+  Type.Literal('onnx_detector'),
+  Type.Literal('onnx_segmenter'),
+  Type.Literal('onnx_anomaly'),
+  Type.Literal('postprocess_metrology')
+]);
+export type TaskPackPipelineStageKind = Static<typeof TaskPackPipelineStageKindSchema>;
+
+export const TaskPackModelReferenceSchema = Type.Object({
+  name: Type.String({ minLength: 1 }),
+  version: Type.String({ minLength: 1 })
+});
+
+export const TaskPackPipelineStageSchema = Type.Object(
+  {
+    id: Type.String({ minLength: 1, maxLength: 64 }),
+    kind: TaskPackPipelineStageKindSchema,
+    params: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+    model_ref: Type.Optional(TaskPackModelReferenceSchema)
+  },
+  { additionalProperties: false }
+);
+export type TaskPackPipelineStage = Static<typeof TaskPackPipelineStageSchema>;
 
 export const ModelArtifactStatusSchema = Type.Union([
   Type.Literal('active'),
@@ -21,11 +50,6 @@ export const ModelArtifactStatusSchema = Type.Union([
   Type.Literal('revoked')
 ]);
 export type ModelArtifactStatus = Static<typeof ModelArtifactStatusSchema>;
-
-export const TaskPackModelReferenceSchema = Type.Object({
-  name: Type.String({ minLength: 1 }),
-  version: Type.String({ minLength: 1 })
-});
 
 export const TaskPackManifestSchema = Type.Object(
   {
@@ -51,6 +75,9 @@ export const TaskPackManifestSchema = Type.Object(
       max_memory_mb: Type.Integer({ minimum: 64, maximum: 4096 }),
       cancellation_supported: Type.Boolean()
     }),
+    execution_pipeline: Type.Optional(
+      Type.Array(TaskPackPipelineStageSchema, { minItems: 1, maxItems: 16 })
+    ),
     requirements: Type.Object({
       calibration: Type.String({ minLength: 1 }),
       network: Type.Boolean(),
@@ -122,6 +149,7 @@ export const RegisterModelArtifactRequestSchema = Type.Object({
   version: Type.String({ minLength: 1, maxLength: 40 }),
   framework: Type.String({ minLength: 1, maxLength: 60 }),
   storage_key: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+  onnx_base64: Type.Optional(Type.String({ minLength: 4, maxLength: 20_000_000 })),
   sha256: Type.String({ minLength: 64, maxLength: 64 }),
   licence: Type.Record(Type.String(), Type.Unknown()),
   provenance: Type.Record(Type.String(), Type.Unknown()),

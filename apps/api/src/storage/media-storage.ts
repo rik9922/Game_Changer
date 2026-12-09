@@ -70,6 +70,11 @@ export interface MediaStorageAdapter {
     input: Buffer | Readable,
     maxBytes?: number
   ): Promise<StoredMediaResult>;
+  writeModelWeightAtomic(
+    storageKey: string,
+    input: Buffer | Readable,
+    maxBytes?: number
+  ): Promise<StoredMediaResult>;
   writeUploadChunk(
     uploadId: string,
     chunkIndex: number,
@@ -338,6 +343,20 @@ export class LocalFilesystemMediaStorage implements MediaStorageAdapter {
   }
 
   async writeExportAtomic(
+    storageKey: string,
+    input: Buffer | Readable,
+    maxBytes?: number
+  ): Promise<StoredMediaResult> {
+    const targetPath = this.resolveSafePath(storageKey);
+    const written = await this.writeAtomicToPath(targetPath, input, maxBytes);
+    return {
+      storageKey,
+      byteSize: written.byteSize,
+      sha256: written.sha256
+    };
+  }
+
+  async writeModelWeightAtomic(
     storageKey: string,
     input: Buffer | Readable,
     maxBytes?: number

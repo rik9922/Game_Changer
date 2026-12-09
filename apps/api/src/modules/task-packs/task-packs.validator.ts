@@ -7,8 +7,69 @@ export const APPROVED_ADAPTERS = new Set([
   'opencv_baseline',
   'opencv_calibration',
   'sample_color_histogram',
-  'opencv_particle_watershed'
+  'opencv_particle_watershed',
+  'declarative_pipeline'
 ]);
+
+export const APPROVED_PIPELINE_STAGE_KINDS = new Set([
+  'preprocess',
+  'quality_gate',
+  'classical_cv',
+  'onnx_classifier',
+  'onnx_detector',
+  'onnx_segmenter',
+  'onnx_anomaly',
+  'postprocess_metrology'
+]);
+
+const ONNX_STAGE_KINDS = new Set([
+  'onnx_classifier',
+  'onnx_detector',
+  'onnx_segmenter',
+  'onnx_anomaly'
+]);
+
+const BANNED_LICENCE_PATTERNS: Array<{ pattern: RegExp; label: string }> = [
+  { pattern: /\bagpl(?:-?3(?:\.0)?)?\b/i, label: 'AGPL' },
+  { pattern: /\bgpl(?:-?[23](?:\.0)?)?\b/i, label: 'GPL' },
+  { pattern: /\bultralytics\b/i, label: 'ultralytics' },
+  { pattern: /\bproprietary\b/i, label: 'proprietary' },
+  { pattern: /\bnon[- ]?commercial\b/i, label: 'non-commercial' },
+  { pattern: /\bcc-by-nc\b/i, label: 'CC-BY-NC' }
+];
+
+function scanLicenceStrings(value: unknown, trail: string, hits: string[]): void {
+  if (typeof value === 'string') {
+    for (const rule of BANNED_LICENCE_PATTERNS) {
+      if (rule.pattern.test(value)) {
+        hits.push(`${rule.label} in ${trail}`);
+      }
+    }
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i += 1) {
+      scanLicenceStrings(value[i], `${trail}[${i}]`, hits);
+    }
+    return;
+  }
+  if (value && typeof value === 'object') {
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      scanLicenceStrings(v, `${trail}.${k}`, hits);
+    }
+  }
+}
+
+export function assertPermissiveLicence(rawLicence: unknown, contextLabel: string): void {
+  const hits: string[] = [];
+  scanLicenceStrings(rawLicence, contextLabel, hits);
+  if (hits.length > 0) {
+    throw new TaskPackValidationError(
+      'LICENCE_POLICY_VIOLATION',
+      `Prohibited copyleft/restricted licence or Ultralytics dependency (${hits.join('; ')}); use MIT/Apache-2.0/BSD components only (ADR-005)`
+    );
+  }
+}
 
 export const FORBIDDEN_EXECUTABLE_KEYS = new Set([
   'script',
@@ -284,6 +345,77 @@ export function validateTaskPackManifest(raw: unknown): TaskPackManifest {
       'INVALID_TASK_PACK_MANIFEST',
       'licence.pack declaration is required'
     );
+  }
+  assertPermissiveLicence(licence, 'licence');
+
+  const rawPipeline = obj.execution_pipeline;
+  if (execution.adapter === 'declarative_pipeline' && rawPipeline === undefined) {
+    throw new TaskPackValidationError(
+      'INVALID_TASK_PACK_MANIFEST',
+      "execution.adapter 'declarative_pipeline' requires a non-empty execution_pipeline array"
+    );
+  }
+  if (rawPipeline !== undefined) {
+    if (!Array.isArray(rawPipeline) || rawPipeline.length === 0 || rawPipeline.length > 16) {
+      throw new TaskPackValidationError(
+        'INVALID_TASK_PACK_MANIFEST',
+        'execution_pipeline must be a non-empty array of 1..16 stage definitions'
+      );
+    }
+    const seenIds = new Set<string>();
+    for (let idx = 0; idx < rawPipeline.length; idx += 1) {
+      const stage = rawPipeline[idx] as Record<string, unknown> | undefined;
+      if (!stage || typeof stage !== 'object' || Array.isArray(stage)) {
+        throw new TaskPackValidationError(
+          'INVALID_TASK_PACK_MANIFEST',
+          `execution_pipeline[${idx}] must be an object`
+        );
+      }
+      if (typeof stage.id !== 'string' || !stage.id.trim()) {
+        throw new TaskPackValidationError(
+          'INVALID_TASK_PACK_MANIFEST',
+          `execution_pipeline[${idx}].id must be a non-empty string`
+        );
+      }
+      if (seenIds.has(stage.id)) {
+        throw new TaskPackValidationError(
+          'INVALID_TASK_PACK_MANIFEST',
+          `Duplicate pipeline stage id '${stage.id}'`
+        );
+      }
+      seenIds.add(stage.id);
+      if (typeof stage.kind !== 'string' || !APPROVED_PIPELINE_STAGE_KINDS.has(stage.kind)) {
+        throw new TaskPackValidationError(
+          'UNTRUSTED_PIPELINE_STAGE',
+          `Pipeline stage '${stage.id}' kind '${String(stage.kind ?? '')}' is not in the approved stage allowlist`
+        );
+      }
+      if (
+        stage.params !== undefined &&
+        (stage.params === null || typeof stage.params !== 'object' || Array.isArray(stage.params))
+      ) {
+        throw new TaskPackValidationError(
+          'INVALID_TASK_PACK_MANIFEST',
+          `execution_pipeline[${idx}].params must be a JSON object`
+        );
+      }
+      if (ONNX_STAGE_KINDS.has(stage.kind)) {
+        const ref = stage.model_ref as Record<string, unknown> | undefined;
+        if (
+          !ref ||
+          typeof ref !== 'object' ||
+          typeof ref.name !== 'string' ||
+          !ref.name.trim() ||
+          typeof ref.version !== 'string' ||
+          !ref.version.trim()
+        ) {
+          throw new TaskPackValidationError(
+            'INVALID_TASK_PACK_MANIFEST',
+            `Stage '${stage.id}' (${stage.kind}) requires model_ref { name, version }`
+          );
+        }
+      }
+    }
   }
 
   return obj as unknown as TaskPackManifest;

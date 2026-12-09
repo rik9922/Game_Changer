@@ -6,17 +6,22 @@ import type {
   ModelArtifactStatus,
   RegisterModelArtifactRequest,
   TaskPackManifest,
+  TaskPackPipelineStage,
   TaskPackStatus,
   TaskPackSummary,
-  TaskPackVersion
+  TaskPackVersion,
+  WorkerTaskPackExecutionSpec,
+  WorkerTaskPackModelArtifactRef
 } from '@camera-intel/api-contracts';
 import { and, desc, eq } from 'drizzle-orm';
 import { AppError } from '../../common/errors.js';
 import { findRepoRoot } from '../../config/env.js';
 import type { AppDb } from '../../db/client.js';
 import { auditEvents, modelArtifacts, taskPackVersions, taskPacks } from '../../db/schema.js';
+import type { MediaStorageAdapter } from '../../storage/media-storage.js';
 import {
   TaskPackValidationError,
+  assertPermissiveLicence,
   compareSemver,
   computeManifestSha256,
   validateAgainstJsonSchema,
@@ -107,7 +112,8 @@ export class TaskPackService {
 
   constructor(
     private readonly db: AppDb,
-    taskPacksDir?: string
+    taskPacksDir?: string,
+    private readonly mediaStorage?: MediaStorageAdapter
   ) {
     this.defaultTaskPacksDir = taskPacksDir ?? path.join(findRepoRoot(), 'task-packs');
   }
@@ -272,6 +278,22 @@ export class TaskPackService {
     actorUserId: string;
     body: RegisterModelArtifactRequest;
   }): Promise<ModelArtifact> {
+    try {
+      assertPermissiveLicence(
+        {
+          licence: input.body.licence,
+          framework: input.body.framework,
+          provenance: input.body.provenance
+        },
+        'model_artifact'
+      );
+    } catch (err) {
+      if (err instanceof TaskPackValidationError) {
+        throw new AppError(422, err.code, err.message);
+      }
+      throw err;
+    }
+
     const normalizedSha = input.body.sha256.trim().toLowerCase();
     if (!/^[a-f0-9]{64}$/.test(normalizedSha)) {
       throw new AppError(
@@ -300,39 +322,78 @@ export class TaskPackService {
     }
 
     const id = `mdl_${crypto.randomUUID()}`;
-    const [inserted] = await this.db.transaction(async (tx) => {
-      const res = await tx
-        .insert(modelArtifacts)
-        .values({
-          id,
-          name: input.body.name.trim(),
-          version: input.body.version.trim(),
-          framework: input.body.framework.trim(),
-          storageKey: input.body.storage_key ?? null,
-          sha256: normalizedSha,
-          licenceJson: input.body.licence,
-          provenanceJson: input.body.provenance,
-          runtimeRequirementsJson: input.body.runtime_requirements ?? {},
-          status: 'active'
-        })
-        .returning();
+    let resolvedStorageKey = input.body.storage_key ?? null;
 
-      await tx.insert(auditEvents).values({
-        id: `aud_${crypto.randomUUID()}`,
-        workspaceId: input.workspaceId,
-        actorUserId: input.actorUserId,
-        action: 'model_artifact.registered',
-        resourceType: 'model_artifact',
-        resourceId: id,
-        detailsJson: {
-          name: input.body.name.trim(),
-          version: input.body.version.trim(),
-          sha256: normalizedSha
+    if (input.body.onnx_base64) {
+      if (!this.mediaStorage) {
+        throw new AppError(
+          500,
+          'STORAGE_UNAVAILABLE',
+          'Media storage adapter is required to persist ONNX model weights'
+        );
+      }
+      const rawBuf = Buffer.from(input.body.onnx_base64, 'base64');
+      if (rawBuf.byteLength < 16) {
+        throw new AppError(
+          422,
+          'INVALID_MODEL_ARTIFACT',
+          'Decoded onnx_base64 payload is too small to be a valid ONNX protobuf model'
+        );
+      }
+      const actualSha = crypto.createHash('sha256').update(rawBuf).digest('hex').toLowerCase();
+      if (actualSha !== normalizedSha) {
+        throw new AppError(
+          422,
+          'ARTIFACT_CHECKSUM_MISMATCH',
+          `Uploaded ONNX model SHA-256 (${actualSha}) does not match declared sha256 (${normalizedSha})`
+        );
+      }
+      const targetKey = this.mediaStorage.buildModelWeightKey(id, 'onnx');
+      await this.mediaStorage.writeModelWeightAtomic(targetKey, rawBuf);
+      resolvedStorageKey = targetKey;
+    }
+
+    const [inserted] = await this.db
+      .transaction(async (tx) => {
+        const res = await tx
+          .insert(modelArtifacts)
+          .values({
+            id,
+            name: input.body.name.trim(),
+            version: input.body.version.trim(),
+            framework: input.body.framework.trim(),
+            storageKey: resolvedStorageKey,
+            sha256: normalizedSha,
+            licenceJson: input.body.licence,
+            provenanceJson: input.body.provenance,
+            runtimeRequirementsJson: input.body.runtime_requirements ?? {},
+            status: 'active'
+          })
+          .returning();
+
+        await tx.insert(auditEvents).values({
+          id: `aud_${crypto.randomUUID()}`,
+          workspaceId: input.workspaceId,
+          actorUserId: input.actorUserId,
+          action: 'model_artifact.registered',
+          resourceType: 'model_artifact',
+          resourceId: id,
+          detailsJson: {
+            name: input.body.name.trim(),
+            version: input.body.version.trim(),
+            sha256: normalizedSha,
+            storage_key: resolvedStorageKey
+          }
+        });
+
+        return res;
+      })
+      .catch(async (err) => {
+        if (resolvedStorageKey && input.body.onnx_base64 && this.mediaStorage) {
+          await this.mediaStorage.unlinkIfExists(resolvedStorageKey).catch(() => undefined);
         }
+        throw err;
       });
-
-      return res;
-    });
 
     return serializeModelArtifact(inserted!);
   }
@@ -352,21 +413,37 @@ export class TaskPackService {
       throw err;
     }
 
-    if (manifest.model_references) {
-      for (const ref of manifest.model_references) {
-        const refRows = await this.db
-          .select()
-          .from(modelArtifacts)
-          .where(and(eq(modelArtifacts.name, ref.name), eq(modelArtifacts.version, ref.version)))
-          .limit(1);
-        const found = refRows[0];
-        if (!found || found.status !== 'active') {
-          throw new AppError(
-            422,
-            'MODEL_ARTIFACT_UNAVAILABLE',
-            `Referenced model artifact '${ref.name}@${ref.version}' is missing or inactive`
-          );
+    const refMap = new Map<string, { name: string; version: string }>();
+    for (const ref of manifest.model_references ?? []) {
+      refMap.set(`${ref.name}@${ref.version}`, ref);
+    }
+    for (const stage of manifest.execution_pipeline ?? []) {
+      if (stage.model_ref) {
+        refMap.set(`${stage.model_ref.name}@${stage.model_ref.version}`, stage.model_ref);
+      }
+    }
+
+    for (const ref of refMap.values()) {
+      const refRows = await this.db
+        .select()
+        .from(modelArtifacts)
+        .where(and(eq(modelArtifacts.name, ref.name), eq(modelArtifacts.version, ref.version)))
+        .limit(1);
+      const found = refRows[0];
+      if (!found || found.status !== 'active') {
+        throw new AppError(
+          422,
+          'MODEL_ARTIFACT_UNAVAILABLE',
+          `Referenced model artifact '${ref.name}@${ref.version}' is missing or inactive`
+        );
+      }
+      try {
+        assertPermissiveLicence(found.licenceJson, `model_artifact(${ref.name}@${ref.version})`);
+      } catch (err) {
+        if (err instanceof TaskPackValidationError) {
+          throw new AppError(422, err.code, err.message);
         }
+        throw err;
       }
     }
 
@@ -680,5 +757,113 @@ export class TaskPackService {
       }
       throw err;
     }
+  }
+
+  private collectManifestModelRefs(
+    manifest: TaskPackManifest
+  ): Array<{ name: string; version: string }> {
+    const refs = new Map<string, { name: string; version: string }>();
+    for (const ref of manifest.model_references ?? []) {
+      refs.set(`${ref.name}@${ref.version}`, ref);
+    }
+    for (const stage of manifest.execution_pipeline ?? []) {
+      if (stage.model_ref) {
+        refs.set(`${stage.model_ref.name}@${stage.model_ref.version}`, stage.model_ref);
+      }
+    }
+    return [...refs.values()];
+  }
+
+  async resolveWorkerExecutionSpec(
+    taskPackVersionId: string | null
+  ): Promise<WorkerTaskPackExecutionSpec | null> {
+    if (!taskPackVersionId) {
+      return null;
+    }
+    const verRows = await this.db
+      .select()
+      .from(taskPackVersions)
+      .where(eq(taskPackVersions.id, taskPackVersionId))
+      .limit(1);
+    const ver = verRows[0];
+    if (!ver) {
+      return null;
+    }
+
+    const manifest = ver.manifestJson as unknown as TaskPackManifest;
+    const refs = this.collectManifestModelRefs(manifest);
+    const resolvedArtifacts: WorkerTaskPackModelArtifactRef[] = [];
+
+    for (const ref of refs) {
+      const mRows = await this.db
+        .select()
+        .from(modelArtifacts)
+        .where(and(eq(modelArtifacts.name, ref.name), eq(modelArtifacts.version, ref.version)))
+        .limit(1);
+      const art = mRows[0];
+      if (art && art.status === 'active') {
+        resolvedArtifacts.push({
+          model_artifact_id: art.id,
+          name: art.name,
+          version: art.version,
+          framework: art.framework,
+          sha256: art.sha256,
+          has_weights: Boolean(art.storageKey),
+          licence: art.licenceJson
+        });
+      }
+    }
+
+    return {
+      task_pack_id: ver.taskPackId,
+      task_pack_version: ver.version,
+      manifest_sha256: ver.manifestSha256,
+      adapter: manifest.execution.adapter,
+      ...(manifest.execution_pipeline
+        ? { execution_pipeline: manifest.execution_pipeline as TaskPackPipelineStage[] }
+        : {}),
+      model_artifacts: resolvedArtifacts
+    };
+  }
+
+  async resolveTaskPackModelArtifactForJob(
+    taskPackVersionId: string,
+    modelArtifactId: string
+  ): Promise<typeof modelArtifacts.$inferSelect> {
+    const verRows = await this.db
+      .select()
+      .from(taskPackVersions)
+      .where(eq(taskPackVersions.id, taskPackVersionId))
+      .limit(1);
+    const ver = verRows[0];
+    if (!ver) {
+      throw new AppError(404, 'TASK_PACK_NOT_FOUND', 'Task Pack version not found for this job');
+    }
+
+    const mRows = await this.db
+      .select()
+      .from(modelArtifacts)
+      .where(eq(modelArtifacts.id, modelArtifactId))
+      .limit(1);
+    const art = mRows[0];
+    if (!art || art.status !== 'active' || !art.storageKey) {
+      throw new AppError(
+        404,
+        'MODEL_ARTIFACT_UNAVAILABLE',
+        'Model artifact is missing, inactive, or has no stored weight binary'
+      );
+    }
+
+    const manifest = ver.manifestJson as unknown as TaskPackManifest;
+    const refs = this.collectManifestModelRefs(manifest);
+    const isReferenced = refs.some((r) => r.name === art.name && r.version === art.version);
+    if (!isReferenced) {
+      throw new AppError(
+        403,
+        'MODEL_NOT_BOUND_TO_TASK_PACK',
+        `Model '${art.name}@${art.version}' is not referenced by Task Pack '${ver.taskPackId}@${ver.version}'`
+      );
+    }
+    return art;
   }
 }

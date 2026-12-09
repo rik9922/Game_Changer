@@ -392,6 +392,22 @@ def assess_image_quality(
     }
 
 
+def evaluate_bgr_quality_gate(
+    bgr: np.ndarray,
+    thresholds: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Evaluate in-memory BGR image quality metrics & warnings against optional thresholds."""
+    metrics = compute_quality_metrics(bgr)
+    verdict, warnings, recommendations = _evaluate_thresholds(metrics, thresholds)
+    return {
+        "assessment_version": ASSESSMENT_VERSION,
+        "verdict": verdict,
+        "metrics": metrics,
+        "warnings": warnings,
+        "recommendations": recommendations,
+    }
+
+
 def _apply_single_op(
     bgr: np.ndarray, op: str, params: dict[str, Any]
 ) -> tuple[np.ndarray, list[str]]:

@@ -16,8 +16,13 @@ from vision_worker.calibration import (
     calibrate_checkerboard,
     measure_planar_distance,
 )
-from vision_worker.contracts import AnalysisResultEnvelope, JobInputManifestItem
-from vision_worker.runtime_providers import detect_runtime_capabilities
+from vision_worker.contracts import (
+    AnalysisResultEnvelope,
+    JobInputManifestItem,
+    TaskPackExecutionSpec,
+    TaskPackModelArtifactRef,
+)
+from vision_worker.runtime_providers import ModelCache, detect_runtime_capabilities
 
 
 class ProcessingError(Exception):
@@ -364,6 +369,10 @@ def dispatch_task_pack(
     *,
     max_pixels: int,
     worker_id: str,
+    job_id: str = "job_local",
+    task_pack_spec: TaskPackExecutionSpec | None = None,
+    onnx_cache: ModelCache | None = None,
+    model_loader: Callable[[TaskPackModelArtifactRef], bytes] | None = None,
     progress_cb: Callable[[str, int], None] | None = None,
 ) -> AnalysisResultEnvelope:
     from vision_worker.adapters import execute_trusted_task_pack
@@ -375,5 +384,9 @@ def dispatch_task_pack(
         parameters,
         max_pixels=max_pixels,
         worker_id=worker_id,
+        job_id=job_id,
+        task_pack_spec=task_pack_spec,
+        onnx_cache=onnx_cache,
+        model_loader=model_loader,
         progress_cb=progress_cb,
     )

@@ -154,4 +154,51 @@ describe('P10 task pack validator & schema engine', () => {
       validateAgainstJsonSchema(manifest.result_schema, { bins: 16 }, 'result.payload')
     ).toThrow(TaskPackValidationError);
   });
+
+  it('validates declarative_pipeline stages and rejects AGPL-3.0 / ultralytics licences', () => {
+    const validDeclarative = validateTaskPackManifest(
+      makeValidManifest({
+        id: 'declarative-onnx-pack',
+        execution: {
+          adapter: 'declarative_pipeline',
+          max_runtime_seconds: 120,
+          max_memory_mb: 1024,
+          cancellation_supported: true
+        },
+        execution_pipeline: [
+          { id: 'prep', kind: 'preprocess', params: { resize_hw: [224, 224] } },
+          {
+            id: 'clf',
+            kind: 'onnx_classifier',
+            model_ref: { name: 'mobilenet-apache2', version: '1.0.0' },
+            params: { labels: ['pass', 'fail'] }
+          },
+          { id: 'metrology', kind: 'postprocess_metrology' }
+        ],
+        licence: { pack: 'Apache-2.0', third_party_notices: ['ONNX Runtime (MIT)'] }
+      })
+    );
+    expect(validDeclarative.execution_pipeline).toHaveLength(3);
+
+    expect(() =>
+      validateTaskPackManifest(
+        makeValidManifest({
+          execution: {
+            adapter: 'declarative_pipeline',
+            max_runtime_seconds: 120,
+            max_memory_mb: 1024,
+            cancellation_supported: true
+          }
+        })
+      )
+    ).toThrow(/requires a non-empty execution_pipeline/i);
+
+    expect(() =>
+      validateTaskPackManifest(
+        makeValidManifest({
+          licence: { pack: 'AGPL-3.0', third_party_notices: ['ultralytics YOLOv8'] }
+        })
+      )
+    ).toThrow(/ADR-005|AGPL|ultralytics/i);
+  });
 });

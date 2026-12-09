@@ -1780,5 +1780,95 @@ describe('api-contracts TypeBox schemas', () => {
         offset: 24
       })
     ).toBe(true);
+
+    expect(
+      Value.Check(TaskPackManifestSchema, {
+        manifest_version: '1',
+        id: 'onnx-custom-inspector',
+        version: '1.0.0',
+        display_name: 'ONNX Custom Inspector',
+        domain: 'industrial',
+        intended_use: ['Detect surface anomalies'],
+        non_goals: ['Clinical diagnosis'],
+        inputs: { media: ['image/png'], min_images: 1, max_images: 4 },
+        parameters_schema: { type: 'object', properties: {} },
+        result_schema: { type: 'object', additionalProperties: true },
+        execution: {
+          adapter: 'declarative_pipeline',
+          max_runtime_seconds: 120,
+          max_memory_mb: 1024,
+          cancellation_supported: true
+        },
+        execution_pipeline: [
+          { id: 'prep', kind: 'preprocess', params: { resize_hw: [224, 224], color_space: 'rgb' } },
+          {
+            id: 'clf',
+            kind: 'onnx_classifier',
+            model_ref: { name: 'surface-clf', version: '1.0.0' },
+            params: { labels: ['ok', 'defect'] }
+          }
+        ],
+        requirements: {
+          calibration: 'optional_for_pixel_geometry',
+          network: false,
+          min_platform_version: '0.1.0'
+        },
+        model_references: [{ name: 'surface-clf', version: '1.0.0' }],
+        licence: { pack: 'Apache-2.0' },
+        limitations: ['Demo declarative pipeline test']
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(WorkerClaimedJobSchema, {
+        lease_token: 'lease_2',
+        lease_expires_at: '2026-12-09T00:00:00.000Z',
+        deployed_model: null,
+        task_pack_spec: {
+          task_pack_id: 'onnx-custom-inspector',
+          task_pack_version: '1.0.0',
+          manifest_sha256: 'b'.repeat(64),
+          adapter: 'declarative_pipeline',
+          execution_pipeline: [{ id: 'prep', kind: 'preprocess' }],
+          model_artifacts: [
+            {
+              model_artifact_id: 'mdl_1',
+              name: 'surface-clf',
+              version: '1.0.0',
+              framework: 'onnxruntime',
+              sha256: 'c'.repeat(64),
+              has_weights: true,
+              licence: { spdx: 'Apache-2.0' }
+            }
+          ]
+        },
+        job: {
+          id: 'job_2',
+          workspace_id: 'ws_1',
+          project_id: 'prj_1',
+          task_pack_id: 'onnx-custom-inspector',
+          task_pack_version: '1.0.0',
+          requested_by: 'usr_1',
+          idempotency_key: null,
+          state: 'leased',
+          priority: 0,
+          parameters: {},
+          input_manifest: [],
+          progress: { stage: 'queued', percent: 0 },
+          worker_id: 'wrk_1',
+          attempt: 1,
+          max_attempts: 3,
+          timeout_seconds: 60,
+          error_code: null,
+          error_message: null,
+          result_id: null,
+          cancel_requested_at: null,
+          next_run_at: '2026-12-09T00:00:00.000Z',
+          created_at: '2026-12-09T00:00:00.000Z',
+          started_at: '2026-12-09T00:00:00.000Z',
+          finished_at: null
+        }
+      })
+    ).toBe(true);
   });
 });

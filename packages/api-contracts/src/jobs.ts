@@ -1,4 +1,5 @@
 import { type Static, Type } from '@sinclair/typebox';
+import { TaskPackPipelineStageSchema } from './task-packs.js';
 
 export const JobStateSchema = Type.Union([
   Type.Literal('queued'),
@@ -121,6 +122,27 @@ export const WorkerDeployedModelSpecSchema = Type.Object({
   architecture: Type.Union([Type.String(), Type.Null()])
 });
 
+export const WorkerTaskPackModelArtifactRefSchema = Type.Object({
+  model_artifact_id: Type.String(),
+  name: Type.String(),
+  version: Type.String(),
+  framework: Type.String(),
+  sha256: Type.String(),
+  has_weights: Type.Boolean(),
+  licence: Type.Record(Type.String(), Type.Unknown())
+});
+export type WorkerTaskPackModelArtifactRef = Static<typeof WorkerTaskPackModelArtifactRefSchema>;
+
+export const WorkerTaskPackExecutionSpecSchema = Type.Object({
+  task_pack_id: Type.String(),
+  task_pack_version: Type.String(),
+  manifest_sha256: Type.String(),
+  adapter: Type.String(),
+  execution_pipeline: Type.Optional(Type.Array(TaskPackPipelineStageSchema)),
+  model_artifacts: Type.Array(WorkerTaskPackModelArtifactRefSchema)
+});
+export type WorkerTaskPackExecutionSpec = Static<typeof WorkerTaskPackExecutionSpecSchema>;
+
 export const WorkerClaimJobRequestSchema = Type.Object({
   worker_id: Type.String({ minLength: 1, maxLength: 120 }),
   lease_seconds: Type.Optional(Type.Integer({ minimum: 5, maximum: 300 }))
@@ -130,7 +152,8 @@ export const WorkerClaimedJobSchema = Type.Object({
   job: AnalysisJobSchema,
   lease_token: Type.String(),
   lease_expires_at: Type.String(),
-  deployed_model: Type.Optional(Type.Union([WorkerDeployedModelSpecSchema, Type.Null()]))
+  deployed_model: Type.Optional(Type.Union([WorkerDeployedModelSpecSchema, Type.Null()])),
+  task_pack_spec: Type.Optional(Type.Union([WorkerTaskPackExecutionSpecSchema, Type.Null()]))
 });
 
 export const WorkerClaimJobResponseSchema = Type.Object({

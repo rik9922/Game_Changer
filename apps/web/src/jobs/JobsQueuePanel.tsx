@@ -127,6 +127,16 @@ export function JobsQueuePanel({
     }
   }, [loadJobs, refreshSignal]);
 
+  const hasActiveJobs = useMemo(() => jobs.some((j) => ACTIVE_STATES.has(j.state)), [jobs]);
+
+  useEffect(() => {
+    if (!hasActiveJobs) return;
+    const timer = window.setInterval(() => {
+      void loadJobs();
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [hasActiveJobs, loadJobs]);
+
   // Keep selectedAssetIds pruned to valid assets in this project
   useEffect(() => {
     const validIds = new Set(assets.map((a) => a.id));

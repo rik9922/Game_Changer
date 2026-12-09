@@ -482,4 +482,166 @@ describe('P10 task pack runtime integration tests', () => {
     });
     expect(reenableRetired.statusCode).toBe(409);
   });
+
+  it('rejects AGPL-3.0/ultralytics artifacts, stores ONNX weights, and delivers declarative task_pack_spec on worker claim', async () => {
+    await seedUser('owner-p26@local.dev', 'Password12345!', 'P26 Owner');
+    const ownerAuth = await loginAs(app, 'owner-p26@local.dev', 'Password12345!');
+    const workerToken = WORKER_HEADER_VALUE;
+
+    const wsRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/workspaces',
+      headers: { cookie: ownerAuth.cookie, 'x-csrf-token': ownerAuth.csrfToken },
+      payload: { name: 'P26 ONNX Lab' }
+    });
+    const wsId = wsRes.json<{ id: string }>().id;
+
+    const prjRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/workspaces/${wsId}/projects`,
+      headers: { cookie: ownerAuth.cookie, 'x-csrf-token': ownerAuth.csrfToken },
+      payload: { name: 'P26 Surface Inspection' }
+    });
+    const projectId = prjRes.json<{ id: string }>().id;
+    const assetId = await uploadPngAsset(app, ownerAuth, projectId);
+
+    const fakeOnnxBytes = Buffer.from('0807120e746573742d6f6e6e782d6d6f64656c', 'hex');
+    const fakeOnnxSha = crypto.createHash('sha256').update(fakeOnnxBytes).digest('hex');
+
+    // 1. Banned AGPL-3.0 / ultralytics model registration must fail 422
+    const bannedModelRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/workspaces/${wsId}/models`,
+      headers: { cookie: ownerAuth.cookie, 'x-csrf-token': ownerAuth.csrfToken },
+      payload: {
+        name: 'yolo-banned-agpl',
+        version: '8.0.0',
+        framework: 'ultralytics',
+        sha256: fakeOnnxSha,
+        licence: { spdx: 'AGPL-3.0' },
+        provenance: { source: 'ultralytics' }
+      }
+    });
+    expect(bannedModelRes.statusCode).toBe(422);
+    expect(bannedModelRes.json<{ error: { code: string } }>().error.code).toBe(
+      'LICENCE_POLICY_VIOLATION'
+    );
+
+    // 2. Upload Apache-2.0 ONNX artifact cleanly
+    const okModelRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/workspaces/${wsId}/models`,
+      headers: { cookie: ownerAuth.cookie, 'x-csrf-token': ownerAuth.csrfToken },
+      payload: {
+        name: 'patch-defect-clf',
+        version: '1.0.0',
+        framework: 'onnxruntime',
+        onnx_base64: fakeOnnxBytes.toString('base64'),
+        sha256: fakeOnnxSha,
+        licence: { spdx: 'Apache-2.0' },
+        provenance: { family: 'timm_mobilenetv3', exported_opset: 13 },
+        runtime_requirements: { opset: 13, cpu_fallback: true }
+      }
+    });
+    expect(okModelRes.statusCode).toBe(201);
+    const modelArt = okModelRes.json<{ id: string; storage_key: string | null }>();
+    expect(modelArt.storage_key).toContain('models/weights/');
+
+    // 3. Register custom declarative Task Pack referencing the uploaded ONNX artifact
+    const declPackRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/workspaces/${wsId}/task-packs`,
+      headers: { cookie: ownerAuth.cookie, 'x-csrf-token': ownerAuth.csrfToken },
+      payload: {
+        manifest: {
+          manifest_version: '1',
+          id: 'p26-declarative-clf',
+          version: '1.0.0',
+          display_name: 'Declarative ONNX Defect Classifier',
+          domain: 'industrial',
+          intended_use: ['Declarative ONNX classification'],
+          non_goals: ['Clinical diagnosis'],
+          inputs: { media: ['image/png'], min_images: 1, max_images: 2 },
+          parameters_schema: { type: 'object', additionalProperties: true, properties: {} },
+          result_schema: { type: 'object', additionalProperties: true },
+          execution: {
+            adapter: 'declarative_pipeline',
+            max_runtime_seconds: 120,
+            max_memory_mb: 1024,
+            cancellation_supported: true
+          },
+          execution_pipeline: [
+            { id: 'prep', kind: 'preprocess', params: { resize_hw: [64, 64] } },
+            {
+              id: 'clf',
+              kind: 'onnx_classifier',
+              model_ref: { name: 'patch-defect-clf', version: '1.0.0' },
+              params: { labels: ['normal', 'defect'] }
+            }
+          ],
+          requirements: {
+            calibration: 'optional_for_pixel_geometry',
+            network: false,
+            min_platform_version: '0.1.0'
+          },
+          licence: { pack: 'Apache-2.0' },
+          limitations: ['ONNX declarative pipeline integration test']
+        }
+      }
+    });
+    expect(declPackRes.statusCode).toBe(201);
+
+    // 4. Queue job and verify worker claim returns task_pack_spec + lease-fenced weights download
+    const createJobRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/projects/${projectId}/analysis-jobs`,
+      headers: { cookie: ownerAuth.cookie, 'x-csrf-token': ownerAuth.csrfToken },
+      payload: {
+        task_pack_id: 'p26-declarative-clf',
+        task_pack_version: '1.0.0',
+        input_asset_ids: [assetId]
+      }
+    });
+    expect(createJobRes.statusCode).toBe(201);
+
+    const claimRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/worker/jobs/claim',
+      headers: { 'x-worker-token': workerToken },
+      payload: { worker_id: 'wrk_p26_test', lease_seconds: 60 }
+    });
+    expect(claimRes.statusCode).toBe(200);
+    const claimBody = claimRes.json<{
+      claim: {
+        job: { id: string };
+        lease_token: string;
+        task_pack_spec: {
+          adapter: string;
+          execution_pipeline: Array<{ id: string; kind: string }>;
+          model_artifacts: Array<{
+            model_artifact_id: string;
+            has_weights: boolean;
+            sha256: string;
+          }>;
+        } | null;
+      } | null;
+    }>();
+    expect(claimBody.claim).not.toBeNull();
+    expect(claimBody.claim!.task_pack_spec?.adapter).toBe('declarative_pipeline');
+    expect(claimBody.claim!.task_pack_spec?.execution_pipeline).toHaveLength(2);
+    expect(claimBody.claim!.task_pack_spec?.model_artifacts[0]?.has_weights).toBe(true);
+
+    const dlRes = await app.inject({
+      method: 'GET',
+      url: `/api/v1/worker/jobs/${claimBody.claim!.job.id}/model-artifacts/${modelArt.id}/weights`,
+      headers: {
+        'x-worker-token': workerToken,
+        'x-worker-id': 'wrk_p26_test',
+        'x-lease-token': claimBody.claim!.lease_token
+      }
+    });
+    expect(dlRes.statusCode).toBe(200);
+    expect(dlRes.headers['x-model-sha256']).toBe(fakeOnnxSha);
+    expect(Buffer.compare(dlRes.rawPayload, fakeOnnxBytes)).toBe(0);
+  });
 });

@@ -16,6 +16,7 @@ from vision_worker.contracts import (
     AnalysisResultEnvelope,
     ClaimEnvelope,
     DeployedModelSpec,
+    TaskPackModelArtifactRef,
     WorkerHeartbeatSnapshot,
 )
 from vision_worker.processors import ProcessingError, dispatch_task_pack, get_process_rss_mb
@@ -37,6 +38,11 @@ class VisionWorker:
         self.client: Any = client or WorkerApiClient(config.api_base_url, config.worker_auth_token)
         self.model_cache = model_cache or ModelCache(
             max_models=2,
+            idle_ttl_seconds=config.model_idle_unload_seconds,
+        )
+        # Bound heavy ONNX Runtime sessions strictly to 1 active graph on 16 GB M5 unified memory
+        self.onnx_cache = ModelCache(
+            max_models=1,
             idle_ttl_seconds=config.model_idle_unload_seconds,
         )
         self._caps = detect_runtime_capabilities()
@@ -74,6 +80,7 @@ class VisionWorker:
             rss_mb = get_process_rss_mb()
             if rss_mb > float(self.config.max_memory_mb):
                 self.model_cache.clear()
+                self.onnx_cache.clear()
                 rss_after_clear = get_process_rss_mb()
                 if rss_after_clear > float(self.config.max_memory_mb):
                     raise ProcessingError(
@@ -147,6 +154,11 @@ class VisionWorker:
                 )
                 return "succeeded"
 
+            def load_pack_model_weights(art: TaskPackModelArtifactRef) -> bytes:
+                return self.client.download_task_pack_model_weights(
+                    job.id, art.model_artifact_id, self.config.worker_id, lease_token
+                )
+
             result = dispatch_task_pack(
                 job.task_pack_id,
                 job.task_pack_version,
@@ -154,6 +166,10 @@ class VisionWorker:
                 job.parameters,
                 max_pixels=self.config.max_image_pixels,
                 worker_id=self.config.worker_id,
+                job_id=job.id,
+                task_pack_spec=claim.task_pack_spec,
+                onnx_cache=self.onnx_cache,
+                model_loader=load_pack_model_weights,
                 progress_cb=report_progress,
             )
 

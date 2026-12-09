@@ -43,11 +43,44 @@ class DeployedModelSpec(BaseModel):
     architecture: str | None = None
 
 
+class TaskPackModelArtifactRef(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    model_artifact_id: str
+    name: str
+    version: str
+    framework: str
+    sha256: str
+    has_weights: bool
+    licence: dict[str, Any] = Field(default_factory=dict)
+
+
+class TaskPackPipelineStage(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    id: str
+    kind: str
+    params: dict[str, Any] = Field(default_factory=dict)
+    model_ref: dict[str, str] | None = None
+
+
+class TaskPackExecutionSpec(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    task_pack_id: str
+    task_pack_version: str
+    manifest_sha256: str
+    adapter: str
+    execution_pipeline: list[TaskPackPipelineStage] | None = None
+    model_artifacts: list[TaskPackModelArtifactRef] = Field(default_factory=list)
+
+
 class ClaimEnvelope(BaseModel):
     job: ClaimedJob
     lease_token: str
     lease_expires_at: str
     deployed_model: DeployedModelSpec | None = None
+    task_pack_spec: TaskPackExecutionSpec | None = None
 
 
 class HeartbeatResponse(BaseModel):

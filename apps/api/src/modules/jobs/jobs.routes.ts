@@ -32,6 +32,7 @@ import {
 import type { MediaStorageAdapter } from '../../storage/media-storage.js';
 import { getAuthContext } from '../auth/auth.plugin.js';
 import type { DeploymentsService } from '../deployments/deployments.service.js';
+import type { TaskPackService } from '../task-packs/task-packs.service.js';
 import { canCreateProject } from '../workspaces/workspaces.policy.js';
 import { normalizeRole } from '../workspaces/workspaces.routes.js';
 import { type JobOrchestrationService, serializeAnalysisResult } from './jobs.service.js';
@@ -41,6 +42,7 @@ export interface JobsRoutesOptions {
   mediaStorage: MediaStorageAdapter;
   jobService: JobOrchestrationService;
   deploymentsService?: DeploymentsService;
+  taskPackService?: TaskPackService;
   requireAuth: (request: FastifyRequest) => Promise<void>;
   workerAuthToken: string;
 }
@@ -349,8 +351,15 @@ export const jobsRoutes: FastifyPluginAsync<JobsRoutesOptions> = async (fastify,
       if (!claim) {
         return { claim: null };
       }
+
+      const taskPackSpec = opts.taskPackService
+        ? await opts.taskPackService.resolveWorkerExecutionSpec(
+            claim.job.task_pack_version_id ?? null
+          )
+        : null;
+
       if (!opts.deploymentsService || !claim.job.task_pack_version_id) {
-        return { claim: { ...claim, deployed_model: null } };
+        return { claim: { ...claim, deployed_model: null, task_pack_spec: taskPackSpec } };
       }
 
       try {
@@ -361,7 +370,8 @@ export const jobsRoutes: FastifyPluginAsync<JobsRoutesOptions> = async (fastify,
         return {
           claim: {
             ...claim,
-            deployed_model: resolved ? resolved.spec : null
+            deployed_model: resolved ? resolved.spec : null,
+            task_pack_spec: taskPackSpec
           }
         };
       } catch (err) {
@@ -625,6 +635,73 @@ export const jobsRoutes: FastifyPluginAsync<JobsRoutesOptions> = async (fastify,
       reply.header('X-Content-Type-Options', 'nosniff');
       reply.header('X-Model-Sha256', resolved.deploymentRow.modelSha256);
       return reply.send(opts.mediaStorage.createReadStream(resolved.modelRow.storageKey));
+    }
+  );
+
+  app.get(
+    '/api/v1/worker/jobs/:jobId/model-artifacts/:modelArtifactId/weights',
+    {
+      preHandler: requireWorkerAuth,
+      schema: {
+        params: Type.Object({
+          jobId: Type.String({ minLength: 1 }),
+          modelArtifactId: Type.String({ minLength: 1 })
+        })
+      }
+    },
+    async (request, reply) => {
+      const workerIdHeader = request.headers['x-worker-id'];
+      const leaseTokenHeader = request.headers['x-lease-token'];
+      const workerId = typeof workerIdHeader === 'string' ? workerIdHeader.trim() : '';
+      const leaseToken = typeof leaseTokenHeader === 'string' ? leaseTokenHeader.trim() : '';
+
+      if (!workerId || !leaseToken) {
+        throw new AppError(
+          401,
+          'WORKER_UNAUTHORIZED',
+          'x-worker-id and x-lease-token headers are required'
+        );
+      }
+
+      const jobRows = await opts.db
+        .select()
+        .from(analysisJobs)
+        .where(eq(analysisJobs.id, request.params.jobId))
+        .limit(1);
+      const job = jobRows[0];
+      if (!job) {
+        throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Analysis job not found');
+      }
+      if (job.state === 'cancelled' || job.cancelRequestedAt !== null) {
+        throw new AppError(409, 'JOB_CANCELLED', 'Job was cancelled');
+      }
+
+      const nowMs = Date.now();
+      if (
+        (job.state !== 'leased' && job.state !== 'running') ||
+        job.workerId !== workerId ||
+        job.leaseToken !== leaseToken ||
+        (job.leaseExpiresAt && job.leaseExpiresAt.getTime() <= nowMs)
+      ) {
+        throw new AppError(409, 'LEASE_LOST', 'Worker does not hold an active lease for this job');
+      }
+
+      if (!opts.taskPackService || !job.taskPackVersionId) {
+        throw new AppError(409, 'TASK_PACK_NOT_FOUND', 'Job is not bound to a Task Pack version');
+      }
+
+      const art = await opts.taskPackService.resolveTaskPackModelArtifactForJob(
+        job.taskPackVersionId,
+        request.params.modelArtifactId
+      );
+      if (!art.storageKey || !(await opts.mediaStorage.exists(art.storageKey))) {
+        throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Task Pack model weights missing on disk');
+      }
+
+      reply.header('Content-Type', 'application/octet-stream');
+      reply.header('X-Content-Type-Options', 'nosniff');
+      reply.header('X-Model-Sha256', art.sha256);
+      return reply.send(opts.mediaStorage.createReadStream(art.storageKey));
     }
   );
 };

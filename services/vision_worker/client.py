@@ -123,6 +123,24 @@ class WorkerApiClient:
         self._raise_for_error(resp)
         return resp.content
 
+    def download_task_pack_model_weights(
+        self,
+        job_id: str,
+        model_artifact_id: str,
+        worker_id: str,
+        lease_token: str,
+    ) -> bytes:
+        resp = self.session.get(
+            f"{self.base_url}/api/v1/worker/jobs/{job_id}/model-artifacts/{model_artifact_id}/weights",
+            headers={
+                "x-worker-id": worker_id,
+                "x-lease-token": lease_token,
+            },
+            timeout=self.timeout_seconds,
+        )
+        self._raise_for_error(resp)
+        return resp.content
+
     def complete(
         self,
         job_id: str,

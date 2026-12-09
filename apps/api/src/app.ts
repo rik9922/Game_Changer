@@ -169,7 +169,7 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
   const transferHub = new TransferEventHub();
   const collabHub = new CollaborationHub();
   const concurrencyLimiter = new UploadConcurrencyLimiter(deps.maxConcurrentChunkWrites ?? 4);
-  const taskPackService = new TaskPackService(deps.db);
+  const taskPackService = new TaskPackService(deps.db, undefined, deps.mediaStorage);
   await taskPackService.syncBuiltInPacks();
   const resourceSlots = new ResourceSlotsService(deps.db);
   const mediaLifecycle = new MediaLifecycleService(
@@ -301,6 +301,7 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
     mediaStorage: deps.mediaStorage,
     jobService,
     deploymentsService,
+    taskPackService,
     requireAuth,
     workerAuthToken
   });

@@ -122,6 +122,10 @@ export function TaskPacksPanel({ workspaceId, canManage, onPacksChanged }: TaskP
                 : 'unknown';
             const packLicence =
               ver && typeof ver.licence.pack === 'string' ? ver.licence.pack : 'unspecified';
+            const rawPipeline = ver?.manifest.execution_pipeline;
+            const pipelineStages = Array.isArray(rawPipeline)
+              ? (rawPipeline as Array<{ id?: string; kind?: string }>)
+              : [];
             return (
               <li
                 key={pack.id}
@@ -154,6 +158,19 @@ export function TaskPacksPanel({ workspaceId, canManage, onPacksChanged }: TaskP
                   adapter: <code>{adapter}</code> · licence: {packLicence}
                   {ver ? ` · sha256:${ver.manifest_sha256.slice(0, 12)}` : ''}
                 </div>
+                {pipelineStages.length > 0 && (
+                  <div
+                    className="ml-pills"
+                    style={{ marginTop: '0.35rem' }}
+                    data-testid="task-pack-pipeline-stages"
+                  >
+                    {pipelineStages.map((stg, idx) => (
+                      <span key={`${pack.id}-${stg.id ?? idx}`} className="ml-pill ml-pill-info">
+                        {idx + 1}. {stg.kind ?? 'stage'} ({stg.id ?? idx})
+                      </span>
+                    ))}
+                  </div>
+                )}
               </li>
             );
           })}
@@ -170,7 +187,10 @@ export function TaskPacksPanel({ workspaceId, canManage, onPacksChanged }: TaskP
               <div>
                 <strong>{m.name}</strong>{' '}
                 <span className="muted small">
-                  v{m.version} · {m.framework} · sha256:{m.sha256.slice(0, 12)}
+                  v{m.version} · {m.framework} ·{' '}
+                  {typeof m.licence.spdx === 'string' ? m.licence.spdx : 'unspecified'} · sha256:
+                  {m.sha256.slice(0, 12)}
+                  {m.storage_key ? ' · file-backed' : ''}
                 </span>
               </div>
               <span className={`badge ${m.status === 'active' ? 'ok' : 'warn'}`}>{m.status}</span>

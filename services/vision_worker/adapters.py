@@ -10,7 +10,12 @@ from typing import Any
 import cv2
 import numpy as np
 
-from vision_worker.contracts import AnalysisResultEnvelope, JobInputManifestItem
+from vision_worker.contracts import (
+    AnalysisResultEnvelope,
+    JobInputManifestItem,
+    TaskPackExecutionSpec,
+    TaskPackModelArtifactRef,
+)
 from vision_worker.particle_inspection import run_particle_inspection
 from vision_worker.processors import (
     ProcessingError,
@@ -18,7 +23,7 @@ from vision_worker.processors import (
     run_baseline_inspection,
     run_calibration_check,
 )
-from vision_worker.runtime_providers import detect_runtime_capabilities
+from vision_worker.runtime_providers import ModelCache, detect_runtime_capabilities
 
 
 @dataclass(frozen=True)
@@ -366,8 +371,27 @@ def execute_trusted_task_pack(
     *,
     max_pixels: int,
     worker_id: str,
+    job_id: str = "job_local",
+    task_pack_spec: TaskPackExecutionSpec | None = None,
+    onnx_cache: ModelCache | None = None,
+    model_loader: Callable[[TaskPackModelArtifactRef], bytes] | None = None,
     progress_cb: Callable[[str, int], None] | None = None,
 ) -> AnalysisResultEnvelope:
+    if task_pack_spec is not None and task_pack_spec.adapter == "declarative_pipeline":
+        from vision_worker.pipeline import execute_declarative_pipeline
+
+        return execute_declarative_pipeline(
+            task_pack_spec,
+            inputs,
+            parameters,
+            max_pixels=max_pixels,
+            worker_id=worker_id,
+            job_id=job_id,
+            onnx_cache=onnx_cache,
+            model_loader=model_loader,
+            progress_cb=progress_cb,
+        )
+
     adapter_id = TASK_PACK_ADAPTER_MAP.get(task_pack_id)
     if adapter_id is None or adapter_id not in TRUSTED_ADAPTERS:
         raise ProcessingError(
