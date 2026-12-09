@@ -344,3 +344,134 @@ export function buildCaptureFilename(
   const prefix = kind === 'image' ? 'capture-still' : 'capture-clip';
   return `${prefix}-${stamp || 'now'}.${ext}`;
 }
+
+export interface ResolutionPreset {
+  label: string;
+  width: number;
+  height: number;
+}
+
+export interface ActiveTrackHardwareCaps {
+  capabilitiesExposed: boolean;
+  facingModes: string[];
+  supportedResolutions: ResolutionPreset[];
+  torchSupported: boolean;
+  exposureModes: string[];
+  focusModes: string[];
+  settings: {
+    width?: number;
+    height?: number;
+    frameRate?: number;
+    facingMode?: string;
+  };
+}
+
+interface RawMediaTrackCaps {
+  width?: { min?: number; max?: number };
+  height?: { min?: number; max?: number };
+  facingMode?: string[];
+  torch?: boolean;
+  exposureMode?: string[];
+  focusMode?: string[];
+}
+
+export interface InspectableVideoTrack {
+  getCapabilities?: () => RawMediaTrackCaps;
+  getSettings?: () => {
+    width?: number;
+    height?: number;
+    frameRate?: number;
+    facingMode?: string;
+  };
+}
+
+const CANDIDATE_RESOLUTIONS: ResolutionPreset[] = [
+  { label: '640x480 (VGA)', width: 640, height: 480 },
+  { label: '1280x720 (HD)', width: 1280, height: 720 },
+  { label: '1920x1080 (Full HD)', width: 1920, height: 1080 },
+  { label: '2560x1440 (QHD)', width: 2560, height: 1440 }
+];
+
+/**
+ * Probes actual MediaStreamTrack capabilities without fabricating controls
+ * omitted by the browser or camera driver.
+ */
+export function inspectActiveTrackCapabilities(
+  track: InspectableVideoTrack | null | undefined
+): ActiveTrackHardwareCaps {
+  if (!track) {
+    return {
+      capabilitiesExposed: false,
+      facingModes: [],
+      supportedResolutions: [],
+      torchSupported: false,
+      exposureModes: [],
+      focusModes: [],
+      settings: {}
+    };
+  }
+
+  let caps: RawMediaTrackCaps | null = null;
+  let capabilitiesExposed = false;
+  if (typeof track.getCapabilities === 'function') {
+    try {
+      const probed = track.getCapabilities();
+      if (probed && typeof probed === 'object') {
+        caps = probed;
+        capabilitiesExposed = true;
+      }
+    } catch {
+      caps = null;
+    }
+  }
+
+  let rawSettings: { width?: number; height?: number; frameRate?: number; facingMode?: string } =
+    {};
+  if (typeof track.getSettings === 'function') {
+    try {
+      rawSettings = track.getSettings() ?? {};
+    } catch {
+      rawSettings = {};
+    }
+  }
+
+  const facingModes = Array.isArray(caps?.facingMode)
+    ? Array.from(new Set(caps.facingMode.filter((m): m is string => typeof m === 'string')))
+    : [];
+  const exposureModes = Array.isArray(caps?.exposureMode)
+    ? Array.from(new Set(caps.exposureMode.filter((m): m is string => typeof m === 'string')))
+    : [];
+  const focusModes = Array.isArray(caps?.focusMode)
+    ? Array.from(new Set(caps.focusMode.filter((m): m is string => typeof m === 'string')))
+    : [];
+
+  let supportedResolutions: ResolutionPreset[] = [];
+  const minW = caps?.width?.min;
+  const maxW = caps?.width?.max;
+  const minH = caps?.height?.min;
+  const maxH = caps?.height?.max;
+  if (typeof maxW === 'number' && typeof maxH === 'number') {
+    const lowW = typeof minW === 'number' ? minW : 0;
+    const lowH = typeof minH === 'number' ? minH : 0;
+    supportedResolutions = CANDIDATE_RESOLUTIONS.filter(
+      (p) => p.width >= lowW && p.width <= maxW && p.height >= lowH && p.height <= maxH
+    );
+  }
+
+  return {
+    capabilitiesExposed,
+    facingModes,
+    supportedResolutions,
+    torchSupported: caps?.torch === true,
+    exposureModes,
+    focusModes,
+    settings: {
+      ...(typeof rawSettings.width === 'number' ? { width: rawSettings.width } : {}),
+      ...(typeof rawSettings.height === 'number' ? { height: rawSettings.height } : {}),
+      ...(typeof rawSettings.frameRate === 'number'
+        ? { frameRate: Math.round(rawSettings.frameRate * 10) / 10 }
+        : {}),
+      ...(typeof rawSettings.facingMode === 'string' ? { facingMode: rawSettings.facingMode } : {})
+    }
+  };
+}

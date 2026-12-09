@@ -3,6 +3,7 @@ import {
   analyzeImageQuality,
   buildCaptureFilename,
   classifyCameraError,
+  inspectActiveTrackCapabilities,
   selectPreferredVideoMimeType,
   stopMediaStream
 } from '../src/camera/camera-utils.js';
@@ -107,5 +108,47 @@ describe('P05 web camera utilities', () => {
     expect(buildCaptureFilename('video', 'video/mp4', '2026-12-07T18:00:00.000Z')).toBe(
       'capture-clip-20261207T180000.mp4'
     );
+  });
+
+  it('probes track.getCapabilities honestly without fabricating unsupported controls', () => {
+    const emptyCaps = inspectActiveTrackCapabilities({});
+    expect(emptyCaps.capabilitiesExposed).toBe(false);
+    expect(emptyCaps.supportedResolutions).toEqual([]);
+    expect(emptyCaps.torchSupported).toBe(false);
+    expect(emptyCaps.exposureModes).toEqual([]);
+    expect(emptyCaps.focusModes).toEqual([]);
+
+    const mobileTrackCaps = inspectActiveTrackCapabilities({
+      getCapabilities: () => ({
+        facingMode: ['user', 'environment'],
+        width: { min: 320, max: 1920 },
+        height: { min: 240, max: 1080 },
+        torch: true,
+        exposureMode: ['continuous', 'manual'],
+        focusMode: ['continuous']
+      }),
+      getSettings: () => ({
+        width: 1280,
+        height: 720,
+        frameRate: 29.97,
+        facingMode: 'environment'
+      })
+    });
+    expect(mobileTrackCaps.capabilitiesExposed).toBe(true);
+    expect(mobileTrackCaps.facingModes).toEqual(['user', 'environment']);
+    expect(mobileTrackCaps.supportedResolutions.map((r) => `${r.width}x${r.height}`)).toEqual([
+      '640x480',
+      '1280x720',
+      '1920x1080'
+    ]);
+    expect(mobileTrackCaps.torchSupported).toBe(true);
+    expect(mobileTrackCaps.exposureModes).toEqual(['continuous', 'manual']);
+    expect(mobileTrackCaps.focusModes).toEqual(['continuous']);
+    expect(mobileTrackCaps.settings).toEqual({
+      width: 1280,
+      height: 720,
+      frameRate: 30,
+      facingMode: 'environment'
+    });
   });
 });

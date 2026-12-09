@@ -982,3 +982,10 @@ button.secondary:hover:not(:disabled) {
   border-radius: 6px;
   padding: 0.6rem 0.75rem;
 }
+
+.capture-stage-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin: 0.5rem 0 0.75rem 0;
+}

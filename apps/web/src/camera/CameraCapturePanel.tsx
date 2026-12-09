@@ -1,12 +1,15 @@
+import type { MediaAsset, RetentionMode } from '@camera-intel/api-contracts';
 import { type ChangeEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   ApiClientError,
   endCaptureSession,
+  listProjectAssets,
   startCaptureSession,
   uploadProjectFile
 } from '../lib/api.js';
 import { ResumableUploadHttpError } from '../transfer/resumable-upload.js';
 import {
+  type ActiveTrackHardwareCaps,
   type CameraErrorInfo,
   type ImageQualityReport,
   MAX_VIDEO_DURATION_MS,
@@ -14,8 +17,23 @@ import {
   buildCaptureFilename,
   checkCameraCapabilities,
   classifyCameraError,
+  inspectActiveTrackCapabilities,
   stopMediaStream
 } from './camera-utils.js';
+import {
+  type PendingUploadRecord,
+  listPendingUploads,
+  removePendingUpload,
+  savePendingUpload
+} from './pending-upload-store.js';
+
+export type CaptureTransferStage =
+  | 'idle'
+  | 'pending'
+  | 'uploading'
+  | 'quarantined'
+  | 'verified'
+  | 'interrupted';
 
 export interface CameraCapturePanelProps {
   projectId: string;
@@ -63,6 +81,8 @@ export function CameraCapturePanel({
   onAssetSaved
 }: CameraCapturePanelProps) {
   const deviceSelectId = useId();
+  const resolutionSelectId = useId();
+  const retentionSelectId = useId();
   const fallbackInputId = useId();
 
   const capabilities = checkCameraCapabilities();
@@ -82,6 +102,10 @@ export function CameraCapturePanel({
   const [selectedDeviceId, setSelectedDeviceId] = useState<string>('');
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
   const [activeDeviceLabel, setActiveDeviceLabel] = useState<string>('');
+  const [trackCaps, setTrackCaps] = useState<ActiveTrackHardwareCaps | null>(null);
+  const [selectedResolution, setSelectedResolution] = useState<string>('');
+  const [torchOn, setTorchOn] = useState(false);
+  const [retentionMode, setRetentionMode] = useState<RetentionMode>('standard');
   const [streamDimensions, setStreamDimensions] = useState<{
     width: number;
     height: number;
@@ -91,22 +115,15 @@ export function CameraCapturePanel({
   const [recordingElapsedMs, setRecordingElapsedMs] = useState(0);
 
   const [pendingCapture, setPendingCapture] = useState<PendingCapture | null>(null);
+  const [transferStage, setTransferStage] = useState<CaptureTransferStage>('idle');
   const [saving, setSaving] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<{ loaded: number; total: number } | null>(
     null
   );
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [interruptedUpload, setInterruptedUpload] = useState<{
-    uploadId: string;
-    file: File;
-    captureSessionId?: string;
-    width?: number;
-    height?: number;
-    durationMs?: number;
-    capturedAt: string;
-    metadata: Record<string, unknown>;
-  } | null>(null);
+  const [persistedPendingUploads, setPersistedPendingUploads] = useState<PendingUploadRecord[]>([]);
+  const [lastVerifiedAsset, setLastVerifiedAsset] = useState<MediaAsset | null>(null);
 
   const clearRecordingTimer = useCallback(() => {
     if (recordingTimerRef.current !== null) {
@@ -151,6 +168,9 @@ export function CameraCapturePanel({
       setCameraActive(false);
       setStreamDimensions(null);
       setActiveDeviceLabel('');
+      setTrackCaps(null);
+      setSelectedResolution('');
+      setTorchOn(false);
 
       if (endSession && captureSessionIdRef.current) {
         const sessionToEnd = captureSessionIdRef.current;
@@ -160,6 +180,19 @@ export function CameraCapturePanel({
     },
     [clearRecordingTimer, deviceToken]
   );
+
+  const refreshPersistedPending = useCallback(async () => {
+    try {
+      const items = await listPendingUploads(projectId, Boolean(deviceToken));
+      setPersistedPendingUploads(items);
+    } catch {
+      setPersistedPendingUploads([]);
+    }
+  }, [projectId, deviceToken]);
+
+  useEffect(() => {
+    void refreshPersistedPending();
+  }, [refreshPersistedPending]);
 
   // Release camera tracks and capture sessions on page hide or component unmount
   useEffect(() => {
@@ -180,7 +213,8 @@ export function CameraCapturePanel({
       activeProjectIdRef.current = projectId;
       stopCameraResources(true);
       clearPendingCapture();
-      setInterruptedUpload(null);
+      setTransferStage('idle');
+      setLastVerifiedAsset(null);
     }
   }, [clearPendingCapture, projectId, stopCameraResources]);
 
@@ -267,10 +301,16 @@ export function CameraCapturePanel({
         streamRef.current = stream;
         const track = stream.getVideoTracks()[0];
         const settings = track?.getSettings();
+        const caps = inspectActiveTrackCapabilities(track);
+        setTrackCaps(caps);
         setActiveDeviceLabel(track?.label || 'Active camera');
         if (settings?.width && settings?.height) {
           setStreamDimensions({ width: settings.width, height: settings.height });
+          setSelectedResolution(`${settings.width}x${settings.height}`);
+        } else {
+          setSelectedResolution('');
         }
+        setTorchOn(false);
 
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
@@ -320,6 +360,45 @@ export function CameraCapturePanel({
     }
   };
 
+  const handleResolutionChange = async (e: ChangeEvent<HTMLSelectElement>) => {
+    const val = e.target.value;
+    setSelectedResolution(val);
+    const parts = val.split('x').map((n) => Number(n));
+    const track = streamRef.current?.getVideoTracks()[0];
+    if (!track || parts.length !== 2 || !parts[0] || !parts[1]) return;
+    try {
+      await track.applyConstraints({
+        width: { ideal: parts[0] },
+        height: { ideal: parts[1] }
+      });
+      const updated = inspectActiveTrackCapabilities(track);
+      setTrackCaps(updated);
+      if (updated.settings.width && updated.settings.height) {
+        setStreamDimensions({
+          width: updated.settings.width,
+          height: updated.settings.height
+        });
+      }
+    } catch {
+      // Some hardware refuses dynamic constraint changes; reflect actual current track settings
+      setTrackCaps(inspectActiveTrackCapabilities(track));
+    }
+  };
+
+  const handleToggleTorch = async () => {
+    const track = streamRef.current?.getVideoTracks()[0];
+    if (!track || !trackCaps?.torchSupported) return;
+    const nextTorch = !torchOn;
+    try {
+      await track.applyConstraints({
+        advanced: [{ torch: nextTorch } as unknown as MediaTrackConstraintSet]
+      });
+      setTorchOn(nextTorch);
+    } catch {
+      setTorchOn(false);
+    }
+  };
+
   const handleCaptureStill = () => {
     const video = videoRef.current;
     if (!video || !cameraActive) return;
@@ -361,6 +440,8 @@ export function CameraCapturePanel({
       clearPendingCapture();
       setSaveMessage(null);
       setSaveError(null);
+      setLastVerifiedAsset(null);
+      setTransferStage('pending');
       setPendingCapture({
         kind: 'image',
         blob,
@@ -438,6 +519,7 @@ export function CameraCapturePanel({
         setSaveError('Recorded clip contained no media bytes.');
         return;
       }
+      setTransferStage('pending');
       setPendingCapture({
         kind: 'video',
         blob,
@@ -466,17 +548,69 @@ export function CameraCapturePanel({
     }, 200);
   };
 
+  const awaitAssetVerificationIfNeeded = useCallback(
+    async (asset: MediaAsset): Promise<MediaAsset> => {
+      if (asset.state === 'ready' || asset.state === 'verification_failed' || deviceToken) {
+        setTransferStage(asset.state === 'ready' ? 'verified' : 'quarantined');
+        return asset;
+      }
+      setTransferStage('quarantined');
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 350));
+        try {
+          const all = await listProjectAssets(projectId);
+          const found = all.find((a) => a.id === asset.id);
+          if (found && (found.state === 'ready' || found.state === 'verification_failed')) {
+            setTransferStage(found.state === 'ready' ? 'verified' : 'quarantined');
+            return found;
+          }
+        } catch {
+          // Stop polling gracefully if transient network drop occurred
+          break;
+        }
+      }
+      return asset;
+    },
+    [deviceToken, projectId]
+  );
+
+  const handleRetakeCapture = () => {
+    clearPendingCapture();
+    setSaveError(null);
+    setSaveMessage(null);
+    setTransferStage('idle');
+    if (!cameraActive && capabilities.isSecureContext && capabilities.hasGetUserMedia) {
+      void startCameraWithOptions({
+        targetDeviceId: selectedDeviceId || undefined,
+        targetFacingMode: facingMode
+      });
+    }
+  };
+
   const handleSaveCapture = async () => {
     if (!pendingCapture) return;
     setSaving(true);
     setSaveError(null);
     setSaveMessage(null);
-    setInterruptedUpload(null);
+    setLastVerifiedAsset(null);
+    setTransferStage('uploading');
     setUploadProgress({ loaded: 0, total: pendingCapture.blob.size });
 
+    const pendingRecordId = `pend_${
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    }`;
     let createdUploadId: string | undefined;
     let activeCaptureSessionId = captureSessionIdRef.current;
-    let captureFile: File | null = null;
+    const filename = buildCaptureFilename(
+      pendingCapture.kind,
+      pendingCapture.mimeType,
+      pendingCapture.capturedAt
+    );
+    const captureFile = new File([pendingCapture.blob], filename, {
+      type: pendingCapture.mimeType
+    });
     const captureMeta: Record<string, unknown> = {
       source: deviceToken ? 'paired_device_camera' : 'web_camera',
       capture_kind: pendingCapture.kind,
@@ -487,6 +621,26 @@ export function CameraCapturePanel({
     };
 
     try {
+      await savePendingUpload({
+        id: pendingRecordId,
+        projectId,
+        filename,
+        mimeType: pendingCapture.mimeType,
+        byteSize: captureFile.size,
+        blob: pendingCapture.blob,
+        captureSessionId: activeCaptureSessionId ?? undefined,
+        width: pendingCapture.width,
+        height: pendingCapture.height,
+        durationMs: pendingCapture.kind === 'video' ? pendingCapture.durationMs : undefined,
+        capturedAt: pendingCapture.capturedAt,
+        retentionMode: deviceToken ? undefined : retentionMode,
+        metadata: captureMeta,
+        isPairedDevice: Boolean(deviceToken),
+        status: 'uploading',
+        updatedAt: new Date().toISOString()
+      });
+      await refreshPersistedPending();
+
       if (!activeCaptureSessionId) {
         const session = await startCaptureSession(
           projectId,
@@ -504,88 +658,149 @@ export function CameraCapturePanel({
         captureSessionIdRef.current = session.id;
       }
 
-      const filename = buildCaptureFilename(
-        pendingCapture.kind,
-        pendingCapture.mimeType,
-        pendingCapture.capturedAt
-      );
-      captureFile = new File([pendingCapture.blob], filename, { type: pendingCapture.mimeType });
       const result = await uploadProjectFile(projectId, captureFile, {
         captureSessionId: activeCaptureSessionId,
         width: pendingCapture.width,
         height: pendingCapture.height,
         durationMs: pendingCapture.kind === 'video' ? pendingCapture.durationMs : undefined,
         capturedAt: pendingCapture.capturedAt,
+        retentionMode: deviceToken ? undefined : retentionMode,
         deviceToken,
         metadata: captureMeta,
         onUploadSessionCreated: (uploadId) => {
           createdUploadId = uploadId;
+          void savePendingUpload({
+            id: pendingRecordId,
+            projectId,
+            uploadId,
+            filename,
+            mimeType: pendingCapture.mimeType,
+            byteSize: captureFile.size,
+            blob: pendingCapture.blob,
+            captureSessionId: activeCaptureSessionId ?? undefined,
+            width: pendingCapture.width,
+            height: pendingCapture.height,
+            durationMs: pendingCapture.kind === 'video' ? pendingCapture.durationMs : undefined,
+            capturedAt: pendingCapture.capturedAt,
+            retentionMode: deviceToken ? undefined : retentionMode,
+            metadata: captureMeta,
+            isPairedDevice: Boolean(deviceToken),
+            status: 'uploading',
+            updatedAt: new Date().toISOString()
+          }).then(() => refreshPersistedPending());
         },
         onProgress: (loaded, total) => setUploadProgress({ loaded, total })
       });
 
+      await removePendingUpload(pendingRecordId);
+      await refreshPersistedPending();
       clearPendingCapture();
-      setInterruptedUpload(null);
+
+      const finalAsset = await awaitAssetVerificationIfNeeded(result.asset);
+      setLastVerifiedAsset(finalAsset);
       setSaveMessage(
         result.duplicate
-          ? `Captured frame matched existing asset ${result.asset.id}`
-          : `Saved capture ${result.asset.original_filename} (sha256:${result.asset.sha256.slice(0, 12)})`
+          ? `Captured frame matched existing asset ${finalAsset.id} (${finalAsset.state})`
+          : `Saved capture ${finalAsset.original_filename} · state: ${finalAsset.state} (sha256:${finalAsset.sha256.slice(0, 12)})`
       );
       await onAssetSaved();
     } catch (err) {
-      if (createdUploadId && captureFile) {
-        setInterruptedUpload({
-          uploadId: createdUploadId,
-          file: captureFile,
-          captureSessionId: activeCaptureSessionId ?? undefined,
-          width: pendingCapture.width,
-          height: pendingCapture.height,
-          durationMs: pendingCapture.kind === 'video' ? pendingCapture.durationMs : undefined,
-          capturedAt: pendingCapture.capturedAt,
-          metadata: captureMeta
-        });
-      }
-      setSaveError(getErrorText(err));
+      const msg = getErrorText(err);
+      setTransferStage('interrupted');
+      await savePendingUpload({
+        id: pendingRecordId,
+        projectId,
+        uploadId: createdUploadId,
+        filename,
+        mimeType: pendingCapture.mimeType,
+        byteSize: captureFile.size,
+        blob: pendingCapture.blob,
+        captureSessionId: activeCaptureSessionId ?? undefined,
+        width: pendingCapture.width,
+        height: pendingCapture.height,
+        durationMs: pendingCapture.kind === 'video' ? pendingCapture.durationMs : undefined,
+        capturedAt: pendingCapture.capturedAt,
+        retentionMode: deviceToken ? undefined : retentionMode,
+        metadata: captureMeta,
+        isPairedDevice: Boolean(deviceToken),
+        status: 'interrupted',
+        lastError: msg,
+        updatedAt: new Date().toISOString()
+      });
+      await refreshPersistedPending();
+      setSaveError(msg);
     } finally {
       setSaving(false);
       setUploadProgress(null);
     }
   };
 
-  const handleResumeInterruptedUpload = async () => {
-    if (!interruptedUpload) return;
+  const handleResumePersistedUpload = async (record: PendingUploadRecord) => {
     setSaving(true);
     setSaveError(null);
     setSaveMessage(null);
-    setUploadProgress({ loaded: 0, total: interruptedUpload.file.size });
+    setLastVerifiedAsset(null);
+    setTransferStage('uploading');
+    setUploadProgress({ loaded: 0, total: record.byteSize });
 
+    let nextUploadId = record.uploadId;
+    const file = new File([record.blob], record.filename, { type: record.mimeType });
     try {
-      const result = await uploadProjectFile(projectId, interruptedUpload.file, {
-        existingUploadId: interruptedUpload.uploadId,
-        captureSessionId: interruptedUpload.captureSessionId,
-        width: interruptedUpload.width,
-        height: interruptedUpload.height,
-        durationMs: interruptedUpload.durationMs,
-        capturedAt: interruptedUpload.capturedAt,
+      const result = await uploadProjectFile(projectId, file, {
+        existingUploadId: record.uploadId,
+        captureSessionId: record.captureSessionId,
+        width: record.width,
+        height: record.height,
+        durationMs: record.durationMs,
+        capturedAt: record.capturedAt,
+        retentionMode: deviceToken ? undefined : record.retentionMode,
         deviceToken,
-        metadata: interruptedUpload.metadata,
+        metadata: record.metadata,
+        onUploadSessionCreated: (uploadId) => {
+          nextUploadId = uploadId;
+          void savePendingUpload({
+            ...record,
+            uploadId,
+            status: 'uploading',
+            updatedAt: new Date().toISOString()
+          }).then(() => refreshPersistedPending());
+        },
         onProgress: (loaded, total) => setUploadProgress({ loaded, total })
       });
 
+      await removePendingUpload(record.id);
+      await refreshPersistedPending();
       clearPendingCapture();
-      setInterruptedUpload(null);
+
+      const finalAsset = await awaitAssetVerificationIfNeeded(result.asset);
+      setLastVerifiedAsset(finalAsset);
       setSaveMessage(
         result.duplicate
-          ? `Resumed upload matched existing asset ${result.asset.id}`
-          : `Resumed & saved ${result.asset.original_filename} (sha256:${result.asset.sha256.slice(0, 12)})`
+          ? `Resumed upload matched existing asset ${finalAsset.id}`
+          : `Resumed & verified ${finalAsset.original_filename} · state: ${finalAsset.state} (sha256:${finalAsset.sha256.slice(0, 12)})`
       );
       await onAssetSaved();
     } catch (err) {
-      setSaveError(getErrorText(err));
+      const msg = getErrorText(err);
+      setTransferStage('interrupted');
+      await savePendingUpload({
+        ...record,
+        uploadId: nextUploadId,
+        status: 'interrupted',
+        lastError: msg,
+        updatedAt: new Date().toISOString()
+      });
+      await refreshPersistedPending();
+      setSaveError(msg);
     } finally {
       setSaving(false);
       setUploadProgress(null);
     }
+  };
+
+  const handleDiscardPersistedUpload = async (id: string) => {
+    await removePendingUpload(id);
+    await refreshPersistedPending();
   };
 
   const handleFallbackFileUpload = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -596,9 +811,15 @@ export function CameraCapturePanel({
     setSaving(true);
     setSaveError(null);
     setSaveMessage(null);
-    setInterruptedUpload(null);
+    setLastVerifiedAsset(null);
+    setTransferStage('uploading');
     setUploadProgress({ loaded: 0, total: file.size });
 
+    const pendingRecordId = `pend_${
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    }`;
     let createdUploadId: string | undefined;
     let sessionId: string | undefined;
     const fallbackAt = new Date().toISOString();
@@ -608,6 +829,22 @@ export function CameraCapturePanel({
     };
 
     try {
+      await savePendingUpload({
+        id: pendingRecordId,
+        projectId,
+        filename: file.name,
+        mimeType: file.type || 'application/octet-stream',
+        byteSize: file.size,
+        blob: file,
+        capturedAt: fallbackAt,
+        retentionMode: deviceToken ? undefined : retentionMode,
+        metadata: fallbackMeta,
+        isPairedDevice: Boolean(deviceToken),
+        status: 'uploading',
+        updatedAt: new Date().toISOString()
+      });
+      await refreshPersistedPending();
+
       const session = await startCaptureSession(
         projectId,
         {
@@ -623,32 +860,65 @@ export function CameraCapturePanel({
       const result = await uploadProjectFile(projectId, file, {
         captureSessionId: session.id,
         capturedAt: fallbackAt,
+        retentionMode: deviceToken ? undefined : retentionMode,
         deviceToken,
         metadata: fallbackMeta,
         onUploadSessionCreated: (uploadId) => {
           createdUploadId = uploadId;
+          void savePendingUpload({
+            id: pendingRecordId,
+            projectId,
+            uploadId,
+            filename: file.name,
+            mimeType: file.type || 'application/octet-stream',
+            byteSize: file.size,
+            blob: file,
+            captureSessionId: sessionId,
+            capturedAt: fallbackAt,
+            retentionMode: deviceToken ? undefined : retentionMode,
+            metadata: fallbackMeta,
+            isPairedDevice: Boolean(deviceToken),
+            status: 'uploading',
+            updatedAt: new Date().toISOString()
+          }).then(() => refreshPersistedPending());
         },
         onProgress: (loaded, total) => setUploadProgress({ loaded, total })
       });
 
       await endCaptureSession(session.id, {}, deviceToken).catch(() => undefined);
+      await removePendingUpload(pendingRecordId);
+      await refreshPersistedPending();
+
+      const finalAsset = await awaitAssetVerificationIfNeeded(result.asset);
+      setLastVerifiedAsset(finalAsset);
       setSaveMessage(
         result.duplicate
-          ? `Fallback file matched existing asset ${result.asset.id}`
-          : `Saved fallback capture ${result.asset.original_filename} (sha256:${result.asset.sha256.slice(0, 12)})`
+          ? `Fallback file matched existing asset ${finalAsset.id}`
+          : `Saved fallback capture ${finalAsset.original_filename} · state: ${finalAsset.state} (sha256:${finalAsset.sha256.slice(0, 12)})`
       );
       await onAssetSaved();
     } catch (err) {
-      if (createdUploadId) {
-        setInterruptedUpload({
-          uploadId: createdUploadId,
-          file,
-          captureSessionId: sessionId,
-          capturedAt: fallbackAt,
-          metadata: fallbackMeta
-        });
-      }
-      setSaveError(getErrorText(err));
+      const msg = getErrorText(err);
+      setTransferStage('interrupted');
+      await savePendingUpload({
+        id: pendingRecordId,
+        projectId,
+        uploadId: createdUploadId,
+        filename: file.name,
+        mimeType: file.type || 'application/octet-stream',
+        byteSize: file.size,
+        blob: file,
+        captureSessionId: sessionId,
+        capturedAt: fallbackAt,
+        retentionMode: deviceToken ? undefined : retentionMode,
+        metadata: fallbackMeta,
+        isPairedDevice: Boolean(deviceToken),
+        status: 'interrupted',
+        lastError: msg,
+        updatedAt: new Date().toISOString()
+      });
+      await refreshPersistedPending();
+      setSaveError(msg);
     } finally {
       setSaving(false);
       setUploadProgress(null);
@@ -663,6 +933,9 @@ export function CameraCapturePanel({
 
   const emphasizeFallback =
     !capabilities.isSecureContext || !capabilities.hasGetUserMedia || cameraError !== null;
+
+  const canSwitchFacing =
+    !cameraActive || (trackCaps?.facingModes.length ?? 0) > 1 || devices.length > 1;
 
   return (
     <section className="card" aria-label="Camera Capture">
@@ -682,6 +955,23 @@ export function CameraCapturePanel({
       <p className="muted small">
         Camera hardware remains inactive until you explicitly click Start Camera.
       </p>
+
+      <div className="capture-stage-bar" data-testid="capture-transfer-stages">
+        <span className={`pill ${transferStage === 'pending' ? 'indicator-live' : ''}`}>
+          1. Pending
+        </span>
+        <span
+          className={`pill ${transferStage === 'uploading' ? 'indicator-live' : transferStage === 'interrupted' ? 'indicator-recording' : ''}`}
+        >
+          {transferStage === 'interrupted' ? '2. Interrupted' : '2. Uploading'}
+        </span>
+        <span className={`pill ${transferStage === 'quarantined' ? 'indicator-live' : ''}`}>
+          3. Quarantined
+        </span>
+        <span className={`pill ${transferStage === 'verified' ? 'indicator-live' : ''}`}>
+          4. Verified{lastVerifiedAsset ? ` (${lastVerifiedAsset.state})` : ''}
+        </span>
+      </div>
 
       {!capabilities.isSecureContext && (
         <div className="alert warn" role="alert">
@@ -724,14 +1014,62 @@ export function CameraCapturePanel({
           </button>
         )}
 
-        <button
-          type="button"
-          className="btn-secondary"
-          onClick={handleToggleFacingMode}
-          disabled={startingCamera || isRecording}
-        >
-          Lens: {facingMode === 'environment' ? 'Rear' : 'Front'} (Switch)
-        </button>
+        {canSwitchFacing && (
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={handleToggleFacingMode}
+            disabled={startingCamera || isRecording}
+          >
+            Lens: {facingMode === 'environment' ? 'Rear' : 'Front'} (Switch)
+          </button>
+        )}
+
+        {cameraActive && trackCaps && trackCaps.supportedResolutions.length > 1 && (
+          <div className="camera-select-group">
+            <label htmlFor={resolutionSelectId}>Resolution</label>
+            <select
+              id={resolutionSelectId}
+              data-testid="camera-resolution-select"
+              value={selectedResolution}
+              onChange={(e) => void handleResolutionChange(e)}
+              disabled={isRecording || startingCamera}
+            >
+              {trackCaps.supportedResolutions.map((preset) => (
+                <option key={preset.label} value={`${preset.width}x${preset.height}`}>
+                  {preset.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {cameraActive && trackCaps?.torchSupported && (
+          <button
+            type="button"
+            className={torchOn ? 'btn-active-mode' : 'btn-secondary'}
+            data-testid="camera-torch-toggle"
+            onClick={() => void handleToggleTorch()}
+          >
+            {torchOn ? 'Torch: ON' : 'Torch: OFF'}
+          </button>
+        )}
+
+        {!deviceToken && (
+          <div className="camera-select-group">
+            <label htmlFor={retentionSelectId}>Retention</label>
+            <select
+              id={retentionSelectId}
+              value={retentionMode}
+              onChange={(e) => setRetentionMode(e.target.value as RetentionMode)}
+              disabled={saving}
+            >
+              <option value="standard">standard</option>
+              <option value="training_enabled">training_enabled</option>
+              <option value="ephemeral">ephemeral</option>
+            </select>
+          </div>
+        )}
 
         {devices.length > 0 && (
           <div className="camera-select-group">
@@ -764,7 +1102,21 @@ export function CameraCapturePanel({
         {streamDimensions && (
           <p className="muted small">
             Live stream: {streamDimensions.width}x{streamDimensions.height}
+            {trackCaps?.settings.frameRate ? ` · ${trackCaps.settings.frameRate} fps` : ''}
           </p>
+        )}
+        {cameraActive && trackCaps && (
+          <div className="card small muted" data-testid="camera-hardware-caps">
+            <strong>Reported Track Capabilities (read-only):</strong> Exposure:{' '}
+            {trackCaps.exposureModes.length > 0
+              ? trackCaps.exposureModes.join(', ')
+              : 'Not exposed by browser'}{' '}
+            · Focus:{' '}
+            {trackCaps.focusModes.length > 0
+              ? trackCaps.focusModes.join(', ')
+              : 'Not exposed by browser'}{' '}
+            · Torch: {trackCaps.torchSupported ? 'Supported' : 'Not exposed by browser'}
+          </div>
         )}
         <div className="inline-actions">
           <button
@@ -838,20 +1190,26 @@ export function CameraCapturePanel({
           )}
 
           <div className="inline-actions">
-            <button type="button" onClick={() => void handleSaveCapture()} disabled={saving}>
+            <button
+              type="button"
+              data-testid="camera-confirm-upload"
+              onClick={() => void handleSaveCapture()}
+              disabled={saving}
+            >
               {saving
-                ? 'Saving...'
+                ? 'Uploading...'
                 : pendingCapture.kind === 'image'
-                  ? 'Save to Project'
-                  : 'Save Clip'}
+                  ? 'Confirm & Save to Project'
+                  : 'Confirm & Save Clip'}
             </button>
             <button
               type="button"
               className="btn-secondary"
-              onClick={clearPendingCapture}
+              data-testid="camera-retake-btn"
+              onClick={handleRetakeCapture}
               disabled={saving}
             >
-              Retake / Discard
+              Retake
             </button>
           </div>
         </div>
@@ -874,15 +1232,50 @@ export function CameraCapturePanel({
       {saveError && (
         <div className="alert error" role="alert">
           <span>{saveError}</span>
-          {interruptedUpload && (
-            <button
-              type="button"
-              onClick={() => void handleResumeInterruptedUpload()}
-              disabled={saving}
-            >
-              Resume Interrupted Upload
-            </button>
-          )}
+        </div>
+      )}
+
+      {persistedPendingUploads.length > 0 && (
+        <div
+          className="card"
+          style={{ marginTop: '0.6rem', background: '#fffbeb', borderColor: '#f59e0b' }}
+          data-testid="pending-uploads-recovery"
+        >
+          <h3>Pending / Interrupted Captures ({persistedPendingUploads.length})</h3>
+          <p className="small muted">
+            Saved in IndexedDB so chunked transfers can resume cleanly after network drop or reload.
+          </p>
+          <ul className="list">
+            {persistedPendingUploads.map((rec) => (
+              <li key={rec.id} className="project-item small">
+                <div>
+                  <strong>{rec.filename}</strong> ({Math.max(1, Math.round(rec.byteSize / 1024))}{' '}
+                  KiB · {rec.status}
+                  {rec.uploadId ? ` · upload ${rec.uploadId.slice(0, 12)}` : ''})
+                  {rec.lastError && <div className="muted">{rec.lastError}</div>}
+                </div>
+                <div className="inline-actions">
+                  <button
+                    type="button"
+                    data-testid={`resume-upload-${rec.id}`}
+                    onClick={() => void handleResumePersistedUpload(rec)}
+                    disabled={saving}
+                  >
+                    Resume Upload
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    data-testid={`discard-upload-${rec.id}`}
+                    onClick={() => void handleDiscardPersistedUpload(rec.id)}
+                    disabled={saving}
+                  >
+                    Discard
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 
