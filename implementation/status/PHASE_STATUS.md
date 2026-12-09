@@ -1,4 +1,4 @@
-# Phase Status Tracker (`P00`–`P19`)
+# Phase Status Tracker (`P00`–`P30`)
 
 **Baseline commit at `P00` audit:** `1f012cb08291acde2ccd91a043afc808be25ae8a` (`main`)  
 **Rule:** Only the human project owner can mark a phase `ACCEPTED`. Agents may only set `READY_FOR_REVIEW` after completing all acceptance criteria and evidence checks.
@@ -24,4 +24,15 @@
 | `P16` | Quality & Restoration Engine | `M16` | `ACCEPTED` | Approved by owner; verified at `7c4f611` (`just check`, `just security-full`, 89 JS/TS + 20 Python tests, 38-table restore drill, live Playwright E2E, 11 migrations). |
 | `P17` | Dataset Curation, Split Management & Leakage Prevention | `M17` | `ACCEPTED` | Approved by owner; verified at `be21010` (`just check`, `just security-full`, 93 JS/TS + 21 Python tests, 51-table restore drill, live Playwright E2E, 12 migrations). |
 | `P18` | Model Registry, Training Orchestration & Evaluation | `M18` | `ACCEPTED` | Approved by owner; verified at `d87ea45` (`just check`, `just security-full`, 97 JS/TS + 22 Python tests, 55-table restore drill, live Playwright E2E, 13 migrations). |
-| `P19` | Task Pack Model Deployment & Real-World Runtime Integration | `M19` | `READY_FOR_REVIEW` | Model lifecycle governance, exact Task Pack deployment bindings & rollback (`model_deployments`, `model_deployment_events` triggers), `ON DELETE RESTRICT` result provenance (`TC-10`), live trained-model inference, End-to-End Lineage Explorer UI, `just check`, `just security-full` (101 JS/TS + 22 Python tests, 0 leaks/CVEs), 57-table restore drill (14 migrations), and live Playwright E2E verified; awaiting owner review. |
+| `P19` | Task Pack Model Deployment & Real-World Runtime Integration | `M19` | `ACCEPTED` | Approved by owner; verified at `63f8be7` (`just check`, `just security-full`, 101 JS/TS + 22 Python tests, 0 leaks/CVEs, 57-table restore drill, 14 migrations, live Playwright E2E). |
+| `P20` | Product Reality Audit & Scope Reconciliation | `Audit` | `ACCEPTED` | Approved by owner; empirical product audit (`DEF-01`..`DEF-10`), live DOM/M5 benchmarks, deep research, ADRs, and `P21`–`P30` roadmap delivered with zero code edits. |
+| `P21` | Runtime Reliability, Worker/Deployment Unification & Packaging Repair | `M21` | `IN_PROGRESS` | Unifying worker & deployed-model job execution (`DEF-01`), fixing broken UI utility classes (`DEF-05`), pinning `pyproject.toml` deps (`DEF-06`), adding `just dev` local supervisor (`DEF-08`), and eliminating StrictMode initial `401` probe (`DEF-10`). |
+| `P22` | Product Shell, Route-Based Studio Navigation & Design System | `M22` | `NOT_STARTED` | LOCKED — awaiting owner authorization. |
+| `P23` | Visual Workbench, Analysis Configuration & Operator End-to-End Workflows | `M23` | `NOT_STARTED` | LOCKED — awaiting owner authorization. |
+| `P24` | Camera, Mobile Companion & LAN Reliability Hardening | `M24` | `NOT_STARTED` | LOCKED — awaiting owner authorization. |
+| `P25` | Media & Image Quality Studio | `M25` | `NOT_STARTED` | LOCKED — awaiting owner authorization. |
+| `P26` | Pluggable ONNX / CoreML Deep-Learning Runtime & Task Pack SDK | `M26` | `NOT_STARTED` | LOCKED — awaiting owner authorization. |
+| `P27` | Interactive Dataset & Spatial Annotation Studio | `M27` | `NOT_STARTED` | LOCKED — awaiting owner authorization. |
+| `P28` | Model Studio, Training Orchestration & Experiment Comparison | `M28` | `NOT_STARTED` | LOCKED — awaiting owner authorization. |
+| `P29` | Real-World Domain Pilot Validation & Model Operations | `M29` | `NOT_STARTED` | LOCKED — awaiting owner authorization and domain selection. |
+| `P30` | Observability, Operational Readiness & Production Local Release | `M30` | `NOT_STARTED` | LOCKED — awaiting owner authorization. |
