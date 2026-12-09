@@ -41,6 +41,9 @@ db-seed:
 health:
     pnpm health
 
+dev:
+    bash scripts/dev/run-local-stack.sh
+
 dev-start:
     pnpm dev:start
 

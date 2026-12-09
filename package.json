@@ -10,6 +10,7 @@
   "scripts": {
     "dev:api": "pnpm --filter @camera-intel/api dev",
     "dev:web": "pnpm --filter @camera-intel/web dev",
+    "dev:stack": "bash scripts/dev/run-local-stack.sh",
     "dev:start": "bash scripts/dev/start.sh",
     "dev:stop": "bash scripts/dev/stop.sh",
     "worker:start": "bash scripts/dev/start-worker.sh",

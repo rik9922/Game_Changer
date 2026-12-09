@@ -29,10 +29,25 @@ class ClaimedJob(BaseModel):
     timeout_seconds: int
 
 
+class DeployedModelSpec(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    model_deployment_id: str
+    model_artifact_id: str
+    model_artifact_kind: str
+    model_name: str
+    model_version: str
+    model_sha256: str
+    model_signature_status: str
+    framework: str
+    architecture: str | None = None
+
+
 class ClaimEnvelope(BaseModel):
     job: ClaimedJob
     lease_token: str
     lease_expires_at: str
+    deployed_model: DeployedModelSpec | None = None
 
 
 class HeartbeatResponse(BaseModel):

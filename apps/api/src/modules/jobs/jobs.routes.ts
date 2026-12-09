@@ -31,6 +31,7 @@ import {
 } from '../../db/schema.js';
 import type { MediaStorageAdapter } from '../../storage/media-storage.js';
 import { getAuthContext } from '../auth/auth.plugin.js';
+import type { DeploymentsService } from '../deployments/deployments.service.js';
 import { canCreateProject } from '../workspaces/workspaces.policy.js';
 import { normalizeRole } from '../workspaces/workspaces.routes.js';
 import { type JobOrchestrationService, serializeAnalysisResult } from './jobs.service.js';
@@ -39,6 +40,7 @@ export interface JobsRoutesOptions {
   db: AppDb;
   mediaStorage: MediaStorageAdapter;
   jobService: JobOrchestrationService;
+  deploymentsService?: DeploymentsService;
   requireAuth: (request: FastifyRequest) => Promise<void>;
   workerAuthToken: string;
 }
@@ -342,11 +344,41 @@ export const jobsRoutes: FastifyPluginAsync<JobsRoutesOptions> = async (fastify,
       }
     },
     async (request) => {
-      const claim = await opts.jobService.claimNextJob(
-        request.body.worker_id.trim(),
-        request.body.lease_seconds ?? 60
-      );
-      return { claim };
+      const workerId = request.body.worker_id.trim();
+      const claim = await opts.jobService.claimNextJob(workerId, request.body.lease_seconds ?? 60);
+      if (!claim) {
+        return { claim: null };
+      }
+      if (!opts.deploymentsService || !claim.job.task_pack_version_id) {
+        return { claim: { ...claim, deployed_model: null } };
+      }
+
+      try {
+        const resolved = await opts.deploymentsService.resolveAndVerifyActiveDeployment(
+          claim.job.workspace_id,
+          claim.job.task_pack_version_id
+        );
+        return {
+          claim: {
+            ...claim,
+            deployed_model: resolved ? resolved.spec : null
+          }
+        };
+      } catch (err) {
+        await opts.jobService
+          .failJob(claim.job.id, {
+            workerId,
+            leaseToken: claim.lease_token,
+            errorCode: err instanceof AppError ? err.code : 'DEPLOYED_MODEL_VERIFICATION_FAILED',
+            errorMessage:
+              err instanceof Error
+                ? err.message
+                : 'Active deployed model failed verification before worker execution',
+            retryable: false
+          })
+          .catch(() => undefined);
+        return { claim: null };
+      }
     }
   );
 
@@ -527,6 +559,72 @@ export const jobsRoutes: FastifyPluginAsync<JobsRoutesOptions> = async (fastify,
       reply.header('X-Asset-Sha256', asset.sha256);
       reply.header('X-Asset-Byte-Size', String(asset.byteSize));
       return reply.send(opts.mediaStorage.createReadStream(asset.storageKey));
+    }
+  );
+
+  app.get(
+    '/api/v1/worker/jobs/:jobId/model-weights',
+    {
+      preHandler: requireWorkerAuth,
+      schema: {
+        params: Type.Object({ jobId: Type.String({ minLength: 1 }) })
+      }
+    },
+    async (request, reply) => {
+      const workerIdHeader = request.headers['x-worker-id'];
+      const leaseTokenHeader = request.headers['x-lease-token'];
+      const workerId = typeof workerIdHeader === 'string' ? workerIdHeader.trim() : '';
+      const leaseToken = typeof leaseTokenHeader === 'string' ? leaseTokenHeader.trim() : '';
+
+      if (!workerId || !leaseToken) {
+        throw new AppError(
+          401,
+          'WORKER_UNAUTHORIZED',
+          'x-worker-id and x-lease-token headers are required'
+        );
+      }
+
+      const jobRows = await opts.db
+        .select()
+        .from(analysisJobs)
+        .where(eq(analysisJobs.id, request.params.jobId))
+        .limit(1);
+      const job = jobRows[0];
+      if (!job) {
+        throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Analysis job not found');
+      }
+      if (job.state === 'cancelled' || job.cancelRequestedAt !== null) {
+        throw new AppError(409, 'JOB_CANCELLED', 'Job was cancelled');
+      }
+
+      const nowMs = Date.now();
+      if (
+        (job.state !== 'leased' && job.state !== 'running') ||
+        job.workerId !== workerId ||
+        job.leaseToken !== leaseToken ||
+        (job.leaseExpiresAt && job.leaseExpiresAt.getTime() <= nowMs)
+      ) {
+        throw new AppError(409, 'LEASE_LOST', 'Worker does not hold an active lease for this job');
+      }
+
+      if (!opts.deploymentsService || !job.taskPackVersionId) {
+        throw new AppError(409, 'NO_ACTIVE_DEPLOYMENT', 'No active deployment bound to this job');
+      }
+      const resolved = await opts.deploymentsService.resolveAndVerifyActiveDeployment(
+        job.workspaceId,
+        job.taskPackVersionId
+      );
+      if (!resolved || !resolved.modelRow.storageKey) {
+        throw new AppError(409, 'NO_ACTIVE_DEPLOYMENT', 'No active deployed weights found');
+      }
+      if (!(await opts.mediaStorage.exists(resolved.modelRow.storageKey))) {
+        throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Deployed model weights missing on disk');
+      }
+
+      reply.header('Content-Type', 'application/json; charset=utf-8');
+      reply.header('X-Content-Type-Options', 'nosniff');
+      reply.header('X-Model-Sha256', resolved.deploymentRow.modelSha256);
+      return reply.send(opts.mediaStorage.createReadStream(resolved.modelRow.storageKey));
     }
   );
 };

@@ -298,6 +298,7 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
     db: deps.db,
     mediaStorage: deps.mediaStorage,
     jobService,
+    deploymentsService,
     requireAuth,
     workerAuthToken
   });

@@ -9,6 +9,7 @@ import type {
   AssignableWorkspaceRole,
   AuditEvent,
   AuditEventListResponse,
+  AuthStatusResponse,
   CalibrationProfile,
   CalibrationProfileListResponse,
   CaptureSession,
@@ -198,17 +199,16 @@ export async function fetchNodeHealth(): Promise<{
 }
 
 export async function getCurrentSession(): Promise<MeResponse | null> {
-  try {
-    const res = await requestJson<MeResponse>('/api/v1/me');
-    setCsrfToken(res.data.csrf_token);
-    return res.data;
-  } catch (err) {
-    if (err instanceof ApiClientError && err.status === 401) {
-      setCsrfToken(null);
-      return null;
-    }
-    throw err;
+  const res = await requestJson<AuthStatusResponse>('/api/v1/auth/status');
+  if (!res.data.authenticated || !res.data.user || !res.data.csrf_token) {
+    setCsrfToken(null);
+    return null;
   }
+  setCsrfToken(res.data.csrf_token);
+  return {
+    user: res.data.user,
+    csrf_token: res.data.csrf_token
+  };
 }
 
 export async function login(email: string, password: string): Promise<SessionResponse> {

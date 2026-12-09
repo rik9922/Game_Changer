@@ -108,6 +108,18 @@ export const AnalysisResultSchema = Type.Object({
   created_at: Type.String()
 });
 
+export const WorkerDeployedModelSpecSchema = Type.Object({
+  model_deployment_id: Type.String(),
+  model_artifact_id: Type.String(),
+  model_artifact_kind: Type.String(),
+  model_name: Type.String(),
+  model_version: Type.String(),
+  model_sha256: Type.String(),
+  model_signature_status: Type.String(),
+  framework: Type.String(),
+  architecture: Type.Union([Type.String(), Type.Null()])
+});
+
 export const WorkerClaimJobRequestSchema = Type.Object({
   worker_id: Type.String({ minLength: 1, maxLength: 120 }),
   lease_seconds: Type.Optional(Type.Integer({ minimum: 5, maximum: 300 }))
@@ -116,7 +128,8 @@ export const WorkerClaimJobRequestSchema = Type.Object({
 export const WorkerClaimedJobSchema = Type.Object({
   job: AnalysisJobSchema,
   lease_token: Type.String(),
-  lease_expires_at: Type.String()
+  lease_expires_at: Type.String(),
+  deployed_model: Type.Optional(Type.Union([WorkerDeployedModelSpecSchema, Type.Null()]))
 });
 
 export const WorkerClaimJobResponseSchema = Type.Object({
@@ -187,6 +200,7 @@ export type JobEvent = Static<typeof JobEventSchema>;
 export type JobEventListResponse = Static<typeof JobEventListResponseSchema>;
 export type AnalysisResult = Static<typeof AnalysisResultSchema>;
 export type WorkerClaimJobRequest = Static<typeof WorkerClaimJobRequestSchema>;
+export type WorkerDeployedModelSpec = Static<typeof WorkerDeployedModelSpecSchema>;
 export type WorkerClaimedJob = Static<typeof WorkerClaimedJobSchema>;
 export type WorkerClaimJobResponse = Static<typeof WorkerClaimJobResponseSchema>;
 export type WorkerHeartbeatRequest = Static<typeof WorkerHeartbeatRequestSchema>;

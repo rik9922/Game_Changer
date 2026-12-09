@@ -106,20 +106,42 @@ class WorkerApiClient:
         self._raise_for_error(resp)
         return resp.content
 
+    def download_model_weights(
+        self,
+        job_id: str,
+        worker_id: str,
+        lease_token: str,
+    ) -> bytes:
+        resp = self.session.get(
+            f"{self.base_url}/api/v1/worker/jobs/{job_id}/model-weights",
+            headers={
+                "x-worker-id": worker_id,
+                "x-lease-token": lease_token,
+            },
+            timeout=self.timeout_seconds,
+        )
+        self._raise_for_error(resp)
+        return resp.content
+
     def complete(
         self,
         job_id: str,
         worker_id: str,
         lease_token: str,
         result: AnalysisResultEnvelope,
+        *,
+        model_provenance: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "worker_id": worker_id,
+            "lease_token": lease_token,
+            "result": result.model_dump(),
+        }
+        if model_provenance is not None:
+            payload["model_provenance"] = model_provenance
         resp = self.session.post(
             f"{self.base_url}/api/v1/worker/jobs/{job_id}/complete",
-            json={
-                "worker_id": worker_id,
-                "lease_token": lease_token,
-                "result": result.model_dump(),
-            },
+            json=payload,
             timeout=self.timeout_seconds,
         )
         self._raise_for_error(resp)

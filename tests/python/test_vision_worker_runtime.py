@@ -14,6 +14,7 @@ from vision_worker.contracts import (
     AnalysisResultEnvelope,
     ClaimedJob,
     ClaimEnvelope,
+    DeployedModelSpec,
     HeartbeatResponse,
     JobInputManifestItem,
 )
@@ -24,6 +25,7 @@ from vision_worker.runtime_providers import (
     create_onnx_session,
     detect_runtime_capabilities,
 )
+from vision_worker.training_engine import extract_features_from_bgr
 from vision_worker.worker import VisionWorker
 
 
@@ -188,11 +190,19 @@ def test_baseline_inspection_detection_quality_flags_and_errors() -> None:
 
 
 class _FakeWorkerClient:
-    def __init__(self, claim: ClaimEnvelope | None, asset_bytes: dict[str, bytes]) -> None:
+    def __init__(
+        self,
+        claim: ClaimEnvelope | None,
+        asset_bytes: dict[str, bytes],
+        *,
+        weight_bytes: bytes | None = None,
+    ) -> None:
         self._claim = claim
         self._asset_bytes = asset_bytes
+        self._weight_bytes = weight_bytes
         self.heartbeats: list[tuple[str, str | None, int | None]] = []
         self.completed: list[AnalysisResultEnvelope] = []
+        self.completed_provenance: list[dict[str, Any] | None] = []
         self.failed: list[tuple[str, str, bool]] = []
 
     def claim(self, worker_id: str, lease_seconds: int = 60) -> ClaimEnvelope | None:
@@ -222,14 +232,24 @@ class _FakeWorkerClient:
             raise WorkerClientError(404, "RESOURCE_NOT_FOUND", "Asset missing")
         return self._asset_bytes[asset_id]
 
+    def download_model_weights(self, job_id: str, worker_id: str, lease_token: str) -> bytes:
+        del job_id, worker_id, lease_token
+        if self._weight_bytes is None:
+            raise WorkerClientError(404, "RESOURCE_NOT_FOUND", "Weights missing")
+        return self._weight_bytes
+
     def complete(
         self,
         job_id: str,
         worker_id: str,
         lease_token: str,
         result: AnalysisResultEnvelope,
+        *,
+        model_provenance: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        del job_id, worker_id, lease_token
         self.completed.append(result)
+        self.completed_provenance.append(model_provenance)
         return {"ok": True}
 
     def fail(
@@ -320,3 +340,85 @@ def test_vision_worker_run_once_heartbeat_completion_and_failure(tmp_path: Path)
     assert len(fail_client.failed) == 1
     assert fail_client.failed[0][0] == "INVALID_IMAGE_DECODE"
     assert fail_client.failed[0][2] is False
+
+
+def test_vision_worker_executes_deployed_model_and_rejects_tamper(tmp_path: Path) -> None:
+    cfg = WorkerConfig(
+        api_base_url="http://127.0.0.1:4000",
+        worker_id="unit-worker-deployed",
+        worker_auth_token=derive_worker_auth_token("unit-test-session-secret-padding"),
+        var_root=tmp_path,
+        heartbeat_path=tmp_path / "run" / "worker.heartbeat.json",
+    )
+
+    img = np.full((64, 64, 3), 220, dtype=np.uint8)
+    cv2.rectangle(img, (16, 16), (48, 48), (240, 240, 240), thickness=-1)
+    manifest, raw = _encode_png(img)
+    feat_len = len(extract_features_from_bgr(img))
+
+    weights_obj = {
+        "architecture": "classical_logreg_features",
+        "classes": ["quartz", "feldspar"],
+        "scaler_mean": [0.0] * feat_len,
+        "scaler_std": [1.0] * feat_len,
+        "weights": {
+            "W": [[0.1, -0.1] for _ in range(feat_len)],
+            "b": [0.5, -0.5],
+        },
+    }
+    weight_bytes = json.dumps(weights_obj).encode("utf-8")
+    weight_sha = hashlib.sha256(weight_bytes).hexdigest()
+
+    spec = DeployedModelSpec(
+        model_deployment_id="mdep_unit_1",
+        model_artifact_id="mod_unit_1",
+        model_artifact_kind="classical_trained_model",
+        model_name="mineral-clf",
+        model_version="1.0.0",
+        model_sha256=weight_sha,
+        model_signature_status="unsigned_checksum_only",
+        framework="numpy_opencv_cpu",
+        architecture="classical_logreg_features",
+    )
+    claim = ClaimEnvelope(
+        job=ClaimedJob(
+            id="job_dep_1",
+            workspace_id="ws_1",
+            project_id="prj_1",
+            task_pack_id="baseline-inspection",
+            task_pack_version="0.1.0",
+            parameters={},
+            input_manifest=[manifest],
+            attempt=1,
+            max_attempts=3,
+            timeout_seconds=60,
+        ),
+        lease_token="lease_dep_1",
+        lease_expires_at="2026-12-09T23:59:59.000Z",
+        deployed_model=spec,
+    )
+
+    client_ok = _FakeWorkerClient(
+        claim=claim,
+        asset_bytes={manifest.asset_id: raw},
+        weight_bytes=weight_bytes,
+    )
+    worker_ok = VisionWorker(cfg, client=client_ok)
+    assert worker_ok.run_once() == "succeeded"
+    assert len(client_ok.completed) == 1
+    assert client_ok.completed[0].payload["summary"]["predicted_label"] in {"quartz", "feldspar"}
+    assert client_ok.completed_provenance[0] is not None
+    assert client_ok.completed_provenance[0]["model_deployment_id"] == "mdep_unit_1"
+    assert client_ok.completed_provenance[0]["model_sha256"] == weight_sha
+
+    # Tampered weights rejected cleanly with WEIGHT_CHECKSUM_MISMATCH
+    client_bad = _FakeWorkerClient(
+        claim=claim,
+        asset_bytes={manifest.asset_id: raw},
+        weight_bytes=weight_bytes + b" ",
+    )
+    worker_bad = VisionWorker(cfg, client=client_bad)
+    assert worker_bad.run_once() == "failed"
+    assert len(client_bad.failed) == 1
+    assert client_bad.failed[0][0] == "WEIGHT_CHECKSUM_MISMATCH"
+    assert client_bad.failed[0][2] is False

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import os
 import signal
+import tempfile
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -10,9 +12,15 @@ from typing import Any
 
 from vision_worker.client import WorkerApiClient, WorkerClientError
 from vision_worker.config import WorkerConfig
-from vision_worker.contracts import ClaimEnvelope, WorkerHeartbeatSnapshot
+from vision_worker.contracts import (
+    AnalysisResultEnvelope,
+    ClaimEnvelope,
+    DeployedModelSpec,
+    WorkerHeartbeatSnapshot,
+)
 from vision_worker.processors import ProcessingError, dispatch_task_pack, get_process_rss_mb
 from vision_worker.runtime_providers import ModelCache, detect_runtime_capabilities
+from vision_worker.training_engine import predict_with_weights
 
 
 class VisionWorker:
@@ -122,6 +130,23 @@ class VisionWorker:
                         retryable=True,
                     )
 
+            if claim.deployed_model is not None:
+                result, model_prov = self._run_deployed_model(
+                    job.id,
+                    lease_token,
+                    claim.deployed_model,
+                    downloaded_inputs,
+                    report_progress,
+                )
+                self.client.complete(
+                    job.id,
+                    self.config.worker_id,
+                    lease_token,
+                    result,
+                    model_provenance=model_prov,
+                )
+                return "succeeded"
+
             result = dispatch_task_pack(
                 job.task_pack_id,
                 job.task_pack_version,
@@ -166,6 +191,82 @@ class VisionWorker:
             return "failed"
         finally:
             self.write_heartbeat(active_job_id=None)
+
+    def _run_deployed_model(
+        self,
+        job_id: str,
+        lease_token: str,
+        spec: DeployedModelSpec,
+        downloaded_inputs: list[tuple[Any, bytes]],
+        report_progress: Any,
+    ) -> tuple[AnalysisResultEnvelope, dict[str, Any]]:
+        if not downloaded_inputs:
+            raise ProcessingError(
+                "MISSING_JOB_INPUTS",
+                "Deployed model inference requires at least one verified image input",
+                retryable=False,
+            )
+
+        report_progress("loading_deployed_weights", 45)
+        weights_bytes = self.client.download_model_weights(
+            job_id, self.config.worker_id, lease_token
+        )
+        actual_sha = hashlib.sha256(weights_bytes).hexdigest().lower()
+        if actual_sha != spec.model_sha256.lower():
+            raise ProcessingError(
+                "WEIGHT_CHECKSUM_MISMATCH",
+                f"Downloaded weights SHA-256 mismatch (expected {spec.model_sha256})",
+                retryable=False,
+            )
+
+        report_progress("running_deployed_inference", 70)
+        _manifest, img_bytes = downloaded_inputs[0]
+        with tempfile.TemporaryDirectory(prefix="camera-intel-pred-") as tmpdir:
+            tmp = Path(tmpdir)
+            weights_file = tmp / "weights.json"
+            image_file = tmp / "input_image.bin"
+            weights_file.write_bytes(weights_bytes)
+            image_file.write_bytes(img_bytes)
+            try:
+                pred = predict_with_weights(weights_file, spec.model_sha256, image_file)
+            except ValueError as exc:
+                msg = str(exc)
+                err_code = msg.split(":", 1)[0] if ":" in msg else "DEPLOYED_PREDICT_FAILED"
+                raise ProcessingError(err_code, msg, retryable=False) from exc
+
+        result = AnalysisResultEnvelope(
+            schema_version="1.0",
+            status="complete",
+            payload={
+                "summary": {
+                    "predicted_label": pred["predicted_label"],
+                    "confidence": pred["confidence"],
+                    "classes": pred["classes"],
+                },
+                "probabilities": pred["probabilities"],
+            },
+            quality={"deployed_model_verified": True},
+            limitations=["Classical feature-vector trained model classification output."],
+            execution={
+                "worker_id": self.config.worker_id,
+                "backend": "numpy_opencv_cpu",
+                "model_deployment_id": spec.model_deployment_id,
+                "model_artifact_id": spec.model_artifact_id,
+                "model_sha256": spec.model_sha256,
+                "latency_ms": pred["latency_ms"],
+                "peak_rss_mb": get_process_rss_mb(),
+            },
+        )
+        model_prov = {
+            "model_deployment_id": spec.model_deployment_id,
+            "model_artifact_id": spec.model_artifact_id,
+            "model_artifact_kind": spec.model_artifact_kind,
+            "model_name": spec.model_name,
+            "model_version": spec.model_version,
+            "model_sha256": spec.model_sha256,
+            "model_signature_status": spec.model_signature_status,
+        }
+        return result, model_prov
 
     def _safe_fail(
         self,

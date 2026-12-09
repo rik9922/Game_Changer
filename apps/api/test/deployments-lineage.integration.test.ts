@@ -860,4 +860,201 @@ describe('P19 Model Governance, Exact Deployments, Live Inference & Lineage inte
       dbContext.pool.query('DELETE FROM model_artifacts WHERE id = $1', [runV1.model.id])
     ).rejects.toThrow(/violates foreign key constraint/i);
   });
+
+  it('unifies worker claim with active deployments, serves leased model weights, blocks tampered disk weights, and serves non-401 /api/v1/auth/status', async () => {
+    const anonStatus = await app.inject({
+      method: 'GET',
+      url: '/api/v1/auth/status'
+    });
+    expect(anonStatus.statusCode).toBe(200);
+    expect(anonStatus.json()).toEqual({ authenticated: false, user: null, csrf_token: null });
+
+    await seedUser('p21-owner@local.dev', 'owner-pass-123', 'P21Owner');
+    const auth = await loginAs(app, 'p21-owner@local.dev', 'owner-pass-123');
+
+    const authStatus = await app.inject({
+      method: 'GET',
+      url: '/api/v1/auth/status',
+      headers: { cookie: auth.cookie }
+    });
+    expect(authStatus.statusCode).toBe(200);
+    expect(
+      authStatus.json<{ authenticated: boolean; user: { email: string } }>().authenticated
+    ).toBe(true);
+    expect(authStatus.json<{ user: { email: string } }>().user.email).toBe('p21-owner@local.dev');
+
+    const ctx = await setupProjectDatasetAndTrainModel(app, auth);
+    const runV1 = await trainModelLocally(app, auth, ctx.projectId, ctx.dverId, 77, 'p21-clf');
+
+    await app.inject({
+      method: 'POST',
+      url: `/api/v1/trained-models/${runV1.model.id}/lifecycle`,
+      headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+      payload: { decision: 'approve', rationale: 'Approve model for unified worker claim' }
+    });
+
+    const depRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/model-deployments',
+      headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+      payload: {
+        workspace_id: ctx.wsId,
+        task_pack_id: 'baseline-inspection',
+        task_pack_version_id: ctx.baselinePackVer.id,
+        model_artifact_id: runV1.model.id,
+        rationale: 'Bind deployed model for background worker claim'
+      }
+    });
+    expect(depRes.statusCode).toBe(201);
+    const depId = depRes.json<{ deployment: { id: string } }>().deployment.id;
+
+    // Queue a standard analysis job via operator endpoint
+    const job1Res = await app.inject({
+      method: 'POST',
+      url: `/api/v1/projects/${ctx.projectId}/analysis-jobs`,
+      headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+      payload: {
+        task_pack_id: 'baseline-inspection',
+        task_pack_version: ctx.baselinePackVer.version,
+        input_asset_ids: [ctx.assets[0]!.id]
+      }
+    });
+    expect(job1Res.statusCode).toBe(201);
+    const job1Id = job1Res.json<{ id: string }>().id;
+
+    // Background worker claims queued job -> receives deployed_model binding
+    const claimRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/worker/jobs/claim',
+      headers: { 'x-worker-token': WORKER_HEADER_VALUE },
+      payload: { worker_id: 'wrk-p21-1', lease_seconds: 60 }
+    });
+    expect(claimRes.statusCode).toBe(200);
+    const claimBody = claimRes.json<{
+      claim: {
+        job: { id: string };
+        lease_token: string;
+        deployed_model: {
+          model_deployment_id: string;
+          model_artifact_id: string;
+          model_sha256: string;
+          model_version: string;
+        } | null;
+      } | null;
+    }>();
+    expect(claimBody.claim?.job.id).toBe(job1Id);
+    expect(claimBody.claim?.deployed_model?.model_deployment_id).toBe(depId);
+    expect(claimBody.claim?.deployed_model?.model_artifact_id).toBe(runV1.model.id);
+    expect(claimBody.claim?.deployed_model?.model_sha256).toBe(runV1.model.sha256);
+
+    // Invalid lease cannot fetch weights
+    const badWeights = await app.inject({
+      method: 'GET',
+      url: `/api/v1/worker/jobs/${job1Id}/model-weights`,
+      headers: {
+        'x-worker-token': WORKER_HEADER_VALUE,
+        'x-worker-id': 'wrk-p21-1',
+        'x-lease-token': 'wrong-lease'
+      }
+    });
+    expect(badWeights.statusCode).toBe(409);
+
+    // Valid active lease streams exact weights bytes
+    const goodWeights = await app.inject({
+      method: 'GET',
+      url: `/api/v1/worker/jobs/${job1Id}/model-weights`,
+      headers: {
+        'x-worker-token': WORKER_HEADER_VALUE,
+        'x-worker-id': 'wrk-p21-1',
+        'x-lease-token': claimBody.claim!.lease_token
+      }
+    });
+    expect(goodWeights.statusCode).toBe(200);
+    const downloadedSha = crypto.createHash('sha256').update(goodWeights.rawPayload).digest('hex');
+    expect(downloadedSha).toBe(runV1.model.sha256);
+
+    // Worker completes job with model_provenance -> persisted onto analysis_results & lineage
+    const compRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/worker/jobs/${job1Id}/complete`,
+      headers: { 'x-worker-token': WORKER_HEADER_VALUE },
+      payload: {
+        worker_id: 'wrk-p21-1',
+        lease_token: claimBody.claim!.lease_token,
+        result: {
+          schema_version: '1.0',
+          status: 'complete',
+          payload: { summary: { predicted_label: 'quartz', confidence: 0.99 } },
+          execution: { worker_id: 'wrk-p21-1', model_deployment_id: depId }
+        },
+        model_provenance: {
+          model_deployment_id: depId,
+          model_artifact_id: runV1.model.id,
+          model_artifact_kind: 'classical_trained_model',
+          model_name: 'p21-clf',
+          model_version: runV1.model.version,
+          model_sha256: runV1.model.sha256,
+          model_signature_status: 'unsigned_checksum_only'
+        }
+      }
+    });
+    expect(compRes.statusCode).toBe(200);
+    const resId = compRes.json<{ result: { id: string } }>().result.id;
+
+    // Idempotent runDeployedInferenceForJob returns existing result when worker already completed it
+    const idempRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/analysis-jobs/${job1Id}/run-deployed`,
+      headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+      payload: {}
+    });
+    expect(idempRes.statusCode).toBe(200);
+    expect(idempRes.json<{ result: { id: string } }>().result.id).toBe(resId);
+
+    const lineage = await app
+      .inject({
+        method: 'GET',
+        url: `/api/v1/results/${resId}/lineage`,
+        headers: { cookie: auth.cookie }
+      })
+      .then((r) => r.json<{ deployment: { id: string } | null }>());
+    expect(lineage.deployment?.id).toBe(depId);
+
+    // Tamper weights on disk -> worker claim fails job instead of silently falling back to OpenCV!
+    const weightAbs = mediaStorage.resolveAbsolutePath(runV1.model.storage_key);
+    const origBytes = await fs.readFile(weightAbs);
+    await fs.writeFile(weightAbs, `${origBytes.toString('utf8')} `, 'utf8');
+
+    const job2Id = await app
+      .inject({
+        method: 'POST',
+        url: `/api/v1/projects/${ctx.projectId}/analysis-jobs`,
+        headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+        payload: {
+          task_pack_id: 'baseline-inspection',
+          task_pack_version: ctx.baselinePackVer.version,
+          input_asset_ids: [ctx.assets[0]!.id]
+        }
+      })
+      .then((r) => r.json<{ id: string }>().id);
+
+    const tamperedClaim = await app.inject({
+      method: 'POST',
+      url: '/api/v1/worker/jobs/claim',
+      headers: { 'x-worker-token': WORKER_HEADER_VALUE },
+      payload: { worker_id: 'wrk-p21-2', lease_seconds: 60 }
+    });
+    expect(tamperedClaim.statusCode).toBe(200);
+    expect(tamperedClaim.json<{ claim: null }>().claim).toBeNull();
+
+    const failedJob = await app
+      .inject({
+        method: 'GET',
+        url: `/api/v1/analysis-jobs/${job2Id}`,
+        headers: { cookie: auth.cookie }
+      })
+      .then((r) => r.json<{ state: string; error_code: string | null }>());
+    expect(failedJob.state).toBe('failed');
+    expect(failedJob.error_code).toBe('ARTIFACT_CHECKSUM_MISMATCH');
+  });
 });

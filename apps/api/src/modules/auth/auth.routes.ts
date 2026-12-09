@@ -1,4 +1,5 @@
 import {
+  AuthStatusResponseSchema,
   ErrorEnvelopeSchema,
   LoginRequestSchema,
   MeResponseSchema,
@@ -84,6 +85,32 @@ export const authRoutes: FastifyPluginAsync<AuthRoutesOptions> = async (fastify,
         secure: opts.isProduction
       });
       return { ok: true as const };
+    }
+  );
+
+  app.get(
+    '/api/v1/auth/status',
+    {
+      schema: {
+        response: {
+          200: AuthStatusResponseSchema
+        }
+      }
+    },
+    async (request) => {
+      const rawToken = request.cookies?.[SESSION_COOKIE_NAME];
+      if (!rawToken) {
+        return { authenticated: false, user: null, csrf_token: null };
+      }
+      const auth = await opts.authService.resolveSession(rawToken);
+      if (!auth) {
+        return { authenticated: false, user: null, csrf_token: null };
+      }
+      return {
+        authenticated: true,
+        user: auth.user,
+        csrf_token: auth.csrfToken
+      };
     }
   );
 

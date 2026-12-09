@@ -11,7 +11,8 @@ import type {
   RollbackDeploymentRequest,
   SignatureVerificationStatus,
   TrainedModelSummary,
-  TrainingDatasetVersion
+  TrainingDatasetVersion,
+  WorkerDeployedModelSpec
 } from '@camera-intel/api-contracts';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { AppError } from '../../common/errors.js';
@@ -641,36 +642,24 @@ export class DeploymentsService {
     };
   }
 
-  async runDeployedInferenceForJob(
-    jobId: string,
-    workspaceIds: Set<string>,
-    workerId = `deployed_runner_${crypto.randomUUID().slice(0, 8)}`
-  ): Promise<{ job: AnalysisJob; result: AnalysisResult; deployment: ModelDeployment }> {
-    const jobRows = await this.db
-      .select()
-      .from(analysisJobs)
-      .where(eq(analysisJobs.id, jobId))
-      .limit(1);
-    const jobRow = jobRows[0];
-    if (!jobRow || !workspaceIds.has(jobRow.workspaceId)) {
-      throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Analysis job not found');
-    }
-    if (!jobRow.taskPackVersionId) {
-      throw new AppError(
-        409,
-        'MISSING_TASK_PACK_VERSION',
-        'Job does not reference an immutable task_pack_version_id'
-      );
-    }
+  async resolveAndVerifyActiveDeployment(
+    workspaceId: string,
+    taskPackVersionId: string | null
+  ): Promise<{
+    deploymentRow: typeof modelDeployments.$inferSelect;
+    modelRow: typeof modelArtifacts.$inferSelect;
+    integrity: TrainedModelSummary;
+    spec: WorkerDeployedModelSpec;
+  } | null> {
+    if (!taskPackVersionId) return null;
 
-    // Resolve active workspace deployment first, else global active deployment
     const wsDeps = await this.db
       .select()
       .from(modelDeployments)
       .where(
         and(
-          eq(modelDeployments.workspaceId, jobRow.workspaceId),
-          eq(modelDeployments.taskPackVersionId, jobRow.taskPackVersionId),
+          eq(modelDeployments.workspaceId, workspaceId),
+          eq(modelDeployments.taskPackVersionId, taskPackVersionId),
           eq(modelDeployments.status, 'active')
         )
       )
@@ -683,27 +672,29 @@ export class DeploymentsService {
         .where(
           and(
             isNull(modelDeployments.workspaceId),
-            eq(modelDeployments.taskPackVersionId, jobRow.taskPackVersionId),
+            eq(modelDeployments.taskPackVersionId, taskPackVersionId),
             eq(modelDeployments.status, 'active')
           )
         )
         .limit(1);
       activeDep = globalDeps[0] ?? null;
     }
-    if (!activeDep) {
-      throw new AppError(
-        409,
-        'NO_ACTIVE_DEPLOYMENT',
-        `No active deployed model found for task_pack_version_id '${jobRow.taskPackVersionId}'`
-      );
-    }
+    if (!activeDep) return null;
 
     const modRows = await this.db
       .select()
       .from(modelArtifacts)
       .where(eq(modelArtifacts.id, activeDep.modelArtifactId))
       .limit(1);
-    const modelRow = modRows[0]!;
+    const modelRow = modRows[0];
+    if (!modelRow || !modelRow.storageKey) {
+      throw new AppError(
+        409,
+        'ARTIFACT_CHECKSUM_MISMATCH',
+        'Deployed model artifact record or storage key is missing'
+      );
+    }
+
     const integrity = await this.trainingService.verifyLiveModelIntegrity(modelRow);
 
     if (!integrity.checksum_intact || integrity.sha256 !== activeDep.modelSha256) {
@@ -729,6 +720,90 @@ export class DeploymentsService {
         'UNSIGNED_MODEL_BLOCKED',
         'Runtime policy requires a verified Ed25519 signature on deployed models'
       );
+    }
+
+    return {
+      deploymentRow: activeDep,
+      modelRow,
+      integrity,
+      spec: {
+        model_deployment_id: activeDep.id,
+        model_artifact_id: modelRow.id,
+        model_artifact_kind: modelRow.artifactKind,
+        model_name: modelRow.name,
+        model_version: activeDep.modelVersion,
+        model_sha256: activeDep.modelSha256,
+        model_signature_status: integrity.signature_status,
+        framework: modelRow.framework,
+        architecture: modelRow.architecture
+      }
+    };
+  }
+
+  async runDeployedInferenceForJob(
+    jobId: string,
+    workspaceIds: Set<string>,
+    workerId = `deployed_runner_${crypto.randomUUID().slice(0, 8)}`
+  ): Promise<{ job: AnalysisJob; result: AnalysisResult; deployment: ModelDeployment }> {
+    const jobRows = await this.db
+      .select()
+      .from(analysisJobs)
+      .where(eq(analysisJobs.id, jobId))
+      .limit(1);
+    const jobRow = jobRows[0];
+    if (!jobRow || !workspaceIds.has(jobRow.workspaceId)) {
+      throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Analysis job not found');
+    }
+    if (!jobRow.taskPackVersionId) {
+      throw new AppError(
+        409,
+        'MISSING_TASK_PACK_VERSION',
+        'Job does not reference an immutable task_pack_version_id'
+      );
+    }
+
+    const resolved = await this.resolveAndVerifyActiveDeployment(
+      jobRow.workspaceId,
+      jobRow.taskPackVersionId
+    );
+    if (!resolved) {
+      throw new AppError(
+        409,
+        'NO_ACTIVE_DEPLOYMENT',
+        `No active deployed model found for task_pack_version_id '${jobRow.taskPackVersionId}'`
+      );
+    }
+    const { deploymentRow: activeDep, modelRow, integrity } = resolved;
+
+    if (jobRow.state === 'succeeded') {
+      const existingRes = await this.db
+        .select()
+        .from(analysisResults)
+        .where(eq(analysisResults.jobId, jobRow.id))
+        .limit(1);
+      const resRow = existingRes[0];
+      if (resRow && resRow.modelDeploymentId === activeDep.id) {
+        const job = await this.jobService.getJobById(jobRow.id);
+        if (job) {
+          return {
+            job,
+            result: {
+              id: resRow.id,
+              job_id: resRow.jobId,
+              workspace_id: resRow.workspaceId,
+              project_id: resRow.projectId,
+              schema_version: resRow.schemaVersion,
+              status: resRow.status as AnalysisResult['status'],
+              payload: resRow.payloadJson,
+              quality: resRow.qualityJson,
+              limitations: resRow.limitationsJson,
+              execution: resRow.executionJson,
+              created_at: resRow.createdAt.toISOString()
+            },
+            deployment: serializeDeployment(activeDep)
+          };
+        }
+      }
     }
 
     const inputs = await this.db

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   deployModelToTaskPack,
+  getCurrentSession,
   getResultLineage,
   listModelDeployments,
   rollbackModelDeployment,
@@ -99,5 +100,18 @@ describe('P19 Model Governance, Deployment & Lineage API client', () => {
     expect(new Headers(fetchSpy.mock.calls[0]?.[1]?.headers).get('x-csrf-token')).toBe(
       'test_csrf_p19'
     );
+  });
+
+  it('probes /api/v1/auth/status cleanly without 401 when unauthenticated', async () => {
+    setCsrfToken('stale_token');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ authenticated: false, user: null, csrf_token: null }), {
+        status: 200
+      })
+    );
+
+    const session = await getCurrentSession();
+    expect(session).toBeNull();
+    expect(fetchSpy).toHaveBeenCalledWith('/api/v1/auth/status', expect.any(Object));
   });
 });

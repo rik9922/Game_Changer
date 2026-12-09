@@ -15,6 +15,7 @@ import {
   AnnotationRecordSchema,
   AttachModelSignatureRequestSchema,
   AuditEventListResponseSchema,
+  AuthStatusResponseSchema,
   CalibrationProfileListResponseSchema,
   CalibrationProfileSchema,
   CaptureSessionListResponseSchema,
@@ -108,7 +109,9 @@ import {
   UpsertAnnotationDraftRequestSchema,
   WorkerClaimJobRequestSchema,
   WorkerClaimJobResponseSchema,
+  WorkerClaimedJobSchema,
   WorkerCompleteJobRequestSchema,
+  WorkerDeployedModelSpecSchema,
   WorkerFailJobRequestSchema,
   WorkerHeartbeatRequestSchema,
   WorkspaceMemberListResponseSchema,
@@ -1674,6 +1677,64 @@ describe('api-contracts TypeBox schemas', () => {
       Value.Check(RollbackDeploymentRequestSchema, {
         target_model_artifact_id: 'mod_0',
         rationale: 'Rollback after regression'
+      })
+    ).toBe(true);
+  });
+
+  it('validates P21 auth status and unified worker deployed model claim contracts', () => {
+    expect(
+      Value.Check(AuthStatusResponseSchema, {
+        authenticated: false,
+        user: null,
+        csrf_token: null
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(WorkerDeployedModelSpecSchema, {
+        model_deployment_id: 'mdep_1',
+        model_artifact_id: 'mod_1',
+        model_artifact_kind: 'classical_trained_model',
+        model_name: 'mineral-clf',
+        model_version: '1.0.0',
+        model_sha256: 'a'.repeat(64),
+        model_signature_status: 'unsigned_checksum_only',
+        framework: 'numpy_opencv_cpu',
+        architecture: 'classical_logreg_features'
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(WorkerClaimedJobSchema, {
+        lease_token: 'lease_1',
+        lease_expires_at: '2026-12-09T00:00:00.000Z',
+        deployed_model: null,
+        job: {
+          id: 'job_1',
+          workspace_id: 'ws_1',
+          project_id: 'prj_1',
+          task_pack_id: 'baseline-inspection',
+          task_pack_version: '0.1.0',
+          requested_by: 'usr_1',
+          idempotency_key: null,
+          state: 'leased',
+          priority: 0,
+          parameters: {},
+          input_manifest: [],
+          progress: { stage: 'queued', percent: 0 },
+          worker_id: 'wrk_1',
+          attempt: 1,
+          max_attempts: 3,
+          timeout_seconds: 60,
+          error_code: null,
+          error_message: null,
+          result_id: null,
+          cancel_requested_at: null,
+          next_run_at: '2026-12-09T00:00:00.000Z',
+          created_at: '2026-12-09T00:00:00.000Z',
+          started_at: '2026-12-09T00:00:00.000Z',
+          finished_at: null
+        }
       })
     ).toBe(true);
   });

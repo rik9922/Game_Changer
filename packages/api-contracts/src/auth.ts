@@ -19,6 +19,12 @@ export const SessionResponseSchema = Type.Object({
 
 export const MeResponseSchema = SessionResponseSchema;
 
+export const AuthStatusResponseSchema = Type.Object({
+  authenticated: Type.Boolean(),
+  user: Type.Union([AuthUserSchema, Type.Null()]),
+  csrf_token: Type.Union([Type.String(), Type.Null()])
+});
+
 export const ActiveSessionSummarySchema = Type.Object({
   id: Type.String(),
   created_at: Type.String(),
@@ -35,5 +41,6 @@ export type LoginRequest = Static<typeof LoginRequestSchema>;
 export type AuthUser = Static<typeof AuthUserSchema>;
 export type SessionResponse = Static<typeof SessionResponseSchema>;
 export type MeResponse = Static<typeof MeResponseSchema>;
+export type AuthStatusResponse = Static<typeof AuthStatusResponseSchema>;
 export type ActiveSessionSummary = Static<typeof ActiveSessionSummarySchema>;
 export type SessionListResponse = Static<typeof SessionListResponseSchema>;
