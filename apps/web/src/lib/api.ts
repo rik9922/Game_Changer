@@ -10,6 +10,7 @@ import type {
   AuditEvent,
   AuditEventListResponse,
   AuthStatusResponse,
+  BootstrapFirstOwnerRequest,
   CalibrationProfile,
   CalibrationProfileListResponse,
   CaptureSession,
@@ -102,6 +103,7 @@ import type {
   SafeDeleteRequest,
   SafeDeleteResponse,
   SessionResponse,
+  SetupStatusResponse,
   SnapshotIntegrityVerification,
   TaskPackListResponse,
   TaskPackStatus,
@@ -209,6 +211,22 @@ export async function getCurrentSession(): Promise<MeResponse | null> {
     user: res.data.user,
     csrf_token: res.data.csrf_token
   };
+}
+
+export async function getSetupStatus(): Promise<SetupStatusResponse> {
+  const res = await requestJson<SetupStatusResponse>('/api/v1/system/setup-status');
+  return res.data;
+}
+
+export async function bootstrapFirstOwner(
+  body: BootstrapFirstOwnerRequest
+): Promise<SessionResponse> {
+  const res = await requestJson<SessionResponse>('/api/v1/auth/bootstrap-first-owner', {
+    method: 'POST',
+    body: JSON.stringify(body)
+  });
+  setCsrfToken(res.data.csrf_token);
+  return res.data;
 }
 
 export async function login(email: string, password: string): Promise<SessionResponse> {

@@ -25,6 +25,18 @@ export const AuthStatusResponseSchema = Type.Object({
   csrf_token: Type.Union([Type.String(), Type.Null()])
 });
 
+export const SetupStatusResponseSchema = Type.Object({
+  needs_setup: Type.Boolean(),
+  node_env: Type.String()
+});
+
+export const BootstrapFirstOwnerRequestSchema = Type.Object({
+  email: Type.String({ minLength: 3, maxLength: 254 }),
+  display_name: Type.String({ minLength: 2, maxLength: 100 }),
+  password: Type.String({ minLength: 8, maxLength: 256 }),
+  workspace_name: Type.Optional(Type.String({ minLength: 2, maxLength: 100 }))
+});
+
 export const ActiveSessionSummarySchema = Type.Object({
   id: Type.String(),
   created_at: Type.String(),
@@ -42,5 +54,7 @@ export type AuthUser = Static<typeof AuthUserSchema>;
 export type SessionResponse = Static<typeof SessionResponseSchema>;
 export type MeResponse = Static<typeof MeResponseSchema>;
 export type AuthStatusResponse = Static<typeof AuthStatusResponseSchema>;
+export type SetupStatusResponse = Static<typeof SetupStatusResponseSchema>;
+export type BootstrapFirstOwnerRequest = Static<typeof BootstrapFirstOwnerRequestSchema>;
 export type ActiveSessionSummary = Static<typeof ActiveSessionSummarySchema>;
 export type SessionListResponse = Static<typeof SessionListResponseSchema>;

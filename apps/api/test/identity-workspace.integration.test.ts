@@ -461,4 +461,55 @@ describe('P03 identity, workspace roles, audit events, sessions, and recovery', 
       ).statusCode
     ).toBe(401);
   });
+
+  it('reports setup-status and allows first-owner bootstrap once on an empty node', async () => {
+    const preStatus = await app.inject({
+      method: 'GET',
+      url: '/api/v1/system/setup-status'
+    });
+    expect(preStatus.statusCode).toBe(200);
+    expect(preStatus.json<{ needs_setup: boolean }>().needs_setup).toBe(true);
+
+    const bootRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/bootstrap-first-owner',
+      payload: {
+        email: 'first-owner@local.dev',
+        display_name: 'First Operator',
+        password: 'strong-first-password-123',
+        workspace_name: 'Bio Lab'
+      }
+    });
+    expect(bootRes.statusCode).toBe(201);
+    const cookie = extractCookieValue(bootRes.headers['set-cookie']);
+
+    const postStatus = await app.inject({
+      method: 'GET',
+      url: '/api/v1/system/setup-status'
+    });
+    expect(postStatus.statusCode).toBe(200);
+    expect(postStatus.json<{ needs_setup: boolean }>().needs_setup).toBe(false);
+
+    const meRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/auth/status',
+      headers: { cookie }
+    });
+    expect(meRes.statusCode).toBe(200);
+    expect(meRes.json<{ authenticated: boolean; user: { email: string } }>().authenticated).toBe(
+      true
+    );
+
+    const secondBoot = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/bootstrap-first-owner',
+      payload: {
+        email: 'attacker@local.dev',
+        display_name: 'Attacker',
+        password: 'attacker-password-123'
+      }
+    });
+    expect(secondBoot.statusCode).toBe(409);
+    expect(secondBoot.json<{ error: { code: string } }>().error.code).toBe('ALREADY_BOOTSTRAPPED');
+  });
 });

@@ -1,0 +1,373 @@
+import type {
+  AuthUser,
+  BootstrapFirstOwnerRequest,
+  HealthReadyResponse,
+  MediaAsset,
+  NodeSummaryResponse,
+  Project,
+  RetentionMode,
+  SetupStatusResponse,
+  TaskPackSummary,
+  Workspace
+} from '@camera-intel/api-contracts';
+import { QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  type ReactNode,
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState
+} from 'react';
+import { listPendingOps } from '../collaboration/offline-store.js';
+import {
+  ApiClientError,
+  bootstrapFirstOwner,
+  createProject,
+  createWorkspace,
+  fetchNodeHealth,
+  getCurrentSession,
+  getSetupStatus,
+  listProjectAssets,
+  listProjects,
+  listTaskPacks,
+  listWorkspaces,
+  login,
+  logout,
+  uploadProjectFile
+} from '../lib/api.js';
+
+export function getStudioErrorMessage(err: unknown): string {
+  if (err instanceof ApiClientError) {
+    return `${err.message} (${err.code})`;
+  }
+  return err instanceof Error ? err.message : 'Unexpected request failure';
+}
+
+export const studioQueryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      retry: false,
+      refetchOnWindowFocus: false
+    }
+  }
+});
+
+interface StudioContextValue {
+  readyState: HealthReadyResponse | null;
+  nodeInfo: NodeSummaryResponse | null;
+  healthLoading: boolean;
+  healthError: string | null;
+  refreshHealth: () => Promise<void>;
+
+  setupStatus: SetupStatusResponse | null;
+  user: AuthUser | null;
+  authLoading: boolean;
+  authError: string | null;
+  loginUser: (email: string, password: string) => Promise<void>;
+  bootstrapOwner: (input: BootstrapFirstOwnerRequest) => Promise<void>;
+  logoutUser: () => Promise<void>;
+
+  workspaces: Workspace[];
+  workspacesLoading: boolean;
+  workspacesError: string | null;
+  selectedWorkspaceId: string | null;
+  setSelectedWorkspaceId: (id: string | null) => void;
+  selectedWorkspace: Workspace | null;
+  createWorkspaceAction: (name: string) => Promise<Workspace>;
+
+  projects: Project[];
+  projectsLoading: boolean;
+  projectsError: string | null;
+  selectedProjectId: string | null;
+  setSelectedProjectId: (id: string | null) => void;
+  selectedProject: Project | null;
+  createProjectAction: (name: string, description?: string | null) => Promise<Project>;
+
+  assets: MediaAsset[];
+  assetsLoading: boolean;
+  assetsError: string | null;
+  refreshAssets: (overrideProjectId?: string | null) => Promise<void>;
+  uploadAssetAction: (file: File, retentionMode: RetentionMode) => Promise<void>;
+
+  taskPacks: TaskPackSummary[];
+  refreshTaskPacks: () => Promise<void>;
+
+  mediaRefreshSignal: number;
+  bumpMediaRefresh: () => void;
+  jobsRefreshSignal: number;
+  bumpJobsRefresh: () => void;
+
+  browserOffline: boolean;
+  offlinePendingCount: number;
+}
+
+const StudioContext = createContext<StudioContextValue | null>(null);
+
+export function StudioProvider({ children }: { children: ReactNode }) {
+  const qc = useQueryClient();
+
+  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string | null>(null);
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [mediaRefreshSignal, setMediaRefreshSignal] = useState(0);
+  const [jobsRefreshSignal, setJobsRefreshSignal] = useState(0);
+  const [browserOffline, setBrowserOffline] = useState(
+    typeof navigator !== 'undefined' ? !navigator.onLine : false
+  );
+  const [offlinePendingCount, setOfflinePendingCount] = useState(0);
+
+  useEffect(() => {
+    const onOnline = () => setBrowserOffline(false);
+    const onOffline = () => setBrowserOffline(true);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  const healthQuery = useQuery({
+    queryKey: ['studio', 'health'],
+    queryFn: fetchNodeHealth
+  });
+
+  const setupStatusQuery = useQuery({
+    queryKey: ['studio', 'setup-status'],
+    queryFn: getSetupStatus
+  });
+
+  const sessionQuery = useQuery({
+    queryKey: ['studio', 'session'],
+    queryFn: getCurrentSession
+  });
+
+  const user = sessionQuery.data?.user ?? null;
+
+  const workspacesQuery = useQuery({
+    queryKey: ['studio', 'workspaces', user?.id ?? null],
+    queryFn: listWorkspaces,
+    enabled: Boolean(user)
+  });
+
+  const taskPacksQuery = useQuery({
+    queryKey: ['studio', 'task-packs', user?.id ?? null],
+    queryFn: listTaskPacks,
+    enabled: Boolean(user)
+  });
+
+  const workspaces = workspacesQuery.data ?? [];
+
+  useEffect(() => {
+    if (!user) {
+      setSelectedWorkspaceId(null);
+      return;
+    }
+    setSelectedWorkspaceId((prev) => {
+      if (prev && workspaces.some((w) => w.id === prev)) return prev;
+      return workspaces[0]?.id ?? null;
+    });
+  }, [user, workspaces]);
+
+  const projectsQuery = useQuery({
+    queryKey: ['studio', 'projects', selectedWorkspaceId],
+    queryFn: () => listProjects(selectedWorkspaceId!),
+    enabled: Boolean(user && selectedWorkspaceId)
+  });
+
+  const projects = projectsQuery.data ?? [];
+
+  useEffect(() => {
+    if (!selectedWorkspaceId) {
+      setSelectedProjectId(null);
+      return;
+    }
+    setSelectedProjectId((prev) => {
+      if (prev && projects.some((p) => p.id === prev)) return prev;
+      return projects[0]?.id ?? null;
+    });
+  }, [selectedWorkspaceId, projects]);
+
+  const assetsQuery = useQuery({
+    queryKey: ['studio', 'assets', selectedProjectId],
+    queryFn: () => listProjectAssets(selectedProjectId!),
+    enabled: Boolean(user && selectedProjectId)
+  });
+
+  useEffect(() => {
+    if (!selectedWorkspaceId) {
+      setOfflinePendingCount(0);
+      return;
+    }
+    void listPendingOps(selectedWorkspaceId)
+      .then((ops) => setOfflinePendingCount(ops.length))
+      .catch(() => setOfflinePendingCount(0));
+  }, [selectedWorkspaceId]);
+
+  const refreshHealth = useCallback(async () => {
+    await healthQuery.refetch();
+  }, [healthQuery]);
+
+  const loginUser = useCallback(
+    async (email: string, password: string) => {
+      setAuthError(null);
+      try {
+        const session = await login(email, password);
+        qc.setQueryData(['studio', 'session'], session);
+        await qc.invalidateQueries({ queryKey: ['studio'] });
+      } catch (err) {
+        const msg = getStudioErrorMessage(err);
+        setAuthError(msg);
+        throw err;
+      }
+    },
+    [qc]
+  );
+
+  const bootstrapOwner = useCallback(
+    async (input: BootstrapFirstOwnerRequest) => {
+      setAuthError(null);
+      try {
+        const session = await bootstrapFirstOwner(input);
+        qc.setQueryData(['studio', 'setup-status'], {
+          needs_setup: false,
+          node_env: setupStatusQuery.data?.node_env ?? 'development'
+        });
+        qc.setQueryData(['studio', 'session'], session);
+        await qc.invalidateQueries({ queryKey: ['studio'] });
+      } catch (err) {
+        const msg = getStudioErrorMessage(err);
+        setAuthError(msg);
+        throw err;
+      }
+    },
+    [qc, setupStatusQuery.data?.node_env]
+  );
+
+  const logoutUser = useCallback(async () => {
+    setAuthError(null);
+    await logout();
+    qc.setQueryData(['studio', 'session'], null);
+    setSelectedWorkspaceId(null);
+    setSelectedProjectId(null);
+    await qc.invalidateQueries({ queryKey: ['studio', 'workspaces'] });
+  }, [qc]);
+
+  const createWorkspaceAction = useCallback(
+    async (name: string) => {
+      const created = await createWorkspace(name);
+      await qc.invalidateQueries({ queryKey: ['studio', 'workspaces'] });
+      setSelectedWorkspaceId(created.id);
+      return created;
+    },
+    [qc]
+  );
+
+  const createProjectAction = useCallback(
+    async (name: string, description?: string | null) => {
+      if (!selectedWorkspaceId) {
+        throw new Error('Select a workspace first');
+      }
+      const created = await createProject(selectedWorkspaceId, name, description ?? null);
+      await qc.invalidateQueries({ queryKey: ['studio', 'projects', selectedWorkspaceId] });
+      setSelectedProjectId(created.id);
+      return created;
+    },
+    [qc, selectedWorkspaceId]
+  );
+
+  const refreshAssets = useCallback(
+    async (overrideProjectId?: string | null) => {
+      const targetId = overrideProjectId ?? selectedProjectId;
+      if (!targetId) return;
+      await qc.invalidateQueries({ queryKey: ['studio', 'assets', targetId] });
+    },
+    [qc, selectedProjectId]
+  );
+
+  const uploadAssetAction = useCallback(
+    async (file: File, retentionMode: RetentionMode) => {
+      if (!selectedProjectId) {
+        throw new Error('Select a project first');
+      }
+      await uploadProjectFile(selectedProjectId, file, { retentionMode });
+      setMediaRefreshSignal((n) => n + 1);
+      await qc.invalidateQueries({ queryKey: ['studio', 'assets', selectedProjectId] });
+    },
+    [qc, selectedProjectId]
+  );
+
+  const refreshTaskPacks = useCallback(async () => {
+    await qc.invalidateQueries({ queryKey: ['studio', 'task-packs'] });
+  }, [qc]);
+
+  const selectedWorkspace = useMemo(
+    () => workspaces.find((w) => w.id === selectedWorkspaceId) ?? null,
+    [workspaces, selectedWorkspaceId]
+  );
+  const selectedProject = useMemo(
+    () => projects.find((p) => p.id === selectedProjectId) ?? null,
+    [projects, selectedProjectId]
+  );
+
+  const value: StudioContextValue = {
+    readyState: healthQuery.data?.ready ?? null,
+    nodeInfo: healthQuery.data?.node ?? null,
+    healthLoading: healthQuery.isLoading || healthQuery.isFetching,
+    healthError: healthQuery.error ? getStudioErrorMessage(healthQuery.error) : null,
+    refreshHealth,
+
+    setupStatus: setupStatusQuery.data ?? null,
+    user,
+    authLoading: sessionQuery.isLoading || setupStatusQuery.isLoading,
+    authError,
+    loginUser,
+    bootstrapOwner,
+    logoutUser,
+
+    workspaces,
+    workspacesLoading: workspacesQuery.isLoading,
+    workspacesError: workspacesQuery.error ? getStudioErrorMessage(workspacesQuery.error) : null,
+    selectedWorkspaceId,
+    setSelectedWorkspaceId,
+    selectedWorkspace,
+    createWorkspaceAction,
+
+    projects,
+    projectsLoading: projectsQuery.isLoading,
+    projectsError: projectsQuery.error ? getStudioErrorMessage(projectsQuery.error) : null,
+    selectedProjectId,
+    setSelectedProjectId,
+    selectedProject,
+    createProjectAction,
+
+    assets: assetsQuery.data ?? [],
+    assetsLoading: assetsQuery.isLoading,
+    assetsError: assetsQuery.error ? getStudioErrorMessage(assetsQuery.error) : null,
+    refreshAssets,
+    uploadAssetAction,
+
+    taskPacks: taskPacksQuery.data ?? [],
+    refreshTaskPacks,
+
+    mediaRefreshSignal,
+    bumpMediaRefresh: () => setMediaRefreshSignal((n) => n + 1),
+    jobsRefreshSignal,
+    bumpJobsRefresh: () => setJobsRefreshSignal((n) => n + 1),
+
+    browserOffline,
+    offlinePendingCount
+  };
+
+  return <StudioContext.Provider value={value}>{children}</StudioContext.Provider>;
+}
+
+export function useStudio(): StudioContextValue {
+  const ctx = useContext(StudioContext);
+  if (!ctx) {
+    throw new Error('useStudio must be used inside StudioProvider');
+  }
+  return ctx;
+}

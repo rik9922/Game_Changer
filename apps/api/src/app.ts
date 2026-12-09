@@ -251,9 +251,11 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
   });
 
   await app.register(authRoutes, {
+    db: deps.db,
     authService,
     requireAuth,
-    isProduction: deps.config.nodeEnv === 'production'
+    isProduction: deps.config.nodeEnv === 'production',
+    nodeEnv: deps.config.nodeEnv
   });
 
   await app.register(workspaceRoutes, {

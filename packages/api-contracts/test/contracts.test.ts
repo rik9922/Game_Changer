@@ -16,6 +16,7 @@ import {
   AttachModelSignatureRequestSchema,
   AuditEventListResponseSchema,
   AuthStatusResponseSchema,
+  BootstrapFirstOwnerRequestSchema,
   CalibrationProfileListResponseSchema,
   CalibrationProfileSchema,
   CaptureSessionListResponseSchema,
@@ -94,6 +95,7 @@ import {
   RuntimeResourceSlotListResponseSchema,
   SafeDeleteRequestSchema,
   SafeDeleteResponseSchema,
+  SetupStatusResponseSchema,
   TaskPackListResponseSchema,
   TaskPackManifestSchema,
   TaskPackSummarySchema,
@@ -1687,6 +1689,22 @@ describe('api-contracts TypeBox schemas', () => {
         authenticated: false,
         user: null,
         csrf_token: null
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(SetupStatusResponseSchema, {
+        needs_setup: true,
+        node_env: 'development'
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(BootstrapFirstOwnerRequestSchema, {
+        email: 'owner@local.dev',
+        display_name: 'Local Owner',
+        password: 'secure-password-123',
+        workspace_name: 'Lab Alpha'
       })
     ).toBe(true);
 
