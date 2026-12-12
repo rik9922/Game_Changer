@@ -2,7 +2,9 @@ import { type Static, Type } from '@sinclair/typebox';
 
 export const TrainingArchitectureSchema = Type.Union([
   Type.Literal('classical_logreg_features'),
-  Type.Literal('classical_mlp_features')
+  Type.Literal('classical_mlp_features'),
+  Type.Literal('classical_logreg_onnx'),
+  Type.Literal('transfer_mobilenet_onnx')
 ]);
 export type TrainingArchitecture = Static<typeof TrainingArchitectureSchema>;
 

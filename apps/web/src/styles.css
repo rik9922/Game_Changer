@@ -1182,3 +1182,64 @@ button.secondary:hover:not(:disabled) {
   gap: 0.65rem;
   margin-top: 0.45rem;
 }
+
+.p28-diagnostics-block {
+  margin-top: 0.85rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid #e2e8f0;
+}
+
+.p28-dual-svg {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.5rem;
+}
+
+.table-scroll {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.p28-matrix-table,
+.p28-metrics-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+  margin-top: 0.4rem;
+}
+
+.p28-matrix-table th,
+.p28-matrix-table td,
+.p28-metrics-table th,
+.p28-metrics-table td {
+  border: 1px solid #e2e8f0;
+  padding: 0.35rem 0.5rem;
+  text-align: left;
+}
+
+.p28-matrix-table th,
+.p28-metrics-table th {
+  background: #f8fafc;
+  color: #334155;
+  font-weight: 600;
+}
+
+.p28-matrix-table td.cm-diag {
+  background: #dcfce7;
+  color: #166534;
+  font-weight: 600;
+  text-align: center;
+}
+
+.p28-matrix-table td.cm-off {
+  background: #fee2e2;
+  color: #991b1b;
+  font-weight: 600;
+  text-align: center;
+}
+
+.p28-matrix-table td.cm-zero {
+  background: #ffffff;
+  color: #64748b;
+  text-align: center;
+}

@@ -1555,6 +1555,20 @@ describe('api-contracts TypeBox schemas', () => {
         idempotency_key: 'train_key_1'
       })
     ).toBe(true);
+    expect(
+      Value.Check(CreateTrainingJobRequestSchema, {
+        dataset_version_id: 'dver_1',
+        architecture: 'classical_logreg_onnx',
+        hyperparameters: { seed: 42, epochs: 25 }
+      })
+    ).toBe(true);
+    expect(
+      Value.Check(CreateTrainingJobRequestSchema, {
+        dataset_version_id: 'dver_1',
+        architecture: 'transfer_mobilenet_onnx',
+        hyperparameters: { seed: 42, epochs: 15 }
+      })
+    ).toBe(true);
 
     expect(
       Value.Check(TrainingJobSchema, {

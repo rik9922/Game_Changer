@@ -654,6 +654,62 @@ describe('P18 Model Training, Evaluation & Cross-Process Resource Gate integrati
       .then((r) => r.json<{ model: { sha256: string } }>());
     expect(run2.model.sha256).toBe(run1.model.sha256);
 
+    // P28: ONNX-exportable architectures export real .onnx files, pass parity gate, and store ECE
+    const onnxJob = await app
+      .inject({
+        method: 'POST',
+        url: `/api/v1/projects/${projectId}/training-jobs`,
+        headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+        payload: {
+          dataset_version_id: draft.version.id,
+          architecture: 'classical_logreg_onnx',
+          hyperparameters: { seed: 42, epochs: 15 },
+          idempotency_key: 'p28_onnx_run_1'
+        }
+      })
+      .then((r) => r.json<{ id: string }>());
+
+    const onnxRunRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/training-jobs/${onnxJob.id}/run-local`,
+      headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+      payload: {}
+    });
+    expect(onnxRunRes.statusCode).toBe(200);
+    const onnxRun = onnxRunRes.json<{
+      job: { state: string; architecture: string };
+      training_run: {
+        peak_rss_mb: number;
+        validation_metrics: {
+          ece?: number;
+          onnx_export_parity?: { parity_verified: boolean; parity_max_abs_diff: number };
+        };
+      };
+      model: {
+        id: string;
+        artifact_kind: string;
+        storage_key: string;
+        checksum_intact: boolean;
+      };
+      evaluations: Array<{
+        evaluated_split: string;
+        metrics: { ece?: number; calibration_bins?: unknown[] };
+      }>;
+    }>();
+    expect(onnxRun.job.state).toBe('succeeded');
+    expect(onnxRun.job.architecture).toBe('classical_logreg_onnx');
+    expect(onnxRun.model.artifact_kind).toBe('ml_weight_model');
+    expect(onnxRun.model.storage_key.endsWith('.onnx')).toBe(true);
+    expect(onnxRun.model.checksum_intact).toBe(true);
+    expect(onnxRun.training_run.peak_rss_mb).toBeLessThanOrEqual(8192);
+    expect(onnxRun.training_run.validation_metrics.onnx_export_parity?.parity_verified).toBe(true);
+    expect(
+      onnxRun.training_run.validation_metrics.onnx_export_parity?.parity_max_abs_diff
+    ).toBeLessThanOrEqual(1e-3);
+    const testEval = onnxRun.evaluations.find((e) => e.evaluated_split === 'test');
+    expect(typeof testEval?.metrics.ece).toBe('number');
+    expect((testEval?.metrics.calibration_bins ?? []).length).toBe(10);
+
     // Withdrawal compliance gate blocks un-overridden training submission (409 DATASET_WITHDRAWAL_AFFECTED)
     await app.inject({
       method: 'POST',

@@ -13,8 +13,18 @@ from typing import Any
 
 import cv2
 import numpy as np
+import onnxruntime as ort
+
+from vision_worker.runtime_providers import (
+    _len_field,
+    _tensor_proto_float,
+    _tensor_value_info,
+    _varint_field,
+    benchmark_onnx_providers,
+)
 
 FEATURE_DIM = 51
+TRANSFER_FEATURE_DIM = 115
 
 
 def _get_peak_rss_mb() -> float:
@@ -47,12 +57,37 @@ def extract_features_from_bgr(bgr: np.ndarray) -> np.ndarray:
     return np.concatenate([hsv_vec, spatial, np.array([mean_lum, rms_contrast, lap_var])])
 
 
-def extract_features(image_path: str | Path) -> np.ndarray:
+def extract_transfer_features_from_bgr(bgr: np.ndarray) -> np.ndarray:
+    """Extract 115 multi-scale visual + spatial gradient features from a BGR raster."""
+    base = extract_features_from_bgr(bgr)
+    bgr_4x4 = cv2.resize(bgr, (4, 4), interpolation=cv2.INTER_AREA).astype(np.float64) / 255.0
+    bgr_flat = bgr_4x4.flatten()  # 48 dims
+    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+    gx = cv2.Sobel(gray, cv2.CV_64F, 1, 0, ksize=3)
+    gy = cv2.Sobel(gray, cv2.CV_64F, 0, 1, ksize=3)
+    grad_mag = np.sqrt(gx * gx + gy * gy)
+    grad_4x4 = (
+        cv2.resize(grad_mag, (4, 4), interpolation=cv2.INTER_AREA).flatten().astype(np.float64)
+        / 255.0
+    )
+    return np.concatenate([base, bgr_flat, np.clip(grad_4x4, 0.0, 4.0)])
+
+
+def extract_features_by_id(bgr: np.ndarray, extractor_id: str) -> np.ndarray:
+    if extractor_id == "p28.multiscale_transfer_features.v1":
+        return extract_transfer_features_from_bgr(bgr)
+    return extract_features_from_bgr(bgr)
+
+
+def extract_features(
+    image_path: str | Path,
+    extractor_id: str = "p18.hsv_spatial_quality.v1",
+) -> np.ndarray:
     path = Path(image_path)
     bgr = cv2.imread(str(path), cv2.IMREAD_COLOR)
     if bgr is None or bgr.size == 0:
         raise ValueError(f"Unable to decode image: {path}")
-    return extract_features_from_bgr(bgr)
+    return extract_features_by_id(bgr, extractor_id)
 
 
 def _augment_train_sample(
@@ -101,10 +136,56 @@ def _forward_model(
     return probs, preds
 
 
+def _compute_calibration_ece(
+    y_true: np.ndarray,
+    probs: np.ndarray,
+    n_bins: int = 10,
+) -> tuple[float, list[dict[str, Any]]]:
+    """Compute Expected Calibration Error (ECE) and reliability bins from probabilities."""
+    total = int(y_true.size)
+    if total == 0 or probs.size == 0:
+        return 0.0, []
+
+    confidences = np.max(probs, axis=1)
+    preds = np.argmax(probs, axis=1)
+    accuracies = (preds == y_true).astype(np.float64)
+
+    ece = 0.0
+    bins: list[dict[str, Any]] = []
+    edges = np.linspace(0.0, 1.0, n_bins + 1)
+    for b_idx in range(n_bins):
+        low = float(edges[b_idx])
+        high = float(edges[b_idx + 1])
+        if b_idx == n_bins - 1:
+            mask = (confidences >= low) & (confidences <= high)
+        else:
+            mask = (confidences >= low) & (confidences < high)
+        count = int(np.sum(mask))
+        if count > 0:
+            avg_conf = float(np.mean(confidences[mask]))
+            avg_acc = float(np.mean(accuracies[mask]))
+            ece += (count / total) * abs(avg_acc - avg_conf)
+        else:
+            avg_conf = 0.0
+            avg_acc = 0.0
+        bins.append(
+            {
+                "bin_index": b_idx,
+                "lower": round(low, 2),
+                "upper": round(high, 2),
+                "count": count,
+                "avg_confidence": round(avg_conf, 6),
+                "avg_accuracy": round(avg_acc, 6),
+            }
+        )
+    return round(ece, 6), bins
+
+
 def _compute_metrics(
     y_true: np.ndarray,
     y_pred: np.ndarray,
     classes: list[str],
+    probs: np.ndarray | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     k = len(classes)
     conf = np.zeros((k, k), dtype=np.int64)
@@ -138,12 +219,16 @@ def _compute_metrics(
             "support": support,
         }
 
+    ece, cal_bins = _compute_calibration_ece(y_true, probs) if probs is not None else (0.0, [])
+
     metrics = {
         "sample_count": total,
         "accuracy": round(accuracy, 6),
         "macro_precision": round(float(np.mean(precisions)) if precisions else 0.0, 6),
         "macro_recall": round(float(np.mean(recalls)) if recalls else 0.0, 6),
         "macro_f1": round(float(np.mean(f1s)) if f1s else 0.0, 6),
+        "ece": ece,
+        "calibration_bins": cal_bins,
         "per_class": per_class,
     }
     confusion = {
@@ -153,12 +238,76 @@ def _compute_metrics(
     return metrics, confusion
 
 
+class _OnnxModelHandle:
+    """Loaded self-contained ONNX model bundle with embedded feature metadata."""
+
+    def __init__(self, onnx_bytes: bytes) -> None:
+        opts = ort.SessionOptions()
+        opts.intra_op_num_threads = 2
+        self.session = ort.InferenceSession(
+            onnx_bytes, sess_options=opts, providers=["CPUExecutionProvider"]
+        )
+        meta_map = self.session.get_modelmeta().custom_metadata_map
+        raw_meta = meta_map.get("camera_intel_meta")
+        if not raw_meta:
+            raise ValueError("ONNX model missing camera_intel_meta metadata_props")
+        self.meta: dict[str, Any] = json.loads(raw_meta)
+        self.input_name = self.session.get_inputs()[0].name
+        self.classes: list[str] = [str(c) for c in self.meta["classes"]]
+        self.architecture: str = str(self.meta["architecture"])
+        self.feature_extractor: str = str(
+            self.meta.get("feature_extractor", "p18.hsv_spatial_quality.v1")
+        )
+
+    def forward(self, features: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        feats_f32 = features.astype(np.float32, copy=False)
+        if feats_f32.ndim == 1:
+            feats_f32 = feats_f32.reshape(1, -1)
+        if feats_f32.shape[0] == 1:
+            logits = self.session.run(None, {self.input_name: feats_f32})[0]
+        else:
+            row_logits = [
+                np.asarray(self.session.run(None, {self.input_name: feats_f32[i : i + 1]})[0])
+                for i in range(feats_f32.shape[0])
+            ]
+            logits = np.vstack(row_logits)
+        probs = _softmax(np.asarray(logits, dtype=np.float64))
+        preds = np.argmax(probs, axis=1)
+        return probs, preds
+
+
+def _load_model_handle(
+    model_obj: dict[str, Any] | bytes | _OnnxModelHandle,
+) -> dict[str, Any] | _OnnxModelHandle:
+    if isinstance(model_obj, (_OnnxModelHandle, dict)):
+        return model_obj
+    stripped = model_obj.lstrip()
+    if stripped.startswith(b"{"):
+        return json.loads(model_obj.decode("utf-8"))
+    return _OnnxModelHandle(model_obj)
+
+
+def _forward_any(
+    handle: dict[str, Any] | _OnnxModelHandle,
+    features: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray]:
+    if isinstance(handle, _OnnxModelHandle):
+        return handle.forward(features)
+    return _forward_model(handle, features)
+
+
 def evaluate_weights_on_samples(
-    weights: dict[str, Any],
+    weights: dict[str, Any] | bytes | _OnnxModelHandle,
     samples: list[dict[str, str]],
 ) -> dict[str, Any]:
-    """Evaluate frozen model weights independently on a target split without updating state."""
-    classes = [str(c) for c in weights["classes"]]
+    """Evaluate frozen model weights or ONNX binary independently on a target split."""
+    handle = _load_model_handle(weights)
+    if isinstance(handle, _OnnxModelHandle):
+        classes = handle.classes
+        extractor_id = handle.feature_extractor
+    else:
+        classes = [str(c) for c in handle["classes"]]
+        extractor_id = "p18.hsv_spatial_quality.v1"
     class_to_idx = {c: idx for idx, c in enumerate(classes)}
 
     if not samples:
@@ -170,6 +319,8 @@ def evaluate_weights_on_samples(
                 "macro_precision": 0.0,
                 "macro_recall": 0.0,
                 "macro_f1": 0.0,
+                "ece": 0.0,
+                "calibration_bins": [],
                 "per_class": {},
             },
             "confusion_or_error": {"classes": classes, "matrix": []},
@@ -183,16 +334,16 @@ def evaluate_weights_on_samples(
 
     for item in ordered:
         t0 = time.perf_counter()
-        vec = extract_features(item["path"])
-        _probs, _preds = _forward_model(weights, vec.reshape(1, -1))
+        vec = extract_features(item["path"], extractor_id)
+        _probs, _preds = _forward_any(handle, vec.reshape(1, -1))
         latencies_ms.append((time.perf_counter() - t0) * 1000.0)
         feats.append(vec)
         targets.append(class_to_idx.get(str(item["label"]), 0))
 
     x_eval = np.vstack(feats)
     y_true = np.asarray(targets, dtype=np.int64)
-    _, y_pred = _forward_model(weights, x_eval)
-    metrics, confusion = _compute_metrics(y_true, y_pred, classes)
+    probs, y_pred = _forward_any(handle, x_eval)
+    metrics, confusion = _compute_metrics(y_true, y_pred, classes, probs=probs)
 
     lat_arr = np.asarray(latencies_ms, dtype=np.float64)
     latency = {
@@ -250,6 +401,11 @@ def _train_logreg(
         }
         if x_val is not None and y_val is not None and x_val.shape[0] > 0:
             val_probs = _softmax(x_val @ w + b)
+            val_onehot = np.eye(num_classes, dtype=np.float64)[y_val]
+            val_loss = -float(
+                np.mean(np.sum(val_onehot * np.log(np.clip(val_probs, eps, 1.0)), axis=1))
+            )
+            entry["val_loss"] = round(val_loss, 6)
             entry["val_accuracy"] = round(float(np.mean(np.argmax(val_probs, axis=1) == y_val)), 6)
         epoch_metrics.append(entry)
 
@@ -317,6 +473,11 @@ def _train_mlp(
         if x_val is not None and y_val is not None and x_val.shape[0] > 0:
             vh = np.maximum(0.0, x_val @ w1 + b1)
             val_probs = _softmax(vh @ w2 + b2)
+            val_onehot = np.eye(num_classes, dtype=np.float64)[y_val]
+            val_loss = -float(
+                np.mean(np.sum(val_onehot * np.log(np.clip(val_probs, eps, 1.0)), axis=1))
+            )
+            entry["val_loss"] = round(val_loss, 6)
             entry["val_accuracy"] = round(float(np.mean(np.argmax(val_probs, axis=1) == y_val)), 6)
         epoch_metrics.append(entry)
 
@@ -326,6 +487,210 @@ def _train_mlp(
         "W2": [[round(float(v), 8) for v in row] for row in w2.tolist()],
         "b2": [round(float(v), 8) for v in b2.tolist()],
     }, epoch_metrics
+
+
+def _build_feature_classifier_onnx_bytes(
+    *,
+    architecture: str,
+    feature_dim: int,
+    classes: list[str],
+    scaler_mean: np.ndarray,
+    scaler_std: np.ndarray,
+    weights_dict: dict[str, Any],
+    meta_extra: dict[str, Any],
+) -> bytes:
+    """Build a self-contained ONNX ModelProto (ir_version=7, opset=13) classifier."""
+    num_classes = len(classes)
+    mean_t = _tensor_proto_float(
+        "scaler_mean", (1, feature_dim), [float(v) for v in scaler_mean.tolist()]
+    )
+    std_t = _tensor_proto_float(
+        "scaler_std", (1, feature_dim), [float(v) for v in scaler_std.tolist()]
+    )
+
+    nodes = [
+        _len_field(1, b"x")
+        + _len_field(1, b"scaler_mean")
+        + _len_field(2, b"x_centered")
+        + _len_field(4, b"Sub"),
+        _len_field(1, b"x_centered")
+        + _len_field(1, b"scaler_std")
+        + _len_field(2, b"x_norm")
+        + _len_field(4, b"Div"),
+    ]
+    initializers = [mean_t, std_t]
+
+    if "W1" in weights_dict:
+        w1 = np.asarray(weights_dict["W1"], dtype=np.float32)
+        b1 = np.asarray(weights_dict["b1"], dtype=np.float32)
+        w2 = np.asarray(weights_dict["W2"], dtype=np.float32)
+        b2 = np.asarray(weights_dict["b2"], dtype=np.float32)
+        hidden_units = int(w1.shape[1])
+        initializers.extend(
+            [
+                _tensor_proto_float("W1", (feature_dim, hidden_units), w1.flatten().tolist()),
+                _tensor_proto_float("b1", (1, hidden_units), b1.flatten().tolist()),
+                _tensor_proto_float("W2", (hidden_units, num_classes), w2.flatten().tolist()),
+                _tensor_proto_float("b2", (1, num_classes), b2.flatten().tolist()),
+            ]
+        )
+        nodes.extend(
+            [
+                _len_field(1, b"x_norm")
+                + _len_field(1, b"W1")
+                + _len_field(2, b"mm1")
+                + _len_field(4, b"MatMul"),
+                _len_field(1, b"mm1")
+                + _len_field(1, b"b1")
+                + _len_field(2, b"add1")
+                + _len_field(4, b"Add"),
+                _len_field(1, b"add1") + _len_field(2, b"relu1") + _len_field(4, b"Relu"),
+                _len_field(1, b"relu1")
+                + _len_field(1, b"W2")
+                + _len_field(2, b"mm2")
+                + _len_field(4, b"MatMul"),
+                _len_field(1, b"mm2")
+                + _len_field(1, b"b2")
+                + _len_field(2, b"logits")
+                + _len_field(4, b"Add"),
+            ]
+        )
+    else:
+        w = np.asarray(weights_dict["W"], dtype=np.float32)
+        b = np.asarray(weights_dict["b"], dtype=np.float32)
+        initializers.extend(
+            [
+                _tensor_proto_float("W", (feature_dim, num_classes), w.flatten().tolist()),
+                _tensor_proto_float("b", (1, num_classes), b.flatten().tolist()),
+            ]
+        )
+        nodes.extend(
+            [
+                _len_field(1, b"x_norm")
+                + _len_field(1, b"W")
+                + _len_field(2, b"mm")
+                + _len_field(4, b"MatMul"),
+                _len_field(1, b"mm")
+                + _len_field(1, b"b")
+                + _len_field(2, b"logits")
+                + _len_field(4, b"Add"),
+            ]
+        )
+
+    input_vi = _tensor_value_info("x", (1, feature_dim))
+    output_vi = _tensor_value_info("logits", (1, num_classes))
+    graph = (
+        b"".join(_len_field(1, n) for n in nodes)
+        + _len_field(2, f"{architecture}_graph".encode())
+        + b"".join(_len_field(5, init_t) for init_t in initializers)
+        + _len_field(11, input_vi)
+        + _len_field(12, output_vi)
+    )
+    meta_payload = json.dumps(
+        {
+            "schema_version": "p28.onnx_classifier.v1",
+            "architecture": architecture,
+            "classes": classes,
+            "feature_dim": feature_dim,
+            **meta_extra,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    meta_entry = _len_field(1, b"camera_intel_meta") + _len_field(2, meta_payload)
+    opset = _varint_field(2, 13)
+    return (
+        _varint_field(1, 7)
+        + _len_field(7, graph)
+        + _len_field(8, opset)
+        + _len_field(14, meta_entry)
+    )
+
+
+def _try_train_mlp_torch(
+    x_train: np.ndarray,
+    y_train: np.ndarray,
+    x_val: np.ndarray | None,
+    y_val: np.ndarray | None,
+    *,
+    num_classes: int,
+    hidden_units: int,
+    seed: int,
+    epochs: int,
+    lr: float,
+    l2_reg: float,
+) -> tuple[dict[str, Any], list[dict[str, Any]], bool, str] | None:
+    """Optionally train float32 MLP head via PyTorch MPS (0.5 cap) or CPU if torch is installed."""
+    import importlib
+    import os
+
+    try:
+        torch = importlib.import_module("torch")
+    except ImportError:
+        return None
+
+    os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
+    torch.manual_seed(seed)
+    mps_backend = getattr(getattr(torch, "backends", None), "mps", None)
+    mps_ok = bool(mps_backend and mps_backend.is_available())
+    device_name = "mps" if mps_ok else "cpu"
+    if mps_ok and hasattr(torch.mps, "set_per_process_memory_fraction"):
+        try:
+            torch.mps.set_per_process_memory_fraction(0.5)
+        except Exception:
+            device_name = "cpu"
+
+    device = torch.device(device_name)
+    in_dim = int(x_train.shape[1])
+    model = torch.nn.Sequential(
+        torch.nn.Linear(in_dim, hidden_units, dtype=torch.float32),
+        torch.nn.ReLU(),
+        torch.nn.Linear(hidden_units, num_classes, dtype=torch.float32),
+    ).to(device)
+    optimizer = torch.optim.SGD(model.parameters(), lr=lr, weight_decay=l2_reg)
+    criterion = torch.nn.CrossEntropyLoss()
+
+    tx = torch.tensor(x_train, dtype=torch.float32, device=device)
+    ty = torch.tensor(y_train, dtype=torch.long, device=device)
+    has_val = x_val is not None and y_val is not None and x_val.shape[0] > 0
+    vx = torch.tensor(x_val, dtype=torch.float32, device=device) if has_val else None
+    vy = torch.tensor(y_val, dtype=torch.long, device=device) if has_val else None
+
+    epoch_metrics: list[dict[str, Any]] = []
+    for epoch in range(1, epochs + 1):
+        optimizer.zero_grad()
+        logits = model(tx)
+        loss = criterion(logits, ty)
+        loss.backward()
+        optimizer.step()
+        with torch.no_grad():
+            train_acc = float((torch.argmax(logits, dim=1) == ty).float().mean().item())
+            entry: dict[str, Any] = {
+                "epoch": epoch,
+                "train_loss": round(float(loss.item()), 6),
+                "train_accuracy": round(train_acc, 6),
+            }
+            if vx is not None and vy is not None:
+                vlogits = model(vx)
+                vloss = float(criterion(vlogits, vy).item())
+                vacc = float((torch.argmax(vlogits, dim=1) == vy).float().mean().item())
+                entry["val_loss"] = round(vloss, 6)
+                entry["val_accuracy"] = round(vacc, 6)
+            epoch_metrics.append(entry)
+
+    l1 = model[0]
+    l2 = model[2]
+    weights_dict = {
+        "W1": l1.weight.detach().cpu().numpy().T.tolist(),
+        "b1": l1.bias.detach().cpu().numpy().tolist(),
+        "W2": l2.weight.detach().cpu().numpy().T.tolist(),
+        "b2": l2.bias.detach().cpu().numpy().tolist(),
+    }
+    del model, tx, ty, vx, vy
+    if device_name == "mps" and hasattr(torch.mps, "empty_cache"):
+        torch.mps.empty_cache()
+
+    return weights_dict, epoch_metrics, True, device_name
 
 
 def run_training_pipeline(manifest: dict[str, Any]) -> dict[str, Any]:
@@ -341,6 +706,14 @@ def run_training_pipeline(manifest: dict[str, Any]) -> dict[str, Any]:
 
     budget = manifest.get("resource_budget", {})
     max_memory_mb = int(budget.get("max_memory_mb", 4096))
+
+    is_onnx_arch = architecture.endswith("_onnx")
+    if architecture == "transfer_mobilenet_onnx":
+        feature_extractor = "p28.multiscale_transfer_features.v1"
+        feat_dim = TRANSFER_FEATURE_DIM
+    else:
+        feature_extractor = "p18.hsv_spatial_quality.v1"
+        feat_dim = FEATURE_DIM
 
     samples = sorted(manifest["samples"], key=lambda s: str(s["asset_id"]))
     train_samples = [s for s in samples if s["split"] == "train"]
@@ -363,7 +736,7 @@ def run_training_pipeline(manifest: dict[str, Any]) -> dict[str, Any]:
         variants = _augment_train_sample(bgr, aug_rng) if train_augment else [bgr]
         lbl_idx = class_to_idx[str(item["label"])]
         for v in variants:
-            train_feats.append(extract_features_from_bgr(v))
+            train_feats.append(extract_features_by_id(v, feature_extractor))
             train_targets.append(lbl_idx)
 
     x_train_raw = np.vstack(train_feats)
@@ -376,12 +749,15 @@ def run_training_pipeline(manifest: dict[str, Any]) -> dict[str, Any]:
 
     x_val: np.ndarray | None = None
     y_val: np.ndarray | None = None
+    x_val_raw: np.ndarray | None = None
     if val_samples:
-        x_val_raw = np.vstack([extract_features(s["path"]) for s in val_samples])
+        x_val_raw = np.vstack([extract_features(s["path"], feature_extractor) for s in val_samples])
         x_val = (x_val_raw - scaler_mean) / scaler_std
         y_val = np.asarray([class_to_idx[str(s["label"])] for s in val_samples], dtype=np.int64)
 
-    if architecture == "classical_logreg_features":
+    torch_used = False
+    torch_device = "none"
+    if architecture in {"classical_logreg_features", "classical_logreg_onnx"}:
         weights_dict, epoch_metrics = _train_logreg(
             x_train,
             y_train,
@@ -406,33 +782,125 @@ def run_training_pipeline(manifest: dict[str, Any]) -> dict[str, Any]:
             lr=lr,
             l2_reg=l2_reg,
         )
+    elif architecture == "transfer_mobilenet_onnx":
+        torch_res = _try_train_mlp_torch(
+            x_train,
+            y_train,
+            x_val,
+            y_val,
+            num_classes=len(classes),
+            hidden_units=hidden_units,
+            seed=seed,
+            epochs=epochs,
+            lr=lr,
+            l2_reg=l2_reg,
+        )
+        if torch_res is not None:
+            weights_dict, epoch_metrics, torch_used, torch_device = torch_res
+        else:
+            weights_dict, epoch_metrics = _train_mlp(
+                x_train,
+                y_train,
+                x_val,
+                y_val,
+                num_classes=len(classes),
+                hidden_units=hidden_units,
+                seed=seed,
+                epochs=epochs,
+                lr=lr,
+                l2_reg=l2_reg,
+            )
     else:
         raise ValueError(f"Unsupported architecture: {architecture}")
-
-    artifact_payload: dict[str, Any] = {
-        "schema_version": "p18.classical_weights.v1",
-        "architecture": architecture,
-        "dataset_snapshot_sha256": str(manifest["dataset_snapshot_sha256"]),
-        "seed": seed,
-        "feature_dim": FEATURE_DIM,
-        "classes": classes,
-        "scaler_mean": [round(float(v), 8) for v in scaler_mean.tolist()],
-        "scaler_std": [round(float(v), 8) for v in scaler_std.tolist()],
-        "weights": weights_dict,
-    }
-
-    canonical_bytes = json.dumps(
-        artifact_payload,
-        sort_keys=True,
-        separators=(",", ":"),
-    ).encode("utf-8")
-    artifact_sha256 = hashlib.sha256(canonical_bytes).hexdigest()
 
     artifact_path = Path(str(manifest["artifact_path"]))
     artifact_path.parent.mkdir(parents=True, exist_ok=True)
     tmp_art = artifact_path.with_suffix(".tmp")
-    tmp_art.write_bytes(canonical_bytes)
-    tmp_art.replace(artifact_path)
+
+    onnx_parity_info: dict[str, Any] | None = None
+    backend_used = "numpy_opencv_cpu"
+
+    if is_onnx_arch:
+        onnx_bytes = _build_feature_classifier_onnx_bytes(
+            architecture=architecture,
+            feature_dim=feat_dim,
+            classes=classes,
+            scaler_mean=scaler_mean,
+            scaler_std=scaler_std,
+            weights_dict=weights_dict,
+            meta_extra={
+                "dataset_snapshot_sha256": str(manifest["dataset_snapshot_sha256"]),
+                "seed": seed,
+                "feature_extractor": feature_extractor,
+            },
+        )
+        ref_payload: dict[str, Any] = {
+            "architecture": (
+                "classical_mlp_features"
+                if architecture == "transfer_mobilenet_onnx"
+                else "classical_logreg_features"
+            ),
+            "classes": classes,
+            "scaler_mean": scaler_mean.tolist(),
+            "scaler_std": scaler_std.tolist(),
+            "weights": weights_dict,
+        }
+        parity_raw = x_val_raw if x_val_raw is not None else x_train_raw[: min(4, len(x_train_raw))]
+        ref_probs, _ = _forward_model(ref_payload, parity_raw)
+        onnx_handle = _OnnxModelHandle(onnx_bytes)
+        onnx_probs, _ = onnx_handle.forward(parity_raw)
+        parity_diff = float(np.max(np.abs(ref_probs - onnx_probs))) if parity_raw.size > 0 else 0.0
+        if parity_diff > 1e-3:
+            raise ValueError(
+                f"ONNX_PARITY_MISMATCH: max_abs_diff={parity_diff:.6f} exceeded 1e-3 tolerance"
+            )
+        provider_bench = benchmark_onnx_providers(
+            onnx_bytes,
+            parity_raw[:1].astype(np.float32, copy=False),
+        )
+        onnx_parity_info = {
+            "parity_verified": True,
+            "parity_max_abs_diff": round(parity_diff, 8),
+            "provider_selected": provider_bench["selected_provider"],
+            "providers_available": list(ort.get_available_providers()),
+            "coreml_parity_max_diff": provider_bench.get("max_abs_diff"),
+            "cpu_latency_ms": provider_bench.get("cpu_latency_ms"),
+            "coreml_latency_ms": provider_bench.get("coreml_latency_ms"),
+            "fallback_reason": provider_bench.get("fallback_reason"),
+            "torch_used": torch_used,
+            "torch_device": torch_device,
+        }
+        backend_used = (
+            f"torch_{torch_device}_onnx"
+            if torch_used
+            else f"onnxruntime_{provider_bench['selected_provider']}"
+        )
+        canonical_bytes = onnx_bytes
+        artifact_sha256 = hashlib.sha256(canonical_bytes).hexdigest()
+        tmp_art.write_bytes(canonical_bytes)
+        tmp_art.replace(artifact_path)
+        eval_target: dict[str, Any] | bytes | _OnnxModelHandle = onnx_handle
+    else:
+        artifact_payload: dict[str, Any] = {
+            "schema_version": "p18.classical_weights.v1",
+            "architecture": architecture,
+            "dataset_snapshot_sha256": str(manifest["dataset_snapshot_sha256"]),
+            "seed": seed,
+            "feature_dim": FEATURE_DIM,
+            "classes": classes,
+            "scaler_mean": [round(float(v), 8) for v in scaler_mean.tolist()],
+            "scaler_std": [round(float(v), 8) for v in scaler_std.tolist()],
+            "weights": weights_dict,
+        }
+        canonical_bytes = json.dumps(
+            artifact_payload,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        artifact_sha256 = hashlib.sha256(canonical_bytes).hexdigest()
+        tmp_art.write_bytes(canonical_bytes)
+        tmp_art.replace(artifact_path)
+        eval_target = artifact_payload
 
     ckpt_path_raw = manifest.get("checkpoint_path")
     if ckpt_path_raw:
@@ -452,8 +920,12 @@ def run_training_pipeline(manifest: dict[str, Any]) -> dict[str, Any]:
         tmp_ckpt.write_bytes(ckpt_bytes)
         tmp_ckpt.replace(ckpt_path)
 
-    val_eval = evaluate_weights_on_samples(artifact_payload, val_samples)
-    test_eval = evaluate_weights_on_samples(artifact_payload, test_samples)
+    val_eval = evaluate_weights_on_samples(eval_target, val_samples)
+    test_eval = evaluate_weights_on_samples(eval_target, test_samples)
+
+    val_metrics_out = dict(val_eval["metrics"])
+    if onnx_parity_info is not None:
+        val_metrics_out["onnx_export_parity"] = onnx_parity_info
 
     peak_rss_mb = _get_peak_rss_mb()
     if peak_rss_mb > max_memory_mb:
@@ -463,28 +935,31 @@ def run_training_pipeline(manifest: dict[str, Any]) -> dict[str, Any]:
 
     return {
         "ok": True,
-        "backend_used": "numpy_opencv_cpu",
+        "backend_used": backend_used,
         "dependency_versions": {
             "python": f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}",
             "numpy": str(np.__version__),
             "opencv": str(cv2.__version__),
+            "onnxruntime": str(ort.__version__),
         },
         "epoch_metrics": epoch_metrics,
-        "validation_metrics": val_eval["metrics"],
+        "validation_metrics": val_metrics_out,
         "val_evaluation": val_eval,
         "test_evaluation": test_eval,
         "peak_rss_mb": peak_rss_mb,
         "artifact_sha256": artifact_sha256,
         "input_spec": {
             "media_kind": "image",
-            "feature_extractor": "p18.hsv_spatial_quality.v1",
-            "feature_dim": FEATURE_DIM,
+            "feature_extractor": feature_extractor,
+            "feature_dim": feat_dim,
             "input_source_type": "original",
+            "weight_format": "onnx" if is_onnx_arch else "json",
         },
         "output_spec": {
             "task_type": "classification",
             "classes": classes,
             "outputs": ["predicted_label", "probabilities"],
+            "weight_format": "onnx" if is_onnx_arch else "json",
         },
     }
 
@@ -494,7 +969,7 @@ def predict_with_weights(
     expected_sha256: str,
     image_path: str | Path,
 ) -> dict[str, Any]:
-    """Verify SHA-256 of weight file, extract 51 features, and run deterministic prediction."""
+    """Verify SHA-256 of JSON or ONNX weight file, extract features, and run prediction."""
     w_path = Path(weights_path)
     raw_bytes = w_path.read_bytes()
     actual_sha = hashlib.sha256(raw_bytes).hexdigest()
@@ -503,13 +978,21 @@ def predict_with_weights(
             f"WEIGHT_CHECKSUM_MISMATCH: expected {expected_sha256}, observed {actual_sha}"
         )
 
-    weights = json.loads(raw_bytes.decode("utf-8"))
+    handle = _load_model_handle(raw_bytes)
+    if isinstance(handle, _OnnxModelHandle):
+        classes = handle.classes
+        extractor_id = handle.feature_extractor
+        arch = handle.architecture
+    else:
+        classes = [str(c) for c in handle["classes"]]
+        extractor_id = "p18.hsv_spatial_quality.v1"
+        arch = str(handle["architecture"])
+
     t0 = time.perf_counter()
-    feat = extract_features(image_path).reshape(1, -1)
-    probs, preds = _forward_model(weights, feat)
+    feat = extract_features(image_path, extractor_id).reshape(1, -1)
+    probs, preds = _forward_any(handle, feat)
     latency_ms = round((time.perf_counter() - t0) * 1000.0, 4)
 
-    classes = [str(c) for c in weights["classes"]]
     pred_idx = int(preds[0])
     prob_vec = [round(float(v), 6) for v in probs[0].tolist()]
     prob_map = {classes[i]: prob_vec[i] for i in range(len(classes))}
@@ -520,7 +1003,7 @@ def predict_with_weights(
         "confidence": prob_vec[pred_idx],
         "probabilities": prob_map,
         "classes": classes,
-        "architecture": str(weights["architecture"]),
+        "architecture": arch,
         "artifact_sha256": actual_sha,
         "latency_ms": latency_ms,
     }
@@ -554,7 +1037,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(run_training_pipeline(manifest)))
         return 0
 
-    weights = json.loads(Path(str(manifest["weights_path"])).read_text(encoding="utf-8"))
+    weights = Path(str(manifest["weights_path"])).read_bytes()
     res = evaluate_weights_on_samples(weights, manifest["samples"])
     print(json.dumps({"ok": True, **res}))
     return 0

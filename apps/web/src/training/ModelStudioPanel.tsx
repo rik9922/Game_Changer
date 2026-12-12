@@ -19,6 +19,13 @@ import {
   runTrainingJobLocally,
   submitTrainingJob
 } from '../lib/api.js';
+import {
+  CalibrationChart,
+  ConfusionMatrixView,
+  ModelComparisonConsole,
+  PerClassMetricsTable,
+  TrainingCurvesChart
+} from './ModelStudioCharts.js';
 
 interface ModelStudioPanelProps {
   projectId: string;
@@ -45,6 +52,9 @@ export function ModelStudioPanel({ projectId, userRole }: ModelStudioPanelProps)
   const [jobs, setJobs] = useState<TrainingJob[]>([]);
   const [models, setModels] = useState<TrainedModelSummary[]>([]);
   const [modelDetails, setModelDetails] = useState<Record<string, TrainedModelDetailResponse>>({});
+  const [inspectedModelId, setInspectedModelId] = useState<string>('');
+  const [compareAId, setCompareAId] = useState<string>('');
+  const [compareBId, setCompareBId] = useState<string>('');
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -75,6 +85,17 @@ export function ModelStudioPanel({ projectId, userRole }: ModelStudioPanelProps)
 
       setJobs(jobList);
       setModels(modelList);
+      setInspectedModelId((prev) =>
+        prev && modelList.some((m) => m.id === prev) ? prev : (modelList[0]?.id ?? '')
+      );
+      setCompareBId((prev) =>
+        prev && modelList.some((m) => m.id === prev) ? prev : (modelList[0]?.id ?? '')
+      );
+      setCompareAId((prev) =>
+        prev && modelList.some((m) => m.id === prev)
+          ? prev
+          : (modelList[1]?.id ?? modelList[0]?.id ?? '')
+      );
 
       const details = await Promise.all(modelList.map((m) => getTrainedModelDetail(m.id)));
       const detailMap: Record<string, TrainedModelDetailResponse> = {};
@@ -121,10 +142,14 @@ export function ModelStudioPanel({ projectId, userRole }: ModelStudioPanelProps)
     setNotice(null);
     try {
       const res = await runTrainingJobLocally(jobId);
+      await loadWorkspaceTraining();
+      if (res.model?.id) {
+        setInspectedModelId(res.model.id);
+        setCompareBId(res.model.id);
+      }
       setNotice(
         `Training job ${res.job.id} finished (${res.job.state}); model ${res.model?.id ?? ''}`
       );
-      await loadWorkspaceTraining();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed executing training job');
     } finally {
@@ -220,6 +245,12 @@ export function ModelStudioPanel({ projectId, userRole }: ModelStudioPanelProps)
                   >
                     <option value="classical_logreg_features">classical_logreg_features</option>
                     <option value="classical_mlp_features">classical_mlp_features</option>
+                    <option value="classical_logreg_onnx">
+                      classical_logreg_onnx (ONNX export)
+                    </option>
+                    <option value="transfer_mobilenet_onnx">
+                      transfer_mobilenet_onnx (Multi-scale ONNX)
+                    </option>
                   </select>
                 </div>
                 <div className="ml-field">
@@ -321,7 +352,14 @@ export function ModelStudioPanel({ projectId, userRole }: ModelStudioPanelProps)
                           className={`ml-pill ${m.signature_status === 'verified_signature' ? 'ml-pill-ok' : 'ml-pill-neutral'}`}
                         >
                           {m.signature_status}
-                        </span>
+                        </span>{' '}
+                        <button
+                          type="button"
+                          className="ml-btn-secondary"
+                          onClick={() => setInspectedModelId(m.id)}
+                        >
+                          {inspectedModelId === m.id ? 'Inspecting' : 'Inspect Charts'}
+                        </button>
                       </span>
                     </div>
                     <p className="ml-muted small">
@@ -337,7 +375,54 @@ export function ModelStudioPanel({ projectId, userRole }: ModelStudioPanelProps)
               })}
             </ul>
           )}
+
+          {inspectedModelId && modelDetails[inspectedModelId] && (
+            <div className="p28-diagnostics-block" data-testid="model-diagnostics-viewer">
+              <h4>
+                Diagnostics: {modelDetails[inspectedModelId]!.model.name}{' '}
+                {modelDetails[inspectedModelId]!.model.version}
+              </h4>
+              <div className="svg-chart-grid">
+                <TrainingCurvesChart run={modelDetails[inspectedModelId]!.training_run} />
+                <CalibrationChart
+                  evaluation={
+                    modelDetails[inspectedModelId]!.evaluations.find(
+                      (e) => e.evaluated_split === 'test'
+                    ) ?? modelDetails[inspectedModelId]!.evaluations[0]
+                  }
+                />
+              </div>
+              <div className="svg-chart-grid">
+                <ConfusionMatrixView
+                  evaluation={
+                    modelDetails[inspectedModelId]!.evaluations.find(
+                      (e) => e.evaluated_split === 'test'
+                    ) ?? modelDetails[inspectedModelId]!.evaluations[0]
+                  }
+                />
+                <PerClassMetricsTable
+                  evaluation={
+                    modelDetails[inspectedModelId]!.evaluations.find(
+                      (e) => e.evaluated_split === 'test'
+                    ) ?? modelDetails[inspectedModelId]!.evaluations[0]
+                  }
+                />
+              </div>
+            </div>
+          )}
         </div>
+
+        <ModelComparisonConsole
+          modelOptions={models.map((m) => ({
+            id: m.id,
+            label: `${m.name} ${m.version} (${m.architecture ?? m.artifact_kind})`
+          }))}
+          details={modelDetails}
+          compareAId={compareAId}
+          compareBId={compareBId}
+          onChangeA={setCompareAId}
+          onChangeB={setCompareBId}
+        />
       </div>
     </section>
   );

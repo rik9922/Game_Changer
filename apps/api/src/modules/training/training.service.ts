@@ -644,7 +644,11 @@ export class TrainingService {
     });
 
     const modelId = `mod_${crypto.randomUUID()}`;
-    const weightKey = this.mediaStorage.buildModelWeightKey(modelId, 'json');
+    const isOnnxArtifact = existing.architecture.endsWith('_onnx');
+    const weightKey = this.mediaStorage.buildModelWeightKey(
+      modelId,
+      isOnnxArtifact ? 'onnx' : 'json'
+    );
     const promoted = await this.mediaStorage.promoteTempFileAtomic(
       input.temp_artifact_path,
       weightKey
@@ -751,7 +755,7 @@ export class TrainingService {
             max_memory_mb: Number(freshJob.resourceBudgetJson?.max_memory_mb ?? 2048)
           },
           status: 'active',
-          artifactKind: 'classical_trained_model',
+          artifactKind: isOnnxArtifact ? 'ml_weight_model' : 'classical_trained_model',
           lifecycleStatus: 'awaiting_approval',
           architecture: freshJob.architecture,
           trainingRunId: runId,
@@ -874,7 +878,11 @@ export class TrainingService {
       );
     }
 
-    const tempArt = this.mediaStorage.createTempFilePath('weights', 'json');
+    const isOnnxArtifact = job.architecture.endsWith('_onnx');
+    const tempArt = this.mediaStorage.createTempFilePath(
+      'weights',
+      isOnnxArtifact ? 'onnx' : 'json'
+    );
     const tempCkpt = this.mediaStorage.createTempFilePath('ckpt', 'json');
 
     try {
