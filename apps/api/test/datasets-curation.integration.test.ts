@@ -850,4 +850,179 @@ describe('P17 Dataset Curation, Authorizations & Leakage Prevention integration 
       )
     ).toBe(true);
   });
+
+  it('supports COCO 1.0 export with snapshot_sha256, COCO import staged strictly as draft, and OpenCV GrabCut assist', async () => {
+    await seedUser('coco-curator@local.dev', 'coco-pass-1234', 'CocoCurator');
+    const auth = await loginAs(app, 'coco-curator@local.dev', 'coco-pass-1234');
+
+    const wsId = await app
+      .inject({
+        method: 'POST',
+        url: '/api/v1/workspaces',
+        headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+        payload: { name: 'CocoWS' }
+      })
+      .then((r) => r.json<{ id: string }>().id);
+
+    const projectId = await app
+      .inject({
+        method: 'POST',
+        url: `/api/v1/workspaces/${wsId}/projects`,
+        headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+        payload: { name: 'CocoProject' }
+      })
+      .then((r) => r.json<{ id: string }>().id);
+
+    const pngForeground = makeRgbPng(80, 80, (x, y) =>
+      x >= 20 && x <= 60 && y >= 20 && y <= 60 ? [240, 220, 40] : [20, 20, 20]
+    );
+    const pngTwo = makeRgbPng(80, 80, (x, y) => [x * 3, (y * 2) % 255, 180]);
+
+    const a1 = await uploadImage(app, auth, projectId, 'specimen-one.png', pngForeground, {
+      retention_mode: 'training_enabled'
+    });
+    const a2 = await uploadImage(app, auth, projectId, 'specimen-two.png', pngTwo, {
+      retention_mode: 'training_enabled'
+    });
+
+    await app.inject({
+      method: 'POST',
+      url: `/api/v1/projects/${projectId}/training-authorizations`,
+      headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+      payload: {
+        scope_type: 'project',
+        target_project_id: projectId,
+        authorized_basis: 'internal_qc_consent',
+        source_reference: 'sop-coco-1'
+      }
+    });
+
+    // 1. Live OpenCV GrabCut assist returns draft unverified contour inside ROI
+    const grabCutRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/assets/${a1.id}/annotations/grabcut-assist`,
+      headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+      payload: { bbox: { x: 12, y: 12, width: 56, height: 56 }, iterations: 2 }
+    });
+    expect(grabCutRes.statusCode).toBe(200);
+    const grabCutBody = grabCutRes.json<{
+      method: string;
+      source_origin: string;
+      verification_status: string;
+      polygon: Array<{ x: number; y: number }>;
+    }>();
+    expect(grabCutBody.method).toBe('opencv_grabcut');
+    expect(grabCutBody.source_origin).toBe('model_prediction');
+    expect(grabCutBody.verification_status).toBe('draft');
+    expect(grabCutBody.polygon.length).toBeGreaterThanOrEqual(3);
+
+    // 2. Import COCO 1.0 annotations -> must stage as draft (NOT approved!) and skip unknown filenames
+    const importRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/projects/${projectId}/datasets/import-coco`,
+      headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+      payload: {
+        coco: {
+          categories: [{ id: 1, name: 'quartz_grain' }],
+          images: [
+            { id: 10, file_name: 'specimen-one.png', width: 80, height: 80 },
+            { id: 11, file_name: 'specimen-two.png', width: 80, height: 80 },
+            { id: 12, file_name: 'foreign-unowned.png', width: 80, height: 80 }
+          ],
+          annotations: [
+            { id: 101, image_id: 10, category_id: 1, bbox: [20, 20, 40, 40] },
+            {
+              id: 102,
+              image_id: 11,
+              category_id: 1,
+              segmentation: [[10, 10, 50, 10, 50, 50, 10, 50]]
+            },
+            { id: 103, image_id: 12, category_id: 1, bbox: [0, 0, 10, 10] }
+          ]
+        }
+      }
+    });
+    expect(importRes.statusCode).toBe(200);
+    const importBody = importRes.json<{
+      imported_assets: number;
+      staged_annotations: number;
+      verification_status: string;
+      skipped_filenames: string[];
+    }>();
+    expect(importBody.imported_assets).toBe(2);
+    expect(importBody.staged_annotations).toBe(2);
+    expect(importBody.verification_status).toBe('draft');
+    expect(importBody.skipped_filenames).toEqual(['foreign-unowned.png']);
+
+    const st1 = await app
+      .inject({
+        method: 'GET',
+        url: `/api/v1/assets/${a1.id}/training-status`,
+        headers: { cookie: auth.cookie }
+      })
+      .then((r) => r.json<{ annotations: Array<{ id: string; verification_status: string }> }>());
+    expect(st1.annotations[0]?.verification_status).toBe('draft');
+
+    // Approve both staged annotations explicitly via human gate
+    const st2 = await app
+      .inject({
+        method: 'GET',
+        url: `/api/v1/assets/${a2.id}/training-status`,
+        headers: { cookie: auth.cookie }
+      })
+      .then((r) => r.json<{ annotations: Array<{ id: string }> }>());
+    for (const annId of [st1.annotations[0]!.id, st2.annotations[0]!.id]) {
+      const apr = await app.inject({
+        method: 'POST',
+        url: `/api/v1/asset-annotations/${annId}/verify`,
+        headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+        payload: { verification_status: 'approved' }
+      });
+      expect(apr.statusCode).toBe(200);
+    }
+
+    // 3. Create dataset, build draft, publish snapshot, and export COCO 1.0 JSON matching snapshot_sha256
+    const ds = await app
+      .inject({
+        method: 'POST',
+        url: `/api/v1/projects/${projectId}/datasets`,
+        headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+        payload: { name: 'p27-coco-dataset', problem_type: 'detection' }
+      })
+      .then((r) => r.json<{ id: string }>());
+
+    const draft = await app
+      .inject({
+        method: 'POST',
+        url: `/api/v1/datasets/${ds.id}/versions`,
+        headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+        payload: {}
+      })
+      .then((r) => r.json<{ version: { id: string } }>());
+
+    const published = await app
+      .inject({
+        method: 'POST',
+        url: `/api/v1/dataset-versions/${draft.version.id}/publish`,
+        headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken }
+      })
+      .then((r) => r.json<{ version: { snapshot_sha256: string } }>());
+
+    const cocoRes = await app.inject({
+      method: 'GET',
+      url: `/api/v1/dataset-versions/${draft.version.id}/export-coco`,
+      headers: { cookie: auth.cookie }
+    });
+    expect(cocoRes.statusCode).toBe(200);
+    const coco = cocoRes.json<{
+      info: { snapshot_sha256: string };
+      categories: Array<{ name: string }>;
+      images: Array<{ file_name: string }>;
+      annotations: Array<{ bbox?: number[]; segmentation?: number[][] }>;
+    }>();
+    expect(coco.info.snapshot_sha256).toBe(published.version.snapshot_sha256);
+    expect(coco.categories.some((c) => c.name === 'quartz_grain')).toBe(true);
+    expect(coco.images).toHaveLength(2);
+    expect(coco.annotations).toHaveLength(2);
+  });
 });

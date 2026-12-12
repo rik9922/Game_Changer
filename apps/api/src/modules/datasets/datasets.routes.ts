@@ -1,5 +1,8 @@
 import {
   AssetAnnotationSchema,
+  CocoDatasetBundleSchema,
+  CocoImportRequestSchema,
+  CocoImportResponseSchema,
   CreateAssetAnnotationRequestSchema,
   CreateDatasetVersionRequestSchema,
   CreateTrainingAuthorizationRequestSchema,
@@ -7,6 +10,8 @@ import {
   DatasetVersionDetailResponseSchema,
   ErrorEnvelopeSchema,
   MediaAcquisitionGroupSchema,
+  OpenCvGrabCutAssistRequestSchema,
+  OpenCvGrabCutAssistResponseSchema,
   ResolveNearDuplicateRequestSchema,
   SnapshotIntegrityVerificationSchema,
   TrainingAuthorizationResolutionSchema,
@@ -585,6 +590,94 @@ export const datasetsRoutes: FastifyPluginAsync<DatasetsRoutesOptions> = async (
       const auth = getAuthContext(request);
       const ws = await getMemberWorkspaceIds(opts.db, auth.user.id);
       return opts.datasetsService.verifySnapshotIntegrity(request.params.versionId, ws);
+    }
+  );
+
+  app.get(
+    '/api/v1/dataset-versions/:versionId/export-coco',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        params: Type.Object({ versionId: Type.String({ minLength: 1 }) }),
+        response: {
+          200: CocoDatasetBundleSchema,
+          401: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const ws = await getMemberWorkspaceIds(opts.db, auth.user.id);
+      return opts.datasetsService.exportDatasetVersionCoco(request.params.versionId, ws);
+    }
+  );
+
+  app.post(
+    '/api/v1/projects/:projectId/datasets/import-coco',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        params: Type.Object({ projectId: Type.String({ minLength: 1 }) }),
+        body: CocoImportRequestSchema,
+        response: {
+          200: CocoImportResponseSchema,
+          400: ErrorEnvelopeSchema,
+          401: ErrorEnvelopeSchema,
+          403: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema,
+          409: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { project, role } = await requireProjectAccess(
+        opts.db,
+        request.params.projectId,
+        auth.user.id
+      );
+      if (!canCreateProject(role)) {
+        throw new AppError(403, 'FORBIDDEN', 'Viewers cannot import annotations');
+      }
+      return opts.datasetsService.importCocoAnnotationsToProject(
+        project.id,
+        project.workspaceId,
+        auth.user.id,
+        request.body
+      );
+    }
+  );
+
+  app.post(
+    '/api/v1/assets/:assetId/annotations/grabcut-assist',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        params: Type.Object({ assetId: Type.String({ minLength: 1 }) }),
+        body: OpenCvGrabCutAssistRequestSchema,
+        response: {
+          200: OpenCvGrabCutAssistResponseSchema,
+          400: ErrorEnvelopeSchema,
+          401: ErrorEnvelopeSchema,
+          403: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema,
+          409: ErrorEnvelopeSchema,
+          501: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { asset, role } = await requireAssetAccess(
+        opts.db,
+        request.params.assetId,
+        auth.user.id
+      );
+      if (!canCreateProject(role)) {
+        throw new AppError(403, 'FORBIDDEN', 'Viewers cannot run annotation assist');
+      }
+      return opts.datasetsService.assistAnnotationGrabCut(asset, request.body);
     }
   );
 };

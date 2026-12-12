@@ -1,6 +1,8 @@
 import type {
   AssetAnnotation,
   AuthorizationScopeType,
+  CocoDatasetBundle,
+  CocoImportResponse,
   DatasetProblemType,
   DatasetVersionDetailResponse,
   MediaAcquisitionGroup,
@@ -14,12 +16,21 @@ import type {
 } from '@camera-intel/api-contracts';
 import { type FormEvent, useCallback, useEffect, useId, useMemo, useState } from 'react';
 import {
+  SpatialAnnotationCanvas,
+  type SpatialBBox,
+  type SpatialPoint,
+  type SpatialPolygon
+} from '../components/SpatialAnnotationCanvas.js';
+import {
   createAssetAnnotation,
   createDatasetVersion,
   createTrainingAuthorization,
   createTrainingDataset,
+  exportDatasetVersionCoco,
   getAssetTrainingStatus,
   getDatasetVersionDetail,
+  grabCutAnnotationAssist,
+  importCocoAnnotations,
   listDatasetVersions,
   listProjectDatasets,
   listProjectTrainingAuthorizations,
@@ -36,6 +47,113 @@ interface DatasetsCurationPanelProps {
   assets: MediaAsset[];
 }
 
+function hydrateSpatialShapes(annotations: AssetAnnotation[]): {
+  boxes: SpatialBBox[];
+  polygons: SpatialPolygon[];
+  points: SpatialPoint[];
+} {
+  const boxes: SpatialBBox[] = [];
+  const polygons: SpatialPolygon[] = [];
+  const points: SpatialPoint[] = [];
+
+  for (const ann of annotations) {
+    const fallbackLabel = typeof ann.payload.label === 'string' ? ann.payload.label : 'object';
+    if (ann.annotation_type === 'bbox' && Array.isArray(ann.payload.objects)) {
+      for (const raw of ann.payload.objects as Array<Record<string, unknown>>) {
+        const b = raw.bbox as Record<string, unknown> | undefined;
+        if (b && typeof b.x === 'number' && typeof b.y === 'number') {
+          boxes.push({
+            id: typeof raw.id === 'string' ? raw.id : `box_${boxes.length + 1}`,
+            label: typeof raw.label === 'string' ? raw.label : fallbackLabel,
+            bbox: {
+              x: Number(b.x),
+              y: Number(b.y),
+              width: Number(b.width ?? 10),
+              height: Number(b.height ?? 10)
+            },
+            sourceOrigin: ann.source_origin,
+            verificationStatus: ann.verification_status
+          });
+        }
+      }
+    } else if (ann.annotation_type === 'polygon' && Array.isArray(ann.payload.polygons)) {
+      for (const raw of ann.payload.polygons as Array<Record<string, unknown>>) {
+        if (Array.isArray(raw.points) && raw.points.length >= 3) {
+          polygons.push({
+            id: typeof raw.id === 'string' ? raw.id : `poly_${polygons.length + 1}`,
+            label: typeof raw.label === 'string' ? raw.label : fallbackLabel,
+            points: (raw.points as Array<Record<string, unknown>>).map((p) => ({
+              x: Number(p.x ?? 0),
+              y: Number(p.y ?? 0)
+            })),
+            sourceOrigin: ann.source_origin,
+            verificationStatus: ann.verification_status
+          });
+        }
+      }
+    } else if (ann.annotation_type === 'landmark' && Array.isArray(ann.payload.points)) {
+      for (const raw of ann.payload.points as Array<Record<string, unknown>>) {
+        if (typeof raw.x === 'number' && typeof raw.y === 'number') {
+          points.push({
+            id: typeof raw.id === 'string' ? raw.id : `pt_${points.length + 1}`,
+            label: typeof raw.label === 'string' ? raw.label : fallbackLabel,
+            x: Number(raw.x),
+            y: Number(raw.y),
+            role: raw.role === 'measurement_ref' ? 'measurement_ref' : 'point',
+            sourceOrigin: ann.source_origin,
+            verificationStatus: ann.verification_status
+          });
+        }
+      }
+    }
+  }
+
+  return { boxes, polygons, points };
+}
+
+function SvgHorizontalBarChart({
+  title,
+  entries,
+  barColor,
+  testId
+}: {
+  title: string;
+  entries: Array<{ label: string; value: number }>;
+  barColor: string;
+  testId: string;
+}) {
+  const maxVal = Math.max(1, ...entries.map((e) => e.value));
+  const rowH = 26;
+  const svgH = Math.max(44, entries.length * rowH + 16);
+
+  return (
+    <div className="svg-chart-card" data-testid={testId}>
+      <h5 style={{ margin: '0 0 0.4rem 0' }}>{title}</h5>
+      {entries.length === 0 ? (
+        <p className="ml-muted small">No distribution entries recorded.</p>
+      ) : (
+        <svg viewBox={`0 0 340 ${svgH}`} width="100%" height={svgH} role="img" aria-label={title}>
+          {entries.map((entry, idx) => {
+            const y = idx * rowH + 8;
+            const barW = Math.max(4, Math.round((entry.value / maxVal) * 185));
+            return (
+              <g key={entry.label}>
+                <text x={4} y={y + 13} fontSize="11" fill="#334155">
+                  {entry.label.slice(0, 14)}
+                </text>
+                <rect x={108} y={y + 2} width={barW} height={15} rx={3} fill={barColor} />
+                <text x={114 + barW} y={y + 13} fontSize="11" fontWeight="bold" fill="#0f172a">
+                  {entry.value}
+                </text>
+              </g>
+            );
+          })}
+        </svg>
+      )}
+    </div>
+  );
+}
+
 export function DatasetsCurationPanel({ projectId, userRole, assets }: DatasetsCurationPanelProps) {
   const uid = useId();
   const canWrite = userRole !== 'viewer';
@@ -49,6 +167,8 @@ export function DatasetsCurationPanel({ projectId, userRole, assets }: DatasetsC
       ),
     [assets]
   );
+
+  const assetMap = useMemo(() => new Map(assets.map((a) => [a.id, a])), [assets]);
 
   const [authorizations, setAuthorizations] = useState<TrainingAuthorization[]>([]);
   const [datasets, setDatasets] = useState<TrainingDataset[]>([]);
@@ -65,14 +185,26 @@ export function DatasetsCurationPanel({ projectId, userRole, assets }: DatasetsC
     acquisition_group: MediaAcquisitionGroup;
   } | null>(null);
 
+  const [boxes, setBoxes] = useState<SpatialBBox[]>([]);
+  const [polygons, setPolygons] = useState<SpatialPolygon[]>([]);
+  const [points, setPoints] = useState<SpatialPoint[]>([]);
+  const [grabCutBusy, setGrabCutBusy] = useState(false);
+
   const [scopeType, setScopeType] = useState<AuthorizationScopeType>('project');
   const [authBasis, setAuthBasis] = useState('internal_qc_consent');
   const [authSourceRef, setAuthSourceRef] = useState('sop-qc-2026-v1');
   const [annotationLabel, setAnnotationLabel] = useState('quartz');
   const [specimenId, setSpecimenId] = useState('');
   const [datasetName, setDatasetName] = useState('');
-  const [problemType, setProblemType] = useState<DatasetProblemType>('classification');
+  const [problemType, setProblemType] = useState<DatasetProblemType>('detection');
   const [withdrawReason, setWithdrawReason] = useState('Consent revoked by custodian');
+  const [dupRationale, setDupRationale] = useState(
+    'Verified specimen identity via studio comparison'
+  );
+
+  const [exportedCoco, setExportedCoco] = useState<CocoDatasetBundle | null>(null);
+  const [cocoImportJson, setCocoImportJson] = useState('');
+  const [cocoImportResult, setCocoImportResult] = useState<CocoImportResponse | null>(null);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -105,12 +237,19 @@ export function DatasetsCurationPanel({ projectId, userRole, assets }: DatasetsC
   const loadAssetTraining = useCallback(async (assetId: string) => {
     if (!assetId) {
       setAssetStatus(null);
+      setBoxes([]);
+      setPolygons([]);
+      setPoints([]);
       return;
     }
     try {
       const info = await getAssetTrainingStatus(assetId);
       setAssetStatus(info);
       setSpecimenId(info.acquisition_group.specimen_id ?? '');
+      const hydrated = hydrateSpatialShapes(info.annotations);
+      setBoxes(hydrated.boxes);
+      setPolygons(hydrated.polygons);
+      setPoints(hydrated.points);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed loading asset training status');
     }
@@ -120,6 +259,7 @@ export function DatasetsCurationPanel({ projectId, userRole, assets }: DatasetsC
     if (!datasetId) {
       setVersions([]);
       setSelectedVersionDetail(null);
+      setExportedCoco(null);
       return;
     }
     try {
@@ -131,6 +271,7 @@ export function DatasetsCurationPanel({ projectId, userRole, assets }: DatasetsC
       } else {
         setSelectedVersionDetail(null);
       }
+      setExportedCoco(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed loading dataset versions');
     }
@@ -222,6 +363,127 @@ export function DatasetsCurationPanel({ projectId, userRole, assets }: DatasetsC
     }
   }
 
+  async function handleSaveSpatialDrafts() {
+    if (!selectedAssetId) return;
+    if (boxes.length === 0 && polygons.length === 0 && points.length === 0) {
+      setError('Draw at least one bounding box, polygon, or point before saving spatial drafts.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const savedTypes: string[] = [];
+      const fallbackLabel = annotationLabel.trim() || 'object';
+      if (boxes.length > 0) {
+        const hasAssist = boxes.some((b) => b.sourceOrigin === 'model_prediction');
+        await createAssetAnnotation(selectedAssetId, {
+          annotation_type: 'bbox',
+          source_origin: hasAssist ? 'human_corrected' : 'human',
+          payload: {
+            label: boxes[0]?.label || fallbackLabel,
+            objects: boxes.map((b) => ({ id: b.id, label: b.label, bbox: b.bbox }))
+          }
+        });
+        savedTypes.push(`bbox(${boxes.length})`);
+      }
+      if (polygons.length > 0) {
+        const hasGrabCut = polygons.some((p) => p.sourceOrigin === 'model_prediction');
+        await createAssetAnnotation(selectedAssetId, {
+          annotation_type: 'polygon',
+          source_origin: hasGrabCut ? 'model_prediction' : 'human',
+          payload: {
+            label: polygons[0]?.label || fallbackLabel,
+            polygons: polygons.map((p) => ({ id: p.id, label: p.label, points: p.points }))
+          }
+        });
+        savedTypes.push(`polygon(${polygons.length})`);
+      }
+      if (points.length > 0) {
+        await createAssetAnnotation(selectedAssetId, {
+          annotation_type: 'landmark',
+          source_origin: 'human',
+          payload: {
+            label: points[0]?.label || fallbackLabel,
+            points: points.map((pt) => ({
+              id: pt.id,
+              label: pt.label,
+              x: pt.x,
+              y: pt.y,
+              role: pt.role
+            }))
+          }
+        });
+        savedTypes.push(`landmark(${points.length})`);
+      }
+      if (specimenId.trim()) {
+        await upsertAssetAcquisitionGroup(selectedAssetId, {
+          specimen_id: specimenId.trim()
+        });
+      }
+      setNotice(
+        `Staged spatial draft annotation(s): ${savedTypes.join(', ')} (status: draft — human approval required)`
+      );
+      await loadAssetTraining(selectedAssetId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed saving spatial annotation drafts');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleVerifyAnnotationAction(
+    annotationId: string,
+    status: 'approved' | 'rejected'
+  ) {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const updated = await verifyAssetAnnotation(annotationId, status);
+      setNotice(
+        `Annotation ${updated.annotation_type} (${updated.id}) marked '${updated.verification_status}'`
+      );
+      if (selectedAssetId) {
+        await loadAssetTraining(selectedAssetId);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed updating annotation verification');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleGrabCutAssist(bbox: {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  }) {
+    if (!selectedAssetId) return;
+    setGrabCutBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await grabCutAnnotationAssist(selectedAssetId, { bbox, iterations: 3 });
+      setPolygons((prev) => [
+        ...prev,
+        {
+          id: `grabcut_${Date.now()}`,
+          label: annotationLabel.trim() || 'object',
+          points: res.polygon,
+          sourceOrigin: 'model_prediction',
+          verificationStatus: 'draft'
+        }
+      ]);
+      setNotice(res.disclaimer);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'OpenCV GrabCut assist failed');
+    } finally {
+      setGrabCutBusy(false);
+    }
+  }
+
   async function handleCreateDataset(e: FormEvent) {
     e.preventDefault();
     if (!datasetName.trim()) return;
@@ -252,6 +514,7 @@ export function DatasetsCurationPanel({ projectId, userRole, assets }: DatasetsC
     try {
       const detail = await createDatasetVersion(selectedDatasetId, {});
       setSelectedVersionDetail(detail);
+      setExportedCoco(null);
       setNotice(`Built draft dataset version v${detail.version.version}`);
       await loadDatasetVersions(selectedDatasetId);
     } catch (err) {
@@ -270,10 +533,10 @@ export function DatasetsCurationPanel({ projectId, userRole, assets }: DatasetsC
     try {
       const detail = await resolveNearDuplicateReview(reviewId, {
         resolution_status: resolution,
-        rationale: `Resolved as ${resolution} in Dataset Workbench`
+        rationale: dupRationale.trim() || `Resolved as ${resolution} in Dataset Studio`
       });
       setSelectedVersionDetail(detail);
-      setNotice(`Near-duplicate review updated (${resolution})`);
+      setNotice(`Near-duplicate pair resolved as ${resolution}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed resolving near-duplicate review');
     } finally {
@@ -299,15 +562,116 @@ export function DatasetsCurationPanel({ projectId, userRole, assets }: DatasetsC
     }
   }
 
+  async function handleExportCoco(versionId: string) {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const bundle = await exportDatasetVersionCoco(versionId);
+      setExportedCoco(bundle);
+      setNotice(
+        `Exported COCO 1.0 JSON (${bundle.images.length} images, ${bundle.annotations.length} annotations, snapshot: ${bundle.info.snapshot_sha256?.slice(0, 12) ?? 'draft'})`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed exporting COCO 1.0 JSON');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function handleDownloadCocoBlob() {
+    if (!exportedCoco) return;
+    const blob = new Blob([JSON.stringify(exportedCoco, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${exportedCoco.info.dataset_id}-v${exportedCoco.info.version}-coco.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  async function handleImportCoco(e: FormEvent) {
+    e.preventDefault();
+    if (!cocoImportJson.trim()) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const parsed = JSON.parse(cocoImportJson) as {
+        categories: Array<{ id: number; name: string; supercategory?: string }>;
+        images: Array<{
+          id: number;
+          file_name: string;
+          width: number;
+          height: number;
+          asset_id?: string;
+        }>;
+        annotations: Array<{
+          id: number;
+          image_id: number;
+          category_id: number;
+          bbox?: number[];
+          segmentation?: number[][];
+          keypoints?: number[];
+        }>;
+      };
+      const res = await importCocoAnnotations(projectId, { coco: parsed });
+      setCocoImportResult(res);
+      setNotice(
+        `Staged ${res.staged_annotations} COCO annotation(s) across ${res.imported_assets} asset(s) as 'draft' — human approval required.`
+      );
+      if (selectedAssetId) {
+        await loadAssetTraining(selectedAssetId);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed importing COCO 1.0 JSON');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const chartStats = useMemo(() => {
+    if (!selectedVersionDetail) {
+      return { classEntries: [], splitQualityEntries: [], leakage: {} as Record<string, unknown> };
+    }
+    const classEntries = Object.entries(selectedVersionDetail.version.class_distribution).map(
+      ([label, value]) => ({ label, value })
+    );
+    const splitCounts = { train: 0, val: 0, test: 0, excluded: 0 };
+    for (const s of selectedVersionDetail.samples) {
+      if (s.split === 'train') splitCounts.train += 1;
+      else if (s.split === 'val') splitCounts.val += 1;
+      else if (s.split === 'test') splitCounts.test += 1;
+      else splitCounts.excluded += 1;
+    }
+    const qualEntries = Object.entries(selectedVersionDetail.version.quality_distribution).map(
+      ([k, v]) => ({ label: `qa:${k}`, value: Number(v) || 0 })
+    );
+    const splitQualityEntries = [
+      { label: 'split:train', value: splitCounts.train },
+      { label: 'split:val', value: splitCounts.val },
+      { label: 'split:test', value: splitCounts.test },
+      { label: 'excluded', value: splitCounts.excluded },
+      ...qualEntries
+    ];
+    return {
+      classEntries,
+      splitQualityEntries,
+      leakage: selectedVersionDetail.version.leakage_audit
+    };
+  }, [selectedVersionDetail]);
+
   return (
     <section className="card media-library-panel" aria-label="Dataset Curation Workbench">
       <div className="row-between">
         <div>
-          <h2>Dataset Curation, Split Management &amp; Leakage Prevention Workbench</h2>
+          <h2>Dataset Curation, Spatial Annotation &amp; Leakage Prevention Studio</h2>
           <p className="ml-muted small">
             Authoritative training permissions (<code>retention_mode = training_enabled</code> does
-            not grant permission on its own), verified annotations on originals, group-aware splits,
-            and immutable <code>snapshot_sha256</code> manifests with separate compliance events.
+            not grant permission on its own), spatial annotations requiring human approval,
+            side-by-side duplicate triage, SVG group audits, and COCO 1.0 interchange.
           </p>
         </div>
       </div>
@@ -401,7 +765,7 @@ export function DatasetsCurationPanel({ projectId, userRole, assets }: DatasetsC
         </div>
 
         <div className="ml-subcard">
-          <h4>2. Asset Eligibility, Annotation &amp; Acquisition Grouping</h4>
+          <h4>2. Spatial Annotation Studio &amp; Human Verification Gate</h4>
           {verifiedImages.length === 0 ? (
             <p className="ml-muted small">No verified image assets in project.</p>
           ) : (
@@ -421,6 +785,25 @@ export function DatasetsCurationPanel({ projectId, userRole, assets }: DatasetsC
                     ))}
                   </select>
                 </div>
+                <div className="ml-field">
+                  <label htmlFor={`${uid}-ann-label`}>Active Class / Object Label</label>
+                  <input
+                    id={`${uid}-ann-label`}
+                    type="text"
+                    value={annotationLabel}
+                    onChange={(e) => setAnnotationLabel(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="ml-field">
+                  <label htmlFor={`${uid}-specimen`}>Specimen ID (optional)</label>
+                  <input
+                    id={`${uid}-specimen`}
+                    type="text"
+                    value={specimenId}
+                    onChange={(e) => setSpecimenId(e.target.value)}
+                  />
+                </div>
               </div>
 
               {assetStatus && (
@@ -432,38 +815,112 @@ export function DatasetsCurationPanel({ projectId, userRole, assets }: DatasetsC
                 </p>
               )}
 
+              <SpatialAnnotationCanvas
+                imageUrl={
+                  selectedAssetId
+                    ? `/api/v1/assets/${encodeURIComponent(selectedAssetId)}/content`
+                    : null
+                }
+                activeLabel={annotationLabel}
+                readOnly={!canWrite}
+                boxes={boxes}
+                polygons={polygons}
+                points={points}
+                onBoxesChange={setBoxes}
+                onPolygonsChange={setPolygons}
+                onPointsChange={setPoints}
+                onGrabCutAssist={canWrite ? handleGrabCutAssist : undefined}
+                grabCutBusy={grabCutBusy}
+              />
+
               {canWrite && (
-                <form className="ml-inline-form" onSubmit={(e) => void handleSaveAnnotation(e)}>
-                  <div className="ml-field">
-                    <label htmlFor={`${uid}-ann-label`}>Classification Label</label>
-                    <input
-                      id={`${uid}-ann-label`}
-                      type="text"
-                      value={annotationLabel}
-                      onChange={(e) => setAnnotationLabel(e.target.value)}
-                      required
-                    />
-                  </div>
-                  <div className="ml-field">
-                    <label htmlFor={`${uid}-specimen`}>Specimen ID (optional)</label>
-                    <input
-                      id={`${uid}-specimen`}
-                      type="text"
-                      value={specimenId}
-                      onChange={(e) => setSpecimenId(e.target.value)}
-                    />
-                  </div>
-                  <button type="submit" className="ml-btn-secondary" disabled={busy}>
-                    Save &amp; Approve Annotation
+                <div className="inline-actions" style={{ marginTop: '0.6rem' }}>
+                  <button
+                    type="button"
+                    className="ml-btn-primary"
+                    data-testid="save-spatial-drafts-btn"
+                    onClick={() => void handleSaveSpatialDrafts()}
+                    disabled={busy}
+                  >
+                    Save Spatial Drafts (Awaiting Approval)
                   </button>
-                </form>
+                  <button
+                    type="button"
+                    className="ml-btn-secondary"
+                    onClick={(e) => void handleSaveAnnotation(e)}
+                    disabled={busy}
+                  >
+                    Save &amp; Approve Classification
+                  </button>
+                </div>
+              )}
+
+              {assetStatus && assetStatus.annotations.length > 0 && (
+                <div style={{ marginTop: '0.75rem' }} data-testid="asset-annotations-list">
+                  <strong className="small">
+                    Persisted Annotations ({assetStatus.annotations.length}) — Human Verification
+                    Gate
+                  </strong>
+                  <ul className="ml-list">
+                    {assetStatus.annotations.map((ann) => (
+                      <li key={ann.id} className="ml-list-row small">
+                        <span>
+                          <strong>{ann.annotation_type}</strong> v{ann.current_version} · origin:{' '}
+                          <code>{ann.source_origin}</code> ·{' '}
+                          <span
+                            className={`ml-pill ${
+                              ann.verification_status === 'approved' ||
+                              ann.verification_status === 'verified'
+                                ? 'ml-pill-ok'
+                                : ann.verification_status === 'rejected'
+                                  ? 'ml-pill-danger'
+                                  : 'ml-pill-warn'
+                            }`}
+                          >
+                            {ann.verification_status}
+                          </span>
+                        </span>
+                        {canWrite && (
+                          <div className="inline-actions">
+                            {ann.verification_status !== 'approved' && (
+                              <button
+                                type="button"
+                                className="ml-btn-primary"
+                                data-testid={`approve-ann-${ann.annotation_type}`}
+                                onClick={() =>
+                                  void handleVerifyAnnotationAction(ann.id, 'approved')
+                                }
+                                disabled={busy}
+                              >
+                                Approve
+                              </button>
+                            )}
+                            {ann.verification_status !== 'rejected' && (
+                              <button
+                                type="button"
+                                className="ml-btn-danger"
+                                data-testid={`reject-ann-${ann.annotation_type}`}
+                                onClick={() =>
+                                  void handleVerifyAnnotationAction(ann.id, 'rejected')
+                                }
+                                disabled={busy}
+                              >
+                                Reject
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               )}
             </>
           )}
         </div>
 
         <div className="ml-subcard">
-          <h4>3. Dataset Versions, Immutable Snapshot &amp; Compliance</h4>
+          <h4>3. Dataset Versions, Duplicate Triage, SVG Audits &amp; COCO 1.0</h4>
           {canWrite && (
             <form className="ml-inline-form" onSubmit={(e) => void handleCreateDataset(e)}>
               <div className="ml-field">
@@ -587,52 +1044,210 @@ export function DatasetsCurationPanel({ projectId, userRole, assets }: DatasetsC
                   )
                 </p>
               )}
-              <p className="ml-muted small">
-                Samples: {selectedVersionDetail.samples.filter((s) => s.split !== null).length}{' '}
-                active /{' '}
-                {selectedVersionDetail.samples.filter((s) => s.excluded_reason !== null).length}{' '}
-                excluded
-              </p>
+
+              <div className="svg-chart-grid" data-testid="dataset-svg-charts">
+                <SvgHorizontalBarChart
+                  title="Class Distribution"
+                  entries={chartStats.classEntries}
+                  barColor="#2563eb"
+                  testId="svg-class-dist"
+                />
+                <SvgHorizontalBarChart
+                  title="Split & Quality Breakdown"
+                  entries={chartStats.splitQualityEntries}
+                  barColor="#059669"
+                  testId="svg-split-quality"
+                />
+                <div className="svg-chart-card" data-testid="leakage-audit-box">
+                  <h5 style={{ margin: '0 0 0.4rem 0' }}>Group Leakage Audit</h5>
+                  <ul className="ml-list small">
+                    <li>
+                      Cross-Split Group Overlap:{' '}
+                      <strong>{String(chartStats.leakage.cross_split_group_overlap ?? 0)}</strong>
+                    </li>
+                    <li>
+                      Cross-Split SHA-256 Overlap:{' '}
+                      <strong>{String(chartStats.leakage.cross_split_sha256_overlap ?? 0)}</strong>
+                    </li>
+                    <li>
+                      Exact Duplicates Blocked:{' '}
+                      <strong>{String(chartStats.leakage.exact_duplicates_blocked ?? 0)}</strong>
+                    </li>
+                    <li>
+                      Unresolved Near-Duplicates:{' '}
+                      <strong>{String(chartStats.leakage.unresolved_near_duplicates ?? 0)}</strong>
+                    </li>
+                  </ul>
+                </div>
+              </div>
 
               {selectedVersionDetail.near_duplicate_reviews.length > 0 && (
-                <ul className="ml-list">
-                  {selectedVersionDetail.near_duplicate_reviews.map((rev) => (
-                    <li key={rev.id} className="ml-list-row small">
-                      <span>
-                        Near-dup pair ({rev.left_asset_id.slice(0, 10)} ↔{' '}
-                        {rev.right_asset_id.slice(0, 10)}, dist={rev.distance_score}):{' '}
-                        <strong>{rev.resolution_status}</strong>
-                      </span>
-                      {canWrite &&
-                        selectedVersionDetail.version.status === 'draft' &&
-                        rev.resolution_status === 'unresolved' && (
-                          <div className="row-actions">
-                            <button
-                              type="button"
-                              className="ml-btn-secondary"
-                              onClick={() =>
-                                void handleResolveNearDup(rev.id, 'confirmed_same_group')
-                              }
-                              disabled={busy}
+                <div data-testid="near-dup-comparator" style={{ marginTop: '0.75rem' }}>
+                  <h5 style={{ margin: '0 0 0.35rem 0' }}>
+                    Side-by-Side Near-Duplicate Image Triage (
+                    {selectedVersionDetail.near_duplicate_reviews.length})
+                  </h5>
+                  {canWrite && (
+                    <div className="ml-field" style={{ marginBottom: '0.45rem' }}>
+                      <label htmlFor={`${uid}-dup-rationale`}>Resolution Rationale</label>
+                      <input
+                        id={`${uid}-dup-rationale`}
+                        type="text"
+                        value={dupRationale}
+                        onChange={(e) => setDupRationale(e.target.value)}
+                      />
+                    </div>
+                  )}
+                  <div className="near-dup-grid">
+                    {selectedVersionDetail.near_duplicate_reviews.map((rev) => {
+                      const leftAsset = assetMap.get(rev.left_asset_id);
+                      const rightAsset = assetMap.get(rev.right_asset_id);
+                      return (
+                        <div key={rev.id} className="near-dup-pair-card">
+                          <div className="row-between small">
+                            <span>
+                              <strong>{rev.metric_name}</strong> dist={rev.distance_score} · dHash=
+                              {String(rev.details.dhash_hamming ?? '-')} · pHash=
+                              {String(rev.details.phash_hamming ?? '-')}
+                            </span>
+                            <span
+                              className={`ml-pill ${
+                                rev.resolution_status === 'unresolved'
+                                  ? 'ml-pill-warn'
+                                  : 'ml-pill-ok'
+                              }`}
                             >
-                              Merge Same Group
-                            </button>
-                            <button
-                              type="button"
-                              className="ml-btn-secondary"
-                              onClick={() =>
-                                void handleResolveNearDup(rev.id, 'confirmed_distinct')
-                              }
-                              disabled={busy}
-                            >
-                              Mark Distinct
-                            </button>
+                              {rev.resolution_status}
+                            </span>
                           </div>
-                        )}
-                    </li>
-                  ))}
-                </ul>
+                          <div className="near-dup-pair-imgs">
+                            <div>
+                              <p className="ml-muted small">
+                                Left: {leftAsset?.original_filename ?? rev.left_asset_id} (group:{' '}
+                                <code>{String(rev.details.left_group_key ?? '')}</code>)
+                              </p>
+                              <img
+                                src={`/api/v1/assets/${encodeURIComponent(rev.left_asset_id)}/content`}
+                                alt={leftAsset?.original_filename ?? rev.left_asset_id}
+                                className="camera-preview-media"
+                              />
+                            </div>
+                            <div>
+                              <p className="ml-muted small">
+                                Right: {rightAsset?.original_filename ?? rev.right_asset_id} (group:{' '}
+                                <code>{String(rev.details.right_group_key ?? '')}</code>)
+                              </p>
+                              <img
+                                src={`/api/v1/assets/${encodeURIComponent(rev.right_asset_id)}/content`}
+                                alt={rightAsset?.original_filename ?? rev.right_asset_id}
+                                className="camera-preview-media"
+                              />
+                            </div>
+                          </div>
+                          {canWrite &&
+                            selectedVersionDetail.version.status === 'draft' &&
+                            rev.resolution_status === 'unresolved' && (
+                              <div className="inline-actions" style={{ marginTop: '0.45rem' }}>
+                                <button
+                                  type="button"
+                                  className="ml-btn-secondary"
+                                  data-testid={`dup-same-group-${rev.id}`}
+                                  onClick={() =>
+                                    void handleResolveNearDup(rev.id, 'confirmed_same_group')
+                                  }
+                                  disabled={busy}
+                                >
+                                  Merge Same Group
+                                </button>
+                                <button
+                                  type="button"
+                                  className="ml-btn-primary"
+                                  data-testid={`dup-distinct-${rev.id}`}
+                                  onClick={() =>
+                                    void handleResolveNearDup(rev.id, 'confirmed_distinct')
+                                  }
+                                  disabled={busy}
+                                >
+                                  Different Specimen
+                                </button>
+                              </div>
+                            )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
               )}
+
+              <div
+                className="ml-subcard"
+                data-testid="coco-interchange-panel"
+                style={{ marginTop: '0.75rem' }}
+              >
+                <div className="row-between">
+                  <h5 style={{ margin: 0 }}>COCO 1.0 JSON Interchange</h5>
+                  <div className="inline-actions">
+                    <button
+                      type="button"
+                      className="ml-btn-secondary"
+                      data-testid="export-coco-btn"
+                      onClick={() => void handleExportCoco(selectedVersionDetail.version.id)}
+                      disabled={busy}
+                    >
+                      Export COCO 1.0 JSON
+                    </button>
+                    {exportedCoco && (
+                      <button
+                        type="button"
+                        className="ml-btn-primary"
+                        onClick={handleDownloadCocoBlob}
+                      >
+                        Download JSON
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {exportedCoco && (
+                  <pre className="small" data-testid="coco-export-preview">
+                    {JSON.stringify(exportedCoco, null, 2)}
+                  </pre>
+                )}
+
+                {canWrite && (
+                  <form onSubmit={(e) => void handleImportCoco(e)} style={{ marginTop: '0.5rem' }}>
+                    <label htmlFor={`${uid}-coco-import`} className="small">
+                      Import COCO 1.0 JSON (stages labels as <code>draft</code> — human approval
+                      required)
+                    </label>
+                    <textarea
+                      id={`${uid}-coco-import`}
+                      data-testid="coco-import-textarea"
+                      rows={4}
+                      value={cocoImportJson}
+                      onChange={(e) => setCocoImportJson(e.target.value)}
+                      placeholder='{"categories":[{"id":1,"name":"quartz"}],"images":[...],"annotations":[...]}'
+                      style={{ width: '100%', fontFamily: 'monospace' }}
+                    />
+                    <button
+                      type="submit"
+                      className="ml-btn-secondary"
+                      data-testid="import-coco-btn"
+                      disabled={busy || !cocoImportJson.trim()}
+                    >
+                      Import COCO Drafts
+                    </button>
+                  </form>
+                )}
+
+                {cocoImportResult && (
+                  <p className="ml-muted small" data-testid="coco-import-result">
+                    Imported <strong>{cocoImportResult.imported_assets}</strong> asset(s), staged{' '}
+                    <strong>{cocoImportResult.staged_annotations}</strong> annotation(s) as{' '}
+                    <code>{cocoImportResult.verification_status}</code>. Skipped files:{' '}
+                    {cocoImportResult.skipped_filenames.length}.
+                  </p>
+                )}
+              </div>
             </div>
           )}
         </div>

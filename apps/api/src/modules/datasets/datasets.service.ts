@@ -1,6 +1,12 @@
 import crypto from 'node:crypto';
 import type {
   AssetAnnotation,
+  CocoAnnotation,
+  CocoCategory,
+  CocoDatasetBundle,
+  CocoImage,
+  CocoImportRequest,
+  CocoImportResponse,
   CreateAssetAnnotationRequest,
   CreateDatasetVersionRequest,
   CreateTrainingAuthorizationRequest,
@@ -13,6 +19,8 @@ import type {
   DatasetVersionStatus,
   MediaAcquisitionGroup,
   NearDuplicateReview,
+  OpenCvGrabCutAssistRequest,
+  OpenCvGrabCutAssistResponse,
   ResolveNearDuplicateRequest,
   SnapshotIntegrityVerification,
   SplitConfig,
@@ -2148,6 +2156,439 @@ export class DatasetsService {
       snapshot_intact: detail.version.snapshot_sha256 === snapshotSha256,
       compliance_state: detail.version.compliance_status?.compliance_state ?? null,
       withdrawn_asset_count: detail.version.compliance_status?.withdrawn_asset_count ?? 0
+    };
+  }
+
+  async exportDatasetVersionCoco(
+    versionId: string,
+    workspaceIds: Set<string>
+  ): Promise<CocoDatasetBundle> {
+    const detail = await this.getDatasetVersionDetail(versionId, workspaceIds);
+    const activeSamples = detail.samples.filter((s) => s.split !== null);
+
+    const assetIds = activeSamples.map((s) => s.asset_id);
+    const assetRows =
+      assetIds.length > 0
+        ? await this.db.select().from(mediaAssets).where(inArray(mediaAssets.id, assetIds))
+        : [];
+    const assetMap = new Map(assetRows.map((a) => [a.id, a]));
+
+    const annRows =
+      assetIds.length > 0
+        ? await this.db
+            .select()
+            .from(assetAnnotations)
+            .where(inArray(assetAnnotations.assetId, assetIds))
+        : [];
+    const annsByAsset = new Map<string, Array<typeof assetAnnotations.$inferSelect>>();
+    for (const row of annRows) {
+      if (row.verificationStatus !== 'verified' && row.verificationStatus !== 'approved') continue;
+      const list = annsByAsset.get(row.assetId) ?? [];
+      list.push(row);
+      annsByAsset.set(row.assetId, list);
+    }
+
+    const versionIds = activeSamples
+      .map((s) => s.annotation_version_id)
+      .filter((id): id is string => Boolean(id));
+    const annVersionRows =
+      versionIds.length > 0
+        ? await this.db
+            .select()
+            .from(assetAnnotationVersions)
+            .where(inArray(assetAnnotationVersions.id, versionIds))
+        : [];
+    const annVersionMap = new Map(annVersionRows.map((v) => [v.id, v]));
+
+    const categoriesByName = new Map<string, number>();
+    const ensureCategoryId = (rawName: unknown): number => {
+      const name = typeof rawName === 'string' && rawName.trim() ? rawName.trim() : 'unlabeled';
+      const existing = categoriesByName.get(name);
+      if (existing !== undefined) return existing;
+      const next = categoriesByName.size + 1;
+      categoriesByName.set(name, next);
+      return next;
+    };
+
+    const images: CocoImage[] = [];
+    const annotations: CocoAnnotation[] = [];
+    let nextAnnId = 1;
+
+    activeSamples.forEach((sample, idx) => {
+      const imageId = idx + 1;
+      const asset = assetMap.get(sample.asset_id);
+      const width = Math.max(1, asset?.width ?? 640);
+      const height = Math.max(1, asset?.height ?? 480);
+
+      images.push({
+        id: imageId,
+        file_name: asset?.originalFilename ?? `${sample.asset_id}.png`,
+        width,
+        height,
+        asset_id: sample.asset_id,
+        asset_sha256: sample.asset_sha256,
+        ...(sample.split ? { split: sample.split } : {}),
+        acquisition_group_key: sample.acquisition_group_key
+      });
+
+      const assetAnns = annsByAsset.get(sample.asset_id) ?? [];
+      const pinnedVersion = sample.annotation_version_id
+        ? annVersionMap.get(sample.annotation_version_id)
+        : undefined;
+      const payloads: Array<{
+        payload: Record<string, unknown>;
+        annotationType: string;
+        sourceOrigin: string;
+        versionId: string | undefined;
+      }> = [];
+
+      if (assetAnns.length > 0) {
+        for (const a of assetAnns) {
+          payloads.push({
+            payload: a.payloadJson,
+            annotationType: a.annotationType,
+            sourceOrigin: a.sourceOrigin,
+            versionId:
+              pinnedVersion && pinnedVersion.annotationId === a.id ? pinnedVersion.id : undefined
+          });
+        }
+      } else if (pinnedVersion) {
+        payloads.push({
+          payload: pinnedVersion.payloadJson,
+          annotationType: pinnedVersion.annotationType,
+          sourceOrigin: pinnedVersion.sourceOrigin,
+          versionId: pinnedVersion.id
+        });
+      }
+
+      for (const entry of payloads) {
+        const defaultLabel = entry.payload.label;
+        const origin = entry.sourceOrigin as CocoAnnotation['source_origin'];
+
+        const objects = Array.isArray(entry.payload.objects)
+          ? (entry.payload.objects as Array<Record<string, unknown>>)
+          : [];
+        for (const obj of objects) {
+          const bboxObj = obj.bbox as Record<string, unknown> | undefined;
+          if (bboxObj && typeof bboxObj.x === 'number' && typeof bboxObj.y === 'number') {
+            const bw = Math.max(1, Number(bboxObj.width ?? 1));
+            const bh = Math.max(1, Number(bboxObj.height ?? 1));
+            annotations.push({
+              id: nextAnnId++,
+              image_id: imageId,
+              category_id: ensureCategoryId(obj.label ?? defaultLabel),
+              bbox: [Number(bboxObj.x), Number(bboxObj.y), bw, bh],
+              area: Number((bw * bh).toFixed(2)),
+              iscrowd: 0,
+              ...(entry.versionId ? { annotation_version_id: entry.versionId } : {}),
+              source_origin: origin
+            });
+          }
+        }
+
+        const polygons = Array.isArray(entry.payload.polygons)
+          ? (entry.payload.polygons as Array<Record<string, unknown>>)
+          : [];
+        for (const poly of polygons) {
+          const pts = Array.isArray(poly.points)
+            ? (poly.points as Array<Record<string, unknown>>)
+            : [];
+          if (pts.length >= 3) {
+            const flat: number[] = [];
+            let minX = Number.POSITIVE_INFINITY;
+            let minY = Number.POSITIVE_INFINITY;
+            let maxX = Number.NEGATIVE_INFINITY;
+            let maxY = Number.NEGATIVE_INFINITY;
+            for (const pt of pts) {
+              const px = Number(pt.x ?? 0);
+              const py = Number(pt.y ?? 0);
+              flat.push(px, py);
+              if (px < minX) minX = px;
+              if (py < minY) minY = py;
+              if (px > maxX) maxX = px;
+              if (py > maxY) maxY = py;
+            }
+            const bw = Math.max(1, Number((maxX - minX).toFixed(2)));
+            const bh = Math.max(1, Number((maxY - minY).toFixed(2)));
+            annotations.push({
+              id: nextAnnId++,
+              image_id: imageId,
+              category_id: ensureCategoryId(poly.label ?? defaultLabel),
+              bbox: [Number(minX.toFixed(2)), Number(minY.toFixed(2)), bw, bh],
+              segmentation: [flat],
+              area: Number((bw * bh).toFixed(2)),
+              iscrowd: 0,
+              ...(entry.versionId ? { annotation_version_id: entry.versionId } : {}),
+              source_origin: origin
+            });
+          }
+        }
+
+        const points = Array.isArray(entry.payload.points)
+          ? (entry.payload.points as Array<Record<string, unknown>>)
+          : [];
+        for (const pt of points) {
+          if (typeof pt.x === 'number' && typeof pt.y === 'number') {
+            annotations.push({
+              id: nextAnnId++,
+              image_id: imageId,
+              category_id: ensureCategoryId(pt.label ?? defaultLabel),
+              keypoints: [pt.x, pt.y, 2],
+              bbox: [Math.max(0, pt.x - 2), Math.max(0, pt.y - 2), 4, 4],
+              area: 16,
+              iscrowd: 0,
+              ...(entry.versionId ? { annotation_version_id: entry.versionId } : {}),
+              source_origin: origin
+            });
+          }
+        }
+
+        if (entry.annotationType === 'classification' && typeof defaultLabel === 'string') {
+          annotations.push({
+            id: nextAnnId++,
+            image_id: imageId,
+            category_id: ensureCategoryId(defaultLabel),
+            bbox: [0, 0, width, height],
+            area: width * height,
+            iscrowd: 0,
+            ...(entry.versionId ? { annotation_version_id: entry.versionId } : {}),
+            source_origin: origin
+          });
+        }
+      }
+    });
+
+    const categories: CocoCategory[] = [...categoriesByName.entries()].map(([name, id]) => ({
+      id,
+      name,
+      supercategory: detail.dataset.problem_type
+    }));
+
+    return {
+      info: {
+        description: `${detail.dataset.name} (${detail.dataset.problem_type}) COCO 1.0 export`,
+        version: String(detail.version.version),
+        dataset_id: detail.dataset.id,
+        dataset_version_id: detail.version.id,
+        dataset_status: detail.version.status,
+        snapshot_sha256: detail.version.snapshot_sha256,
+        date_created: detail.version.published_at ?? detail.version.created_at
+      },
+      licenses: [{ id: 1, name: 'Workspace Internal Training Authorization' }],
+      categories,
+      images,
+      annotations
+    };
+  }
+
+  async importCocoAnnotationsToProject(
+    projectId: string,
+    workspaceId: string,
+    actorUserId: string,
+    input: CocoImportRequest
+  ): Promise<CocoImportResponse> {
+    const projectAssets = await this.db
+      .select()
+      .from(mediaAssets)
+      .where(and(eq(mediaAssets.projectId, projectId), eq(mediaAssets.state, 'ready')));
+
+    const byAssetId = new Map<string, typeof mediaAssets.$inferSelect>();
+    const byFilename = new Map<string, typeof mediaAssets.$inferSelect>();
+    for (const a of projectAssets) {
+      if (classifyAssetVerification(a) !== 'verified') continue;
+      byAssetId.set(a.id, a);
+      byFilename.set(a.originalFilename.toLowerCase(), a);
+    }
+
+    const catById = new Map<number, string>();
+    for (const c of input.coco.categories) {
+      catById.set(c.id, c.name);
+    }
+
+    const annsByImageId = new Map<number, CocoAnnotation[]>();
+    for (const ann of input.coco.annotations) {
+      const list = annsByImageId.get(ann.image_id) ?? [];
+      list.push(ann);
+      annsByImageId.set(ann.image_id, list);
+    }
+
+    const skippedFilenames: string[] = [];
+    let skippedAnnotations = 0;
+    let importedAssets = 0;
+    let stagedAnnotations = 0;
+    const sourceOrigin = input.source_origin ?? 'model_prediction';
+
+    for (const img of input.coco.images) {
+      const target =
+        (img.asset_id ? byAssetId.get(img.asset_id) : undefined) ??
+        byFilename.get(img.file_name.toLowerCase());
+      const imageAnns = annsByImageId.get(img.id) ?? [];
+
+      if (!target) {
+        skippedFilenames.push(img.file_name);
+        skippedAnnotations += imageAnns.length;
+        continue;
+      }
+      if (imageAnns.length === 0) {
+        continue;
+      }
+
+      const boxes: Array<Record<string, unknown>> = [];
+      const polygons: Array<Record<string, unknown>> = [];
+      const points: Array<Record<string, unknown>> = [];
+      const classLabels = new Set<string>();
+
+      for (const ann of imageAnns) {
+        const label = catById.get(ann.category_id) ?? 'unlabeled';
+        classLabels.add(label);
+
+        if (Array.isArray(ann.segmentation) && ann.segmentation.length > 0) {
+          const flat = ann.segmentation[0] ?? [];
+          if (flat.length >= 6) {
+            const polyPts: Array<{ x: number; y: number }> = [];
+            for (let i = 0; i + 1 < flat.length; i += 2) {
+              polyPts.push({ x: Number(flat[i]), y: Number(flat[i + 1]) });
+            }
+            polygons.push({
+              id: `coco_poly_${ann.id}`,
+              label,
+              points: polyPts
+            });
+            continue;
+          }
+        }
+        if (Array.isArray(ann.keypoints) && ann.keypoints.length >= 2) {
+          points.push({
+            id: `coco_pt_${ann.id}`,
+            label,
+            x: Number(ann.keypoints[0]),
+            y: Number(ann.keypoints[1]),
+            role: 'point'
+          });
+          continue;
+        }
+        if (Array.isArray(ann.bbox) && ann.bbox.length === 4) {
+          boxes.push({
+            id: `coco_box_${ann.id}`,
+            label,
+            bbox: {
+              x: Number(ann.bbox[0]),
+              y: Number(ann.bbox[1]),
+              width: Math.max(1, Number(ann.bbox[2])),
+              height: Math.max(1, Number(ann.bbox[3]))
+            }
+          });
+        }
+      }
+
+      const primaryLabel = [...classLabels][0] ?? 'unlabeled';
+      let wroteForAsset = false;
+
+      if (boxes.length > 0) {
+        await this.createOrUpdateAssetAnnotation(
+          target,
+          {
+            annotation_type: 'bbox',
+            source_origin: sourceOrigin,
+            payload: { label: primaryLabel, objects: boxes, imported_format: 'coco_1.0' }
+          },
+          actorUserId
+        );
+        stagedAnnotations += 1;
+        wroteForAsset = true;
+      }
+      if (polygons.length > 0) {
+        await this.createOrUpdateAssetAnnotation(
+          target,
+          {
+            annotation_type: 'polygon',
+            source_origin: sourceOrigin,
+            payload: { label: primaryLabel, polygons, imported_format: 'coco_1.0' }
+          },
+          actorUserId
+        );
+        stagedAnnotations += 1;
+        wroteForAsset = true;
+      }
+      if (points.length > 0) {
+        await this.createOrUpdateAssetAnnotation(
+          target,
+          {
+            annotation_type: 'landmark',
+            source_origin: sourceOrigin,
+            payload: { label: primaryLabel, points, imported_format: 'coco_1.0' }
+          },
+          actorUserId
+        );
+        stagedAnnotations += 1;
+        wroteForAsset = true;
+      }
+      if (!wroteForAsset && primaryLabel !== 'unlabeled') {
+        await this.createOrUpdateAssetAnnotation(
+          target,
+          {
+            annotation_type: 'classification',
+            source_origin: sourceOrigin,
+            payload: { label: primaryLabel, imported_format: 'coco_1.0' }
+          },
+          actorUserId
+        );
+        stagedAnnotations += 1;
+        wroteForAsset = true;
+      }
+
+      if (wroteForAsset) importedAssets += 1;
+    }
+
+    await this.db.insert(auditEvents).values({
+      id: `aud_${crypto.randomUUID()}`,
+      workspaceId,
+      actorUserId,
+      action: 'dataset.coco.imported',
+      resourceType: 'project',
+      resourceId: projectId,
+      detailsJson: {
+        imported_assets: importedAssets,
+        staged_annotations: stagedAnnotations,
+        skipped_filenames: skippedFilenames,
+        verification_status: 'draft'
+      }
+    });
+
+    return {
+      imported_assets: importedAssets,
+      staged_annotations: stagedAnnotations,
+      verification_status: 'draft',
+      skipped_filenames: skippedFilenames,
+      skipped_annotations: skippedAnnotations
+    };
+  }
+
+  async assistAnnotationGrabCut(
+    asset: typeof mediaAssets.$inferSelect,
+    request: OpenCvGrabCutAssistRequest
+  ): Promise<OpenCvGrabCutAssistResponse> {
+    this.assertVerifiedOriginalReady(asset);
+    if (!this.perceptualHashRunner.grabCutPolygon) {
+      throw new AppError(
+        501,
+        'GRABCUT_NOT_AVAILABLE',
+        'OpenCV GrabCut assist runner is not configured in this worker environment'
+      );
+    }
+    const absPath = this.mediaStorage.resolveAbsolutePath(asset.storageKey);
+    const out = await this.perceptualHashRunner.grabCutPolygon(
+      absPath,
+      request.bbox,
+      request.iterations ?? 3
+    );
+    return {
+      polygon: out.polygon,
+      method: 'opencv_grabcut',
+      source_origin: 'model_prediction',
+      verification_status: 'draft',
+      disclaimer:
+        'OpenCV GrabCut contour suggestion is an unverified draft and must be reviewed and explicitly approved by a human before entering training snapshots.'
     };
   }
 

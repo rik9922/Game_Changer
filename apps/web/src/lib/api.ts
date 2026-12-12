@@ -15,6 +15,9 @@ import type {
   CalibrationProfileListResponse,
   CaptureSession,
   CaptureSessionListResponse,
+  CocoDatasetBundle,
+  CocoImportRequest,
+  CocoImportResponse,
   CreateAnalysisJobRequest,
   CreateAnnotationRequest,
   CreateAssetAnnotationRequest,
@@ -68,6 +71,8 @@ import type {
   NodeSummaryResponse,
   OfflineSyncBatchRequest,
   OfflineSyncBatchResponse,
+  OpenCvGrabCutAssistRequest,
+  OpenCvGrabCutAssistResponse,
   PairingSessionResponse,
   PatchAnnotationRequest,
   Project,
@@ -1285,6 +1290,41 @@ export async function verifyDatasetSnapshot(
 ): Promise<SnapshotIntegrityVerification> {
   const res = await requestJson<SnapshotIntegrityVerification>(
     `/api/v1/dataset-versions/${encodeURIComponent(versionId)}/verify-snapshot`
+  );
+  return res.data;
+}
+
+export async function exportDatasetVersionCoco(versionId: string): Promise<CocoDatasetBundle> {
+  const res = await requestJson<CocoDatasetBundle>(
+    `/api/v1/dataset-versions/${encodeURIComponent(versionId)}/export-coco`
+  );
+  return res.data;
+}
+
+export async function importCocoAnnotations(
+  projectId: string,
+  body: CocoImportRequest
+): Promise<CocoImportResponse> {
+  const res = await requestJson<CocoImportResponse>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/datasets/import-coco`,
+    {
+      method: 'POST',
+      body: JSON.stringify(body)
+    }
+  );
+  return res.data;
+}
+
+export async function grabCutAnnotationAssist(
+  assetId: string,
+  body: OpenCvGrabCutAssistRequest
+): Promise<OpenCvGrabCutAssistResponse> {
+  const res = await requestJson<OpenCvGrabCutAssistResponse>(
+    `/api/v1/assets/${encodeURIComponent(assetId)}/annotations/grabcut-assist`,
+    {
+      method: 'POST',
+      body: JSON.stringify(body)
+    }
   );
   return res.data;
 }

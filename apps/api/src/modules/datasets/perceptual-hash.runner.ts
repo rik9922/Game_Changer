@@ -13,8 +13,18 @@ export interface PerceptualHashResult {
   algorithm_version: string;
 }
 
+export interface GrabCutPolygonResult {
+  polygon: Array<{ x: number; y: number }>;
+  method: 'opencv_grabcut';
+}
+
 export interface PerceptualHashRunner {
   computeHashes(filePath: string): Promise<PerceptualHashResult>;
+  grabCutPolygon?(
+    filePath: string,
+    bbox: { x: number; y: number; width: number; height: number },
+    iterations?: number
+  ): Promise<GrabCutPolygonResult>;
 }
 
 function resolvePythonExecutable(repoRoot: string): string {
@@ -70,6 +80,61 @@ export class PythonPerceptualHashRunner implements PerceptualHashRunner {
       phash_hex: parsed.phash_hex,
       hsv_hist: parsed.hsv_hist,
       algorithm_version: parsed.algorithm_version
+    };
+  }
+
+  async grabCutPolygon(
+    filePath: string,
+    bbox: { x: number; y: number; width: number; height: number },
+    iterations = 3
+  ): Promise<GrabCutPolygonResult> {
+    const servicesDir = path.join(this.repoRoot, 'services');
+    const existingPyPath = process.env.PYTHONPATH;
+    const pythonPath = existingPyPath
+      ? `${servicesDir}${path.delimiter}${existingPyPath}`
+      : servicesDir;
+
+    const { stdout } = await execFileAsync(
+      this.pythonBin,
+      [
+        '-m',
+        'vision_worker.grabcut_assist',
+        '--input',
+        filePath,
+        '--x',
+        String(bbox.x),
+        '--y',
+        String(bbox.y),
+        '--width',
+        String(bbox.width),
+        '--height',
+        String(bbox.height),
+        '--iterations',
+        String(iterations)
+      ],
+      {
+        cwd: this.repoRoot,
+        env: {
+          ...process.env,
+          PYTHONPATH: pythonPath
+        },
+        timeout: 15_000,
+        maxBuffer: 1024 * 1024
+      }
+    );
+
+    const parsed = JSON.parse(stdout.trim()) as {
+      ok: boolean;
+      polygon?: Array<{ x: number; y: number }>;
+      method?: string;
+      error_message?: string;
+    };
+    if (!parsed.ok || !Array.isArray(parsed.polygon) || parsed.polygon.length < 3) {
+      throw new Error(parsed.error_message ?? 'OpenCV GrabCut assist failed to produce a polygon');
+    }
+    return {
+      polygon: parsed.polygon,
+      method: 'opencv_grabcut'
     };
   }
 }

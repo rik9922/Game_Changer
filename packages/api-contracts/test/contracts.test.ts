@@ -21,6 +21,9 @@ import {
   CalibrationProfileSchema,
   CaptureSessionListResponseSchema,
   CaptureSessionSchema,
+  CocoDatasetBundleSchema,
+  CocoImportRequestSchema,
+  CocoImportResponseSchema,
   CollabEventSchema,
   CreateAnalysisJobRequestSchema,
   CreateAnnotationRequestSchema,
@@ -70,6 +73,7 @@ import {
   NodeDiagnosticsResponseSchema,
   OfflineSyncBatchRequestSchema,
   OfflineSyncBatchResponseSchema,
+  OpenCvGrabCutAssistResponseSchema,
   PairingSessionResponseSchema,
   PatchAnnotationRequestSchema,
   QualityAssessmentSchema,
@@ -1868,6 +1872,58 @@ describe('api-contracts TypeBox schemas', () => {
           started_at: '2026-12-09T00:00:00.000Z',
           finished_at: null
         }
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(CocoDatasetBundleSchema, {
+        info: {
+          description: 'Camera Intelligence COCO 1.0 Export',
+          version: '1',
+          dataset_id: 'ds_1',
+          dataset_version_id: 'dver_1',
+          dataset_status: 'published',
+          snapshot_sha256: 'a'.repeat(64),
+          date_created: '2026-12-09T00:00:00.000Z'
+        },
+        licenses: [{ id: 1, name: 'Workspace Training Authorization' }],
+        categories: [{ id: 1, name: 'quartz' }],
+        images: [{ id: 1, file_name: 'sample.png', width: 640, height: 480 }],
+        annotations: [{ id: 1, image_id: 1, category_id: 1, bbox: [10, 20, 100, 80], area: 8000 }]
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(CocoImportRequestSchema, {
+        coco: {
+          categories: [{ id: 1, name: 'quartz' }],
+          images: [{ id: 1, file_name: 'sample.png', width: 640, height: 480 }],
+          annotations: [{ id: 1, image_id: 1, category_id: 1, bbox: [10, 20, 100, 80] }]
+        }
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(CocoImportResponseSchema, {
+        imported_assets: 1,
+        staged_annotations: 1,
+        verification_status: 'draft',
+        skipped_filenames: [],
+        skipped_annotations: 0
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(OpenCvGrabCutAssistResponseSchema, {
+        polygon: [
+          { x: 10, y: 10 },
+          { x: 50, y: 10 },
+          { x: 50, y: 50 }
+        ],
+        method: 'opencv_grabcut',
+        source_origin: 'model_prediction',
+        verification_status: 'draft',
+        disclaimer: 'GrabCut suggestion requires human verification.'
       })
     ).toBe(true);
   });

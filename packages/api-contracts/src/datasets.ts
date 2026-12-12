@@ -1,4 +1,5 @@
 import { type Static, Type } from '@sinclair/typebox';
+import { Point2DSchema } from './calibration.js';
 
 export const AuthorizationScopeTypeSchema = Type.Union([
   Type.Literal('asset'),
@@ -366,3 +367,100 @@ export const SnapshotIntegrityVerificationSchema = Type.Object({
   withdrawn_asset_count: Type.Integer({ minimum: 0 })
 });
 export type SnapshotIntegrityVerification = Static<typeof SnapshotIntegrityVerificationSchema>;
+
+export const CocoCategorySchema = Type.Object({
+  id: Type.Integer({ minimum: 1 }),
+  name: Type.String({ minLength: 1 }),
+  supercategory: Type.Optional(Type.String())
+});
+export type CocoCategory = Static<typeof CocoCategorySchema>;
+
+export const CocoImageSchema = Type.Object({
+  id: Type.Integer({ minimum: 1 }),
+  file_name: Type.String({ minLength: 1 }),
+  width: Type.Integer({ minimum: 1 }),
+  height: Type.Integer({ minimum: 1 }),
+  asset_id: Type.Optional(Type.String()),
+  asset_sha256: Type.Optional(Type.String()),
+  split: Type.Optional(DatasetSplitSchema),
+  acquisition_group_key: Type.Optional(Type.String())
+});
+export type CocoImage = Static<typeof CocoImageSchema>;
+
+export const CocoAnnotationSchema = Type.Object({
+  id: Type.Integer({ minimum: 1 }),
+  image_id: Type.Integer({ minimum: 1 }),
+  category_id: Type.Integer({ minimum: 1 }),
+  bbox: Type.Optional(Type.Array(Type.Number(), { minItems: 4, maxItems: 4 })),
+  segmentation: Type.Optional(Type.Array(Type.Array(Type.Number()))),
+  keypoints: Type.Optional(Type.Array(Type.Number())),
+  area: Type.Optional(Type.Number({ minimum: 0 })),
+  iscrowd: Type.Optional(Type.Union([Type.Literal(0), Type.Literal(1)])),
+  annotation_version_id: Type.Optional(Type.String()),
+  source_origin: Type.Optional(AnnotationSourceOriginSchema)
+});
+export type CocoAnnotation = Static<typeof CocoAnnotationSchema>;
+
+export const CocoDatasetBundleSchema = Type.Object({
+  info: Type.Object({
+    description: Type.String(),
+    version: Type.String(),
+    dataset_id: Type.String(),
+    dataset_version_id: Type.String(),
+    dataset_status: DatasetVersionStatusSchema,
+    snapshot_sha256: Type.Union([Type.String(), Type.Null()]),
+    date_created: Type.String()
+  }),
+  licenses: Type.Array(
+    Type.Object({
+      id: Type.Integer({ minimum: 1 }),
+      name: Type.String(),
+      url: Type.Optional(Type.String())
+    })
+  ),
+  categories: Type.Array(CocoCategorySchema),
+  images: Type.Array(CocoImageSchema),
+  annotations: Type.Array(CocoAnnotationSchema)
+});
+export type CocoDatasetBundle = Static<typeof CocoDatasetBundleSchema>;
+
+export const CocoImportRequestSchema = Type.Object({
+  coco: Type.Object({
+    categories: Type.Array(CocoCategorySchema, { minItems: 1, maxItems: 500 }),
+    images: Type.Array(CocoImageSchema, { minItems: 1, maxItems: 5000 }),
+    annotations: Type.Array(CocoAnnotationSchema, { maxItems: 50000 })
+  }),
+  source_origin: Type.Optional(
+    Type.Union([Type.Literal('human'), Type.Literal('model_prediction')])
+  )
+});
+export type CocoImportRequest = Static<typeof CocoImportRequestSchema>;
+
+export const CocoImportResponseSchema = Type.Object({
+  imported_assets: Type.Integer({ minimum: 0 }),
+  staged_annotations: Type.Integer({ minimum: 0 }),
+  verification_status: Type.Literal('draft'),
+  skipped_filenames: Type.Array(Type.String()),
+  skipped_annotations: Type.Integer({ minimum: 0 })
+});
+export type CocoImportResponse = Static<typeof CocoImportResponseSchema>;
+
+export const OpenCvGrabCutAssistRequestSchema = Type.Object({
+  bbox: Type.Object({
+    x: Type.Number({ minimum: 0 }),
+    y: Type.Number({ minimum: 0 }),
+    width: Type.Number({ exclusiveMinimum: 0 }),
+    height: Type.Number({ exclusiveMinimum: 0 })
+  }),
+  iterations: Type.Optional(Type.Integer({ minimum: 1, maximum: 10 }))
+});
+export type OpenCvGrabCutAssistRequest = Static<typeof OpenCvGrabCutAssistRequestSchema>;
+
+export const OpenCvGrabCutAssistResponseSchema = Type.Object({
+  polygon: Type.Array(Point2DSchema, { minItems: 3 }),
+  method: Type.Literal('opencv_grabcut'),
+  source_origin: Type.Literal('model_prediction'),
+  verification_status: Type.Literal('draft'),
+  disclaimer: Type.String()
+});
+export type OpenCvGrabCutAssistResponse = Static<typeof OpenCvGrabCutAssistResponseSchema>;
