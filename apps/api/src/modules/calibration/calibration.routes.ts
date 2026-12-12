@@ -37,6 +37,7 @@ import { canCreateProject } from '../workspaces/workspaces.policy.js';
 import { normalizeRole, requireWorkspaceMembership } from '../workspaces/workspaces.routes.js';
 import {
   CalibrationValidationError,
+  assessCalibrationProfileDrift,
   computeServerMeasurement,
   validateAndNormalizeCalibrationParameters
 } from './calibration.math.js';
@@ -93,6 +94,7 @@ function serializeProfile(row: typeof calibrationProfiles.$inferSelect) {
     valid_from: row.validFrom.toISOString(),
     valid_until: row.validUntil ? row.validUntil.toISOString() : null,
     status: row.status as CalibrationStatus,
+    drift_assessment: assessCalibrationProfileDrift(row),
     created_by: row.createdBy,
     created_at: row.createdAt.toISOString(),
     revoked_at: row.revokedAt ? row.revokedAt.toISOString() : null

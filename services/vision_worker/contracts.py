@@ -41,6 +41,7 @@ class DeployedModelSpec(BaseModel):
     model_signature_status: str
     framework: str
     architecture: str | None = None
+    abstention_threshold: float | None = None
 
 
 class TaskPackModelArtifactRef(BaseModel):

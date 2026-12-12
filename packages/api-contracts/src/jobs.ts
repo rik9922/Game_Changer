@@ -119,7 +119,8 @@ export const WorkerDeployedModelSpecSchema = Type.Object({
   model_sha256: Type.String(),
   model_signature_status: Type.String(),
   framework: Type.String(),
-  architecture: Type.Union([Type.String(), Type.Null()])
+  architecture: Type.Union([Type.String(), Type.Null()]),
+  abstention_threshold: Type.Optional(Type.Union([Type.Number(), Type.Null()]))
 });
 
 export const WorkerTaskPackModelArtifactRefSchema = Type.Object({

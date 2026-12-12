@@ -250,16 +250,28 @@ class VisionWorker:
                 err_code = msg.split(":", 1)[0] if ":" in msg else "DEPLOYED_PREDICT_FAILED"
                 raise ProcessingError(err_code, msg, retryable=False) from exc
 
+        threshold = getattr(spec, "abstention_threshold", None)
+        conf_val = float(pred["confidence"])
+        abstained = threshold is not None and conf_val < float(threshold)
+        abstention_reasons = (
+            [f"CONFIDENCE_BELOW_THRESHOLD: {conf_val:.3f} < {float(threshold):.3f}"]
+            if abstained and threshold is not None
+            else []
+        )
+
         result = AnalysisResultEnvelope(
             schema_version="1.0",
-            status="complete",
+            status="insufficient_evidence" if abstained else "complete",
             payload={
                 "summary": {
-                    "predicted_label": pred["predicted_label"],
+                    "predicted_label": None if abstained else pred["predicted_label"],
                     "confidence": pred["confidence"],
                     "classes": pred["classes"],
                 },
                 "probabilities": pred["probabilities"],
+                "abstained": abstained,
+                "abstention_reasons": abstention_reasons,
+                **({"abstention_threshold": float(threshold)} if threshold is not None else {}),
             },
             quality={"deployed_model_verified": True},
             limitations=["Classical feature-vector trained model classification output."],

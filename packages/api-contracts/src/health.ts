@@ -72,6 +72,11 @@ export const NodeDiagnosticsResponseSchema = Type.Object({
     status: WorkerHeartbeatStatusSchema,
     age_ms: Type.Optional(Type.Number())
   }),
+  security_policy: Type.Optional(
+    Type.Object({
+      require_signed_model_deployments: Type.Boolean()
+    })
+  ),
   timestamp: Type.String({ format: 'date-time' })
 });
 

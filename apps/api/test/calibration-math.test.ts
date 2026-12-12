@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CalibrationValidationError,
   applyHomography,
+  assessCalibrationProfileDrift,
   computeAngleDeg,
   computePixelDistance,
   computePolygonArea,
@@ -211,5 +212,56 @@ describe('P09 calibration math engine', () => {
         { x: 1, y: 1 }
       )
     ).toThrow(CalibrationValidationError);
+  });
+
+  it('assesses calibration drift, recalibration age, and expiry accurately (P29)', () => {
+    const now = new Date('2026-12-12T12:00:00.000Z');
+    const healthy = assessCalibrationProfileDrift(
+      {
+        status: 'active',
+        validFrom: new Date('2026-12-10T12:00:00.000Z'),
+        validUntil: new Date('2027-02-01T00:00:00.000Z'),
+        parametersJson: { reprojection_error_px: 0.12, rms_residual_mm: 0.08 }
+      },
+      now
+    );
+    expect(healthy.drift_status).toBe('healthy');
+    expect(healthy.recalibration_recommended).toBe(false);
+
+    const aged = assessCalibrationProfileDrift(
+      {
+        status: 'active',
+        validFrom: new Date('2026-10-15T12:00:00.000Z'),
+        validUntil: null,
+        parametersJson: { pixels_per_mm: 12.5 }
+      },
+      now
+    );
+    expect(aged.drift_status).toBe('recalibration_due');
+    expect(aged.recalibration_recommended).toBe(true);
+
+    const highResidual = assessCalibrationProfileDrift(
+      {
+        status: 'active',
+        validFrom: new Date('2026-12-11T12:00:00.000Z'),
+        validUntil: null,
+        parametersJson: { reprojection_error_px: 0.85, max_reprojection_error_px: 1.0 }
+      },
+      now
+    );
+    expect(highResidual.drift_status).toBe('drift_warning');
+    expect(highResidual.recalibration_recommended).toBe(true);
+
+    const expired = assessCalibrationProfileDrift(
+      {
+        status: 'active',
+        validFrom: new Date('2026-11-01T12:00:00.000Z'),
+        validUntil: new Date('2026-12-01T00:00:00.000Z'),
+        parametersJson: {}
+      },
+      now
+    );
+    expect(expired.drift_status).toBe('expired');
+    expect(expired.recalibration_recommended).toBe(true);
   });
 });

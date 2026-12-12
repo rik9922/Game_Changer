@@ -31,6 +31,9 @@ export const CreateModelDeploymentRequestSchema = Type.Object({
   task_pack_id: Type.String({ minLength: 1 }),
   task_pack_version_id: Type.String({ minLength: 1 }),
   model_artifact_id: Type.String({ minLength: 1 }),
+  abstention_threshold: Type.Optional(
+    Type.Union([Type.Number({ minimum: 0, maximum: 1 }), Type.Null()])
+  ),
   rationale: Type.String({ minLength: 3, maxLength: 1000 })
 });
 export type CreateModelDeploymentRequest = Static<typeof CreateModelDeploymentRequestSchema>;
@@ -53,6 +56,7 @@ export const ModelDeploymentSchema = Type.Object({
   validated_input_spec: Type.Record(Type.String(), Type.Unknown()),
   validated_output_spec: Type.Record(Type.String(), Type.Unknown()),
   compatibility_check: Type.Record(Type.String(), Type.Unknown()),
+  abstention_threshold: Type.Optional(Type.Union([Type.Number(), Type.Null()])),
   status: DeploymentStatusSchema,
   previous_deployment_id: Type.Union([Type.String(), Type.Null()]),
   deployed_by_user_id: Type.String(),

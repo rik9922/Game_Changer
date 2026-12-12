@@ -56,6 +56,22 @@ export const CreateCalibrationProfileRequestSchema = Type.Object({
 });
 export type CreateCalibrationProfileRequest = Static<typeof CreateCalibrationProfileRequestSchema>;
 
+export const CalibrationDriftStatusSchema = Type.Union([
+  Type.Literal('healthy'),
+  Type.Literal('recalibration_due'),
+  Type.Literal('drift_warning'),
+  Type.Literal('expired')
+]);
+export type CalibrationDriftStatus = Static<typeof CalibrationDriftStatusSchema>;
+
+export const CalibrationDriftAssessmentSchema = Type.Object({
+  drift_status: CalibrationDriftStatusSchema,
+  recalibration_recommended: Type.Boolean(),
+  age_days: Type.Number(),
+  alerts: Type.Array(Type.String())
+});
+export type CalibrationDriftAssessment = Static<typeof CalibrationDriftAssessmentSchema>;
+
 export const CalibrationProfileSchema = Type.Object({
   id: Type.String(),
   workspace_id: Type.String(),
@@ -72,6 +88,7 @@ export const CalibrationProfileSchema = Type.Object({
   valid_from: Type.String(),
   valid_until: Type.Union([Type.String(), Type.Null()]),
   status: CalibrationStatusSchema,
+  drift_assessment: Type.Optional(CalibrationDriftAssessmentSchema),
   created_by: Type.String(),
   created_at: Type.String(),
   revoked_at: Type.Union([Type.String(), Type.Null()])

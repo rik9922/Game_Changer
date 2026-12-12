@@ -205,6 +205,9 @@ export const healthRoutes: FastifyPluginAsync<HealthRoutesOptions> = async (fast
           status: worker.status,
           ...(worker.ageMs !== undefined ? { age_ms: worker.ageMs } : {})
         },
+        security_policy: {
+          require_signed_model_deployments: process.env.REQUIRE_SIGNED_MODEL_DEPLOYMENTS === 'true'
+        },
         timestamp: new Date().toISOString()
       };
     }

@@ -60,6 +60,7 @@ export function DeploymentsLineagePanel({
   const [deployRationale, setDeployRationale] = useState(
     'Bind approved model version to exact Task Pack version.'
   );
+  const [abstentionThresholdInput, setAbstentionThresholdInput] = useState('0.60');
   const [rollbackTargetByDep, setRollbackTargetByDep] = useState<Record<string, string>>({});
 
   const [selectedAssetId, setSelectedAssetId] = useState('');
@@ -178,11 +179,17 @@ export function DeploymentsLineagePanel({
     setError(null);
     setNotice(null);
     try {
+      const parsedThreshold = abstentionThresholdInput.trim()
+        ? Number(abstentionThresholdInput.trim())
+        : null;
       const res = await deployModelToTaskPack({
         workspace_id: scopeToWorkspace ? workspaceId : null,
         task_pack_id: selectedTaskPackId,
         task_pack_version_id: selectedTaskPackVersionId,
         model_artifact_id: selectedModelId,
+        ...(parsedThreshold !== null && Number.isFinite(parsedThreshold)
+          ? { abstention_threshold: Math.max(0, Math.min(1, parsedThreshold)) }
+          : {}),
         rationale: deployRationale.trim() || 'Promoted model to Task Pack.'
       });
       setNotice(
@@ -482,6 +489,21 @@ export function DeploymentsLineagePanel({
                 </select>
               </label>
 
+              <label>
+                <span className="small">Abstention Threshold (0–1)</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={abstentionThresholdInput}
+                  onChange={(e) => setAbstentionThresholdInput(e.target.value)}
+                  disabled={!canAdmin || busy}
+                  style={{ width: '7rem' }}
+                  data-testid="deploy-abstention-threshold"
+                />
+              </label>
+
               <label style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
                 <input
                   type="checkbox"
@@ -536,6 +558,11 @@ export function DeploymentsLineagePanel({
                     <tr key={d.id} data-testid={`deployment-row-${d.id}`}>
                       <td>
                         <span className="badge">{d.status}</span>
+                        {typeof d.abstention_threshold === 'number' && (
+                          <div className="muted small">
+                            abstain &lt; {d.abstention_threshold.toFixed(2)}
+                          </div>
+                        )}
                       </td>
                       <td>
                         <code>{d.task_pack_id}</code>

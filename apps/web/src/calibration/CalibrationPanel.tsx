@@ -442,11 +442,26 @@ export function CalibrationPanel({
                 <strong>{profile.name}</strong>{' '}
                 <span className={`badge ${profile.status === 'active' ? 'ok' : 'warn'}`}>
                   {profile.status} · v{profile.version}
-                </span>
+                </span>{' '}
+                {profile.drift_assessment && (
+                  <span
+                    className={`badge ${
+                      profile.drift_assessment.drift_status === 'healthy' ? 'ok' : 'warn'
+                    }`}
+                    data-testid={`calibration-drift-${profile.id}`}
+                  >
+                    {profile.drift_assessment.drift_status} ({profile.drift_assessment.age_days}d)
+                  </span>
+                )}
                 <div className="muted small">
                   <code>{profile.id}</code> · {profile.method} · {profile.camera_mode} ·{' '}
                   {formatScaleSummary(profile)}
                 </div>
+                {profile.drift_assessment && profile.drift_assessment.alerts.length > 0 && (
+                  <output className="muted small" style={{ display: 'block' }}>
+                    Alert: {profile.drift_assessment.alerts.join(' ')}
+                  </output>
+                )}
               </div>
               {canManage && profile.status === 'active' && (
                 <button

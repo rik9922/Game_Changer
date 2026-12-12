@@ -55,6 +55,10 @@ function serializeDeployment(row: typeof modelDeployments.$inferSelect): ModelDe
     validated_input_spec: row.validatedInputSpecJson ?? {},
     validated_output_spec: row.validatedOutputSpecJson ?? {},
     compatibility_check: row.compatibilityCheckJson ?? {},
+    abstention_threshold:
+      typeof row.compatibilityCheckJson?.abstention_threshold === 'number'
+        ? row.compatibilityCheckJson.abstention_threshold
+        : null,
     status: row.status as ModelDeployment['status'],
     previous_deployment_id: row.previousDeploymentId,
     deployed_by_user_id: row.deployedByUserId,
@@ -439,7 +443,12 @@ export class DeploymentsService {
           modelSha256: modelRow.sha256,
           validatedInputSpecJson: modelRow.inputSpecJson ?? {},
           validatedOutputSpecJson: modelRow.outputSpecJson ?? {},
-          compatibilityCheckJson: { compatible: true, checked_at: new Date().toISOString() },
+          compatibilityCheckJson: {
+            compatible: true,
+            checked_at: new Date().toISOString(),
+            abstention_threshold:
+              typeof input.abstention_threshold === 'number' ? input.abstention_threshold : null
+          },
           status: 'active',
           previousDeploymentId: prior?.id ?? null,
           deployedByUserId: actorUserId,
@@ -735,7 +744,11 @@ export class DeploymentsService {
         model_sha256: activeDep.modelSha256,
         model_signature_status: integrity.signature_status,
         framework: modelRow.framework,
-        architecture: modelRow.architecture
+        architecture: modelRow.architecture,
+        abstention_threshold:
+          typeof activeDep.compatibilityCheckJson?.abstention_threshold === 'number'
+            ? activeDep.compatibilityCheckJson.abstention_threshold
+            : null
       }
     };
   }
@@ -839,19 +852,33 @@ export class DeploymentsService {
         imagePath
       );
 
+      const abstentionThreshold =
+        typeof activeDep.compatibilityCheckJson?.abstention_threshold === 'number'
+          ? activeDep.compatibilityCheckJson.abstention_threshold
+          : null;
+      const shouldAbstain = abstentionThreshold !== null && pred.confidence < abstentionThreshold;
+      const abstentionReasons = shouldAbstain
+        ? [
+            `CONFIDENCE_BELOW_THRESHOLD: ${pred.confidence.toFixed(3)} < ${abstentionThreshold.toFixed(3)}`
+          ]
+        : [];
+
       const completed = await this.jobService.completeJob(jobRow.id, {
         worker_id: workerId,
         lease_token: claimed.lease_token,
         result: {
           schema_version: '1.0',
-          status: 'complete',
+          status: shouldAbstain ? 'insufficient_evidence' : 'complete',
           payload: {
             summary: {
-              predicted_label: pred.predicted_label,
+              predicted_label: shouldAbstain ? null : pred.predicted_label,
               confidence: pred.confidence,
               classes: pred.classes
             },
-            probabilities: pred.probabilities
+            probabilities: pred.probabilities,
+            abstained: shouldAbstain,
+            abstention_reasons: abstentionReasons,
+            ...(abstentionThreshold !== null ? { abstention_threshold: abstentionThreshold } : {})
           },
           quality: {
             all_source_media_verified: classifyAssetVerification(asset) === 'verified'

@@ -1057,4 +1057,80 @@ describe('P19 Model Governance, Exact Deployments, Live Inference & Lineage inte
     expect(failedJob.state).toBe('failed');
     expect(failedJob.error_code).toBe('ARTIFACT_CHECKSUM_MISMATCH');
   });
+
+  it('enforces calibrated confidence abstention_threshold on deployed inference (P29)', async () => {
+    await seedUser('p29-abstain@local.dev', 'abstain-pass-123', 'AbstainOwner');
+    const auth = await loginAs(app, 'p29-abstain@local.dev', 'abstain-pass-123');
+    const ctx = await setupProjectDatasetAndTrainModel(app, auth);
+    const trained = await trainModelLocally(
+      app,
+      auth,
+      ctx.projectId,
+      ctx.dverId,
+      42,
+      'abstain-clf'
+    );
+
+    await app.inject({
+      method: 'POST',
+      url: `/api/v1/trained-models/${trained.model.id}/lifecycle`,
+      headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+      payload: { decision: 'approve', rationale: 'Approve model for P29 abstention test' }
+    });
+
+    // Deploy with strict 0.999999 confidence threshold -> forces abstention on lower confidence
+    const strictDepRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/model-deployments',
+      headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+      payload: {
+        workspace_id: ctx.wsId,
+        task_pack_id: 'baseline-inspection',
+        task_pack_version_id: ctx.baselinePackVer.id,
+        model_artifact_id: trained.model.id,
+        abstention_threshold: 0.999999,
+        rationale: 'Enforce strict abstention threshold'
+      }
+    });
+    expect(strictDepRes.statusCode).toBe(201);
+    expect(
+      strictDepRes.json<{ deployment: { abstention_threshold: number | null } }>().deployment
+        .abstention_threshold
+    ).toBe(0.999999);
+
+    const jobId = await app
+      .inject({
+        method: 'POST',
+        url: `/api/v1/projects/${ctx.projectId}/analysis-jobs`,
+        headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+        payload: {
+          task_pack_id: 'baseline-inspection',
+          task_pack_version: ctx.baselinePackVer.version,
+          input_asset_ids: [ctx.assets[0]!.id]
+        }
+      })
+      .then((r) => r.json<{ id: string }>().id);
+
+    const execRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/analysis-jobs/${jobId}/run-deployed`,
+      headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+      payload: {}
+    });
+    expect(execRes.statusCode).toBe(200);
+    const body = execRes.json<{
+      result: {
+        status: string;
+        payload: {
+          abstained?: boolean;
+          abstention_reasons?: string[];
+          summary?: { predicted_label?: string | null; confidence?: number };
+        };
+      };
+    }>();
+    expect(body.result.status).toBe('insufficient_evidence');
+    expect(body.result.payload.abstained).toBe(true);
+    expect(body.result.payload.summary?.predicted_label).toBeNull();
+    expect((body.result.payload.abstention_reasons ?? []).length).toBeGreaterThan(0);
+  });
 });

@@ -802,3 +802,72 @@ export function computeServerMeasurement(
     warnings
   };
 }
+
+export interface CalibrationDriftAssessmentResult {
+  drift_status: 'healthy' | 'recalibration_due' | 'drift_warning' | 'expired';
+  recalibration_recommended: boolean;
+  age_days: number;
+  alerts: string[];
+}
+
+export function assessCalibrationProfileDrift(
+  profile: {
+    status: string;
+    validFrom: Date;
+    validUntil: Date | null;
+    parametersJson: Record<string, unknown>;
+  },
+  now = new Date()
+): CalibrationDriftAssessmentResult {
+  const ageDays = Math.max(
+    0,
+    Number(((now.getTime() - profile.validFrom.getTime()) / (24 * 60 * 60 * 1000)).toFixed(2))
+  );
+  const alerts: string[] = [];
+  let driftStatus: CalibrationDriftAssessmentResult['drift_status'] = 'healthy';
+
+  if (profile.validUntil && profile.validUntil.getTime() <= now.getTime()) {
+    driftStatus = 'expired';
+    alerts.push(`Calibration profile expired on ${profile.validUntil.toISOString()}.`);
+  } else {
+    const reproj = profile.parametersJson.reprojection_error_px;
+    const residualMm = profile.parametersJson.rms_residual_mm;
+    const maxReproj = profile.parametersJson.max_reprojection_error_px;
+    const maxReprojLimit = isFiniteNumber(maxReproj) ? maxReproj : 1.0;
+
+    if (isFiniteNumber(reproj) && reproj >= maxReprojLimit * 0.75) {
+      driftStatus = 'drift_warning';
+      alerts.push(
+        `Reprojection error (${reproj.toFixed(3)} px) exceeds 75% of tolerance (${maxReprojLimit} px).`
+      );
+    }
+    if (isFiniteNumber(residualMm) && residualMm >= 0.5) {
+      driftStatus = 'drift_warning';
+      alerts.push(
+        `Planar homography RMS residual (${residualMm.toFixed(3)} mm) is elevated (>= 0.500 mm).`
+      );
+    }
+
+    if (profile.status === 'active') {
+      if (ageDays > 30) {
+        if (driftStatus === 'healthy') driftStatus = 'recalibration_due';
+        alerts.push(`Calibration age (${ageDays.toFixed(1)} days) exceeds 30-day schedule.`);
+      }
+      if (profile.validUntil) {
+        const daysRemaining =
+          (profile.validUntil.getTime() - now.getTime()) / (24 * 60 * 60 * 1000);
+        if (daysRemaining > 0 && daysRemaining <= 7) {
+          if (driftStatus === 'healthy') driftStatus = 'recalibration_due';
+          alerts.push(`Calibration expires in ${daysRemaining.toFixed(1)} days.`);
+        }
+      }
+    }
+  }
+
+  return {
+    drift_status: driftStatus,
+    recalibration_recommended: profile.status === 'active' && driftStatus !== 'healthy',
+    age_days: ageDays,
+    alerts
+  };
+}
