@@ -1,4 +1,5 @@
 import {
+  AdminDiagnosticsTracesResponseSchema,
   type CheckResult,
   ErrorEnvelopeSchema,
   HealthLiveResponseSchema,
@@ -7,16 +8,26 @@ import {
   NodeSummaryResponseSchema
 } from '@camera-intel/api-contracts';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
+import { Type } from '@sinclair/typebox';
+import { and, eq } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
+import { AppError } from '../../common/errors.js';
 import type { AppConfig } from '../../config/env.js';
+import type { AppDb } from '../../db/client.js';
 import { getMigrationStatus } from '../../db/migrations.js';
+import { memberships } from '../../db/schema.js';
+import type { LocalTraceSink } from '../../runtime/trace-sink.js';
 import { readWorkerHeartbeat } from '../../runtime/worker-heartbeat.js';
 import type { MediaStorageAdapter } from '../../storage/media-storage.js';
+import { getAuthContext } from '../auth/auth.plugin.js';
+import { normalizeRole } from '../workspaces/workspaces.routes.js';
 
 export interface HealthRoutesOptions {
   config: AppConfig;
   pool: Pool;
+  db?: AppDb;
+  traceSink?: LocalTraceSink;
   mediaStorage: MediaStorageAdapter;
   requireAuth: (request: FastifyRequest) => Promise<void>;
 }
@@ -210,6 +221,63 @@ export const healthRoutes: FastifyPluginAsync<HealthRoutesOptions> = async (fast
         },
         timestamp: new Date().toISOString()
       };
+    }
+  );
+
+  app.get(
+    '/api/v1/admin/diagnostics/traces',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        querystring: Type.Object({
+          correlation_id: Type.Optional(Type.String({ maxLength: 200 })),
+          job_id: Type.Optional(Type.String({ maxLength: 200 })),
+          limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 500 }))
+        }),
+        response: {
+          200: AdminDiagnosticsTracesResponseSchema,
+          401: ErrorEnvelopeSchema,
+          403: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      if (opts.db) {
+        const rows = await opts.db
+          .select({ role: memberships.role })
+          .from(memberships)
+          .where(and(eq(memberships.userId, auth.user.id), eq(memberships.status, 'active')));
+        const isAdminOrOwner = rows.some((r) => {
+          const role = normalizeRole(r.role);
+          return role === 'owner' || role === 'admin';
+        });
+        if (!isAdminOrOwner) {
+          throw new AppError(
+            403,
+            'FORBIDDEN',
+            'Only workspace owners or admins can inspect diagnostic traces'
+          );
+        }
+      }
+
+      if (!opts.traceSink) {
+        return {
+          retention_policy: {
+            max_days: 7,
+            max_bytes: 100 * 1024 * 1024,
+            current_bytes: 0,
+            span_count: 0
+          },
+          spans: []
+        };
+      }
+
+      return opts.traceSink.query({
+        correlationId: request.query.correlation_id,
+        jobId: request.query.job_id,
+        limit: request.query.limit
+      });
     }
   );
 };

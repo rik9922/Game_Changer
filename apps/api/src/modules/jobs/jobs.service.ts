@@ -704,6 +704,17 @@ export class JobOrchestrationService {
     targetJobId?: string
   ): Promise<WorkerClaimedJob | null> {
     await this.reclaimExpiredAndPromoteDue();
+    // Avoid acquiring heavy_compute_slot_0 on empty queue polls so on-demand local training isn't falsely blocked
+    if (!targetJobId) {
+      const anyReady = await this.db.execute<{ id: string }>(sql`
+        SELECT 1 AS id FROM analysis_jobs
+        WHERE state = 'queued' AND next_run_at <= NOW()
+        LIMIT 1
+      `);
+      if (anyReady.rows.length === 0) {
+        return null;
+      }
+    }
     const safeLeaseSeconds = Math.max(1, Math.floor(leaseSeconds));
     const leaseToken = `lease_${crypto.randomUUID()}`;
 

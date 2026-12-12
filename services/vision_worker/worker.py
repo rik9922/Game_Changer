@@ -19,6 +19,7 @@ from vision_worker.contracts import (
     TaskPackModelArtifactRef,
     WorkerHeartbeatSnapshot,
 )
+from vision_worker.otel_traces import init_worker_tracing
 from vision_worker.processors import ProcessingError, dispatch_task_pack, get_process_rss_mb
 from vision_worker.runtime_providers import ModelCache, detect_runtime_capabilities
 from vision_worker.training_engine import predict_with_weights
@@ -46,6 +47,7 @@ class VisionWorker:
             idle_ttl_seconds=config.model_idle_unload_seconds,
         )
         self._caps = detect_runtime_capabilities()
+        self._tracer, self._tracer_provider = init_worker_tracing(config.var_root)
         self._stop_requested = False
 
     def request_stop(self) -> None:
@@ -70,11 +72,31 @@ class VisionWorker:
 
     def _execute_claim(self, claim: ClaimEnvelope) -> str:
         job = claim.job
-        lease_token = claim.lease_token
         started_at = time.monotonic()
         effective_timeout = min(self.config.max_job_timeout_seconds, max(5, job.timeout_seconds))
 
         self.write_heartbeat(active_job_id=job.id)
+        with self._tracer.start_as_current_span("vision_worker.job.execute") as span:
+            span.set_attribute("job_id", job.id)
+            span.set_attribute("correlation_id", job.id)
+            span.set_attribute("worker_id", self.config.worker_id)
+            span.set_attribute("task_pack_id", job.task_pack_id)
+            try:
+                status = self._execute_claim_inner(claim, started_at, effective_timeout)
+                span.set_attribute("outcome", status)
+                return status
+            finally:
+                with contextlib.suppress(Exception):
+                    self._tracer_provider.force_flush()
+
+    def _execute_claim_inner(
+        self,
+        claim: ClaimEnvelope,
+        started_at: float,
+        effective_timeout: float,
+    ) -> str:
+        job = claim.job
+        lease_token = claim.lease_token
         try:
             # Memory safety guard before loading heavy image arrays
             rss_mb = get_process_rss_mb()

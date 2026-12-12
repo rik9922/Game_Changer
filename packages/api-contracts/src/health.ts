@@ -80,6 +80,32 @@ export const NodeDiagnosticsResponseSchema = Type.Object({
   timestamp: Type.String({ format: 'date-time' })
 });
 
+export const AdminTraceSpanSchema = Type.Object({
+  trace_id: Type.String(),
+  span_id: Type.String(),
+  parent_span_id: Type.Union([Type.String(), Type.Null()]),
+  service: Type.String(),
+  span_name: Type.String(),
+  correlation_id: Type.Union([Type.String(), Type.Null()]),
+  job_id: Type.Union([Type.String(), Type.Null()]),
+  status: Type.String(),
+  duration_ms: Type.Number(),
+  attributes: Type.Record(Type.String(), Type.Unknown()),
+  timestamp: Type.String({ format: 'date-time' })
+});
+export type AdminTraceSpan = Static<typeof AdminTraceSpanSchema>;
+
+export const AdminDiagnosticsTracesResponseSchema = Type.Object({
+  retention_policy: Type.Object({
+    max_days: Type.Integer(),
+    max_bytes: Type.Integer(),
+    current_bytes: Type.Integer(),
+    span_count: Type.Integer()
+  }),
+  spans: Type.Array(AdminTraceSpanSchema)
+});
+export type AdminDiagnosticsTracesResponse = Static<typeof AdminDiagnosticsTracesResponseSchema>;
+
 export type CheckResult = Static<typeof CheckResultSchema>;
 export type HealthLiveResponse = Static<typeof HealthLiveResponseSchema>;
 export type HealthReadyResponse = Static<typeof HealthReadyResponseSchema>;

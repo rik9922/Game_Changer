@@ -1,7 +1,7 @@
 # Dependency, Software, Dataset & Model-Weight Licence Audit (`v0.1.0`)
 
 **Generated from lockfile & active virtual environment:** `docs/release/SBOM.cdx.json`  
-**Total Inventoried Components:** **274** (`211` npm + `63` Python)  
+**Total Inventoried Components:** **286** (`223` npm + `63` Python)  
 **Zero-Budget / Licence Compliance Summary:**
 - **GPL / AGPL / Non-Commercial (NC) flags in scanned npm licenses:** `0`
 - **GPL / AGPL / Non-Commercial (NC) flags in scanned Python licenses:** `0`
@@ -33,6 +33,8 @@
 | `@fastify/type-provider-typebox` | `5.2.0` | MIT |
 | `@fastify/websocket` | `11.3.8` | MIT |
 | `@sinclair/typebox` | `0.34.52` | MIT |
+| `@tanstack/react-query` | `5.108.7` | MIT |
+| `@tanstack/react-router` | `1.171.0` | MIT |
 | `@types/node` | `22.20.7` | MIT |
 | `@types/pg` | `8.23.1` | MIT |
 | `@types/react-dom` | `19.3.0` | MIT |
@@ -70,4 +72,4 @@
 
 ## 4. Full Machine-Readable Inventory
 
-See the CycloneDX 1.5 SBOM at `docs/release/SBOM.cdx.json` covering all `274` resolved packages.
+See the CycloneDX 1.5 SBOM at `docs/release/SBOM.cdx.json` covering all `286` resolved packages.

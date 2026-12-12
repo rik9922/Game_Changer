@@ -7,6 +7,7 @@ if (!FormatRegistry.Has('date-time')) {
 }
 import {
   AddWorkspaceMemberRequestSchema,
+  AdminDiagnosticsTracesResponseSchema,
   AnalysisJobListResponseSchema,
   AnalysisJobSchema,
   AnalysisResultSchema,
@@ -215,6 +216,32 @@ describe('api-contracts TypeBox schemas', () => {
         worker: { status: 'bogus' }
       })
     ).toBe(false);
+
+    expect(
+      Value.Check(AdminDiagnosticsTracesResponseSchema, {
+        retention_policy: {
+          max_days: 7,
+          max_bytes: 104857600,
+          current_bytes: 512,
+          span_count: 1
+        },
+        spans: [
+          {
+            trace_id: 'trc_1',
+            span_id: 'spn_1',
+            parent_span_id: null,
+            service: 'api',
+            span_name: 'POST /api/v1/worker/jobs/complete',
+            correlation_id: 'req_1',
+            job_id: 'job_1',
+            status: 'ok',
+            duration_ms: 12.4,
+            attributes: { status_code: 200 },
+            timestamp: '2026-12-12T00:00:00.000Z'
+          }
+        ]
+      })
+    ).toBe(true);
   });
 
   it('validates workspace member and audit event contracts', () => {

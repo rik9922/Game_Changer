@@ -51,6 +51,7 @@ import { trainingRoutes } from './modules/training/training.routes.js';
 import type { TrainingEngineRunner } from './modules/training/training.runner.js';
 import { TrainingService } from './modules/training/training.service.js';
 import { workspaceRoutes } from './modules/workspaces/workspaces.routes.js';
+import { LocalTraceSink } from './runtime/trace-sink.js';
 import type { MediaStorageAdapter } from './storage/media-storage.js';
 
 export interface BuildAppDeps {
@@ -97,18 +98,56 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
     ...(deps.loggerStream ? { stream: deps.loggerStream } : {})
   };
 
+  const traceSink = new LocalTraceSink(deps.config.varRoot);
   const app = Fastify({
     genReqId: () => `req_${crypto.randomUUID()}`,
     logger: deps.config.nodeEnv === 'test' && !deps.loggerStream ? false : loggerOptions
   }).withTypeProvider<TypeBoxTypeProvider>();
 
+  const reqStartById = new WeakMap<object, number>();
+  app.addHook('onRequest', async (request) => {
+    reqStartById.set(request, performance.now());
+  });
+
   app.addHook('onSend', async (request, reply) => {
     reply.header('x-request-id', request.id);
+    reply.header('x-trace-id', request.id);
     reply.header('x-content-type-options', 'nosniff');
     reply.header('x-frame-options', 'DENY');
     reply.header('referrer-policy', 'no-referrer');
     reply.header('permissions-policy', 'camera=(self), microphone=(), geolocation=()');
     reply.header('cross-origin-resource-policy', 'same-site');
+  });
+
+  app.addHook('onResponse', async (request, reply) => {
+    const urlPath = request.url.split('?')[0] ?? request.url;
+    if (
+      urlPath === '/health/live' ||
+      urlPath === '/health/ready' ||
+      (urlPath === '/api/v1/worker/jobs/claim' && reply.statusCode === 200)
+    ) {
+      return;
+    }
+    const startMs = reqStartById.get(request) ?? performance.now();
+    const durationMs = Number(Math.max(0, performance.now() - startMs).toFixed(3));
+    const jobMatch =
+      /(?:analysis-jobs|training-jobs|worker\/jobs)\/((?:job|tjob)_[a-f0-9-]+)/i.exec(urlPath);
+    traceSink.recordSpan({
+      trace_id: crypto.createHash('sha256').update(request.id).digest('hex').slice(0, 32),
+      span_id: crypto.randomBytes(8).toString('hex'),
+      parent_span_id: null,
+      service: 'api',
+      span_name: `${request.method} ${urlPath}`,
+      correlation_id: request.id,
+      job_id: jobMatch ? jobMatch[1]! : null,
+      status: reply.statusCode >= 500 ? 'error' : 'ok',
+      duration_ms: durationMs,
+      attributes: {
+        status_code: reply.statusCode,
+        method: request.method
+      },
+      timestamp: new Date().toISOString()
+    });
   });
 
   await app.register(cookie);
@@ -246,6 +285,8 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
   await app.register(healthRoutes, {
     config: deps.config,
     pool: deps.pool,
+    db: deps.db,
+    traceSink,
     mediaStorage: deps.mediaStorage,
     requireAuth
   });

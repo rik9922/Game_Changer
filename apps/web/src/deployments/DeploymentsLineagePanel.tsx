@@ -495,7 +495,7 @@ export function DeploymentsLineagePanel({
                   type="number"
                   min={0}
                   max={1}
-                  step={0.05}
+                  step="any"
                   value={abstentionThresholdInput}
                   onChange={(e) => setAbstentionThresholdInput(e.target.value)}
                   disabled={!canAdmin || busy}

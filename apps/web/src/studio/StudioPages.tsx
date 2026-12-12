@@ -1,6 +1,8 @@
 import type {
+  AdminDiagnosticsTracesResponse,
   AssignableWorkspaceRole,
   AuditEvent,
+  NodeDiagnosticsResponse,
   RetentionMode,
   WorkspaceMember
 } from '@camera-intel/api-contracts';
@@ -15,6 +17,8 @@ import { DevicePairingPanel } from '../devices/DevicePairingPanel.js';
 import { JobsQueuePanel } from '../jobs/JobsQueuePanel.js';
 import {
   addWorkspaceMember,
+  getAdminDiagnosticsTraces,
+  getNodeDiagnostics,
   listAuditEvents,
   listWorkspaceMembers,
   revokeWorkspaceMember
@@ -725,6 +729,9 @@ export function AdminDiagnosticsPage() {
   const [members, setMembers] = useState<WorkspaceMember[]>([]);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [auditFilter, setAuditFilter] = useState('');
+  const [nodeDiagnostics, setNodeDiagnostics] = useState<NodeDiagnosticsResponse | null>(null);
+  const [traceData, setTraceData] = useState<AdminDiagnosticsTracesResponse | null>(null);
+  const [traceQuery, setTraceQuery] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [newEmail, setNewEmail] = useState('');
@@ -733,23 +740,36 @@ export function AdminDiagnosticsPage() {
 
   const canManage = selectedWorkspace?.role === 'owner' || selectedWorkspace?.role === 'admin';
 
+  const loadTraces = useCallback(async (queryText: string) => {
+    const q = queryText.trim();
+    const isReq = q.startsWith('req_');
+    const resp = await getAdminDiagnosticsTraces({
+      ...(q ? (isReq ? { correlationId: q } : { jobId: q }) : {}),
+      limit: 60
+    });
+    setTraceData(resp);
+  }, []);
+
   const loadAdminData = useCallback(async () => {
     if (!selectedWorkspaceId || !canManage) return;
     setLoading(true);
     setError(null);
     try {
-      const [memList, auditList] = await Promise.all([
+      const [memList, auditList, diagResp] = await Promise.all([
         listWorkspaceMembers(selectedWorkspaceId),
-        listAuditEvents(selectedWorkspaceId)
+        listAuditEvents(selectedWorkspaceId),
+        getNodeDiagnostics()
       ]);
       setMembers(memList);
       setAuditEvents(auditList);
+      setNodeDiagnostics(diagResp);
+      await loadTraces(traceQuery);
     } catch (err) {
       setError(getStudioErrorMessage(err));
     } finally {
       setLoading(false);
     }
-  }, [selectedWorkspaceId, canManage]);
+  }, [selectedWorkspaceId, canManage, loadTraces, traceQuery]);
 
   useEffect(() => {
     void loadAdminData();
@@ -813,14 +833,51 @@ export function AdminDiagnosticsPage() {
     );
   });
 
+  function handleDownloadDiagnosticsBundle() {
+    const bundle = {
+      exported_at: new Date().toISOString(),
+      workspace_id: selectedWorkspaceId,
+      ready_state: readyState,
+      node_summary: nodeInfo,
+      node_diagnostics: nodeDiagnostics,
+      trace_retention: traceData?.retention_policy ?? null,
+      recent_traces: traceData?.spans ?? [],
+      recent_audit_events: auditEvents.slice(0, 50)
+    };
+    const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `camera-intel-diagnostics-${Date.now()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <div className="stack" data-testid="admin-diagnostics-page">
       <section className="card" aria-label="Node Diagnostics">
         <div className="row-between">
           <h2>Node Health &amp; Capabilities Diagnostics</h2>
-          <button type="button" className="secondary" onClick={() => void refreshHealth()}>
-            Refresh Health
-          </button>
+          <div className="row" style={{ gap: '0.5rem' }}>
+            <button
+              type="button"
+              className="secondary"
+              data-testid="export-diagnostics-bundle-btn"
+              onClick={handleDownloadDiagnosticsBundle}
+            >
+              Download Health Bundle
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                void refreshHealth();
+                void loadAdminData();
+              }}
+            >
+              Refresh Health
+            </button>
+          </div>
         </div>
         {healthError && (
           <div className="alert error" role="alert">
@@ -839,8 +896,97 @@ export function AdminDiagnosticsPage() {
               Vision Worker:{' '}
               {nodeInfo.capabilities.vision_worker_connected ? 'Online' : 'Offline/Idle'}
             </div>
+            <div className="badge" data-testid="admin-signed-policy-badge">
+              Signed Deployments:{' '}
+              {nodeDiagnostics?.security_policy?.require_signed_model_deployments
+                ? 'Strict Ed25519'
+                : 'Optional (Dev)'}
+            </div>
           </div>
         )}
+      </section>
+
+      <section className="card" aria-label="Trace Explorer" data-testid="admin-trace-explorer">
+        <div className="row-between">
+          <div>
+            <h2>End-to-End Trace Explorer (OpenTelemetry Ring Buffer)</h2>
+            <p className="muted small">
+              Correlates API requests and Python worker execution via <code>job_id</code> and{' '}
+              <code>correlation_id</code> (
+              {traceData
+                ? `${traceData.retention_policy.span_count} spans · ${formatBytes(traceData.retention_policy.current_bytes)} / ${formatBytes(traceData.retention_policy.max_bytes)} max · ${traceData.retention_policy.max_days}d retention`
+                : 'loading...'}
+              ).
+            </p>
+          </div>
+          <button type="button" className="secondary" onClick={() => void loadTraces(traceQuery)}>
+            Refresh Traces
+          </button>
+        </div>
+        <form
+          className="inline-form"
+          style={{ margin: '0.5rem 0' }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            void loadTraces(traceQuery);
+          }}
+        >
+          <input
+            type="search"
+            placeholder="Filter by job_id (job_...) or correlation_id (req_...)"
+            value={traceQuery}
+            onChange={(e) => setTraceQuery(e.target.value)}
+            style={{ minWidth: '280px' }}
+            data-testid="trace-search-input"
+          />
+          <button type="submit" className="btn-secondary">
+            Search Traces
+          </button>
+        </form>
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Timestamp</th>
+                <th>Service</th>
+                <th>Span</th>
+                <th>Job / Correlation</th>
+                <th>Duration</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(traceData?.spans ?? []).slice(0, 30).map((sp) => (
+                <tr key={`${sp.trace_id}-${sp.span_id}`}>
+                  <td className="small">{sp.timestamp}</td>
+                  <td>
+                    <code>{sp.service}</code>
+                  </td>
+                  <td className="small">
+                    <code>{sp.span_name}</code>
+                  </td>
+                  <td className="small">
+                    {sp.job_id ? <code>{sp.job_id}</code> : null}{' '}
+                    {sp.correlation_id ? <code>{sp.correlation_id.slice(0, 14)}</code> : null}
+                  </td>
+                  <td className="small">{sp.duration_ms.toFixed(1)} ms</td>
+                  <td>
+                    <span className={`badge ${sp.status === 'ok' ? 'ok' : 'warn'}`}>
+                      {sp.status}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+              {(!traceData || traceData.spans.length === 0) && (
+                <tr>
+                  <td colSpan={6} className="muted small">
+                    No matching spans found in local ring buffer.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
       </section>
 
       <section className="card" aria-label="Workspace Members">

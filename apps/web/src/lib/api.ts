@@ -1,4 +1,5 @@
 import type {
+  AdminDiagnosticsTracesResponse,
   AnalysisJob,
   AnalysisJobListResponse,
   AnalysisResult,
@@ -68,6 +69,7 @@ import type {
   ModelDeployment,
   ModelDeploymentEvent,
   ModelLifecycleDecisionRequest,
+  NodeDiagnosticsResponse,
   NodeSummaryResponse,
   OfflineSyncBatchRequest,
   OfflineSyncBatchResponse,
@@ -1459,6 +1461,27 @@ export async function runDeployedInferenceForJob(
 export async function getResultLineage(resultId: string): Promise<EndToEndLineageResponse> {
   const res = await requestJson<EndToEndLineageResponse>(
     `/api/v1/results/${encodeURIComponent(resultId)}/lineage`
+  );
+  return res.data;
+}
+
+export async function getNodeDiagnostics(): Promise<NodeDiagnosticsResponse> {
+  const res = await requestJson<NodeDiagnosticsResponse>('/api/v1/node/diagnostics');
+  return res.data;
+}
+
+export async function getAdminDiagnosticsTraces(opts?: {
+  correlationId?: string;
+  jobId?: string;
+  limit?: number;
+}): Promise<AdminDiagnosticsTracesResponse> {
+  const params = new URLSearchParams();
+  if (opts?.correlationId?.trim()) params.set('correlation_id', opts.correlationId.trim());
+  if (opts?.jobId?.trim()) params.set('job_id', opts.jobId.trim());
+  if (opts?.limit) params.set('limit', String(opts.limit));
+  const qs = params.toString();
+  const res = await requestJson<AdminDiagnosticsTracesResponse>(
+    `/api/v1/admin/diagnostics/traces${qs ? `?${qs}` : ''}`
   );
   return res.data;
 }
