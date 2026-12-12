@@ -938,50 +938,59 @@ export function CameraCapturePanel({
     !cameraActive || (trackCaps?.facingModes.length ?? 0) > 1 || devices.length > 1;
 
   return (
-    <section className="card" aria-label="Camera Capture">
-      <div className="row-between">
-        <h2>Camera Capture</h2>
+    <section className="cip-capture-root" aria-label="Camera Capture">
+      <div className="row-between" style={{ marginBottom: 8 }}>
+        <div className="inline-actions">
+          <div
+            aria-live="polite"
+            className={`pill ${
+              isRecording ? 'indicator-recording' : cameraActive ? 'indicator-live' : ''
+            }`}
+            data-testid="camera-status-indicator"
+          >
+            {liveStatusText}
+          </div>
+          <span className="small muted">
+            Hardware remains inactive until you explicitly click Start Camera.
+          </span>
+        </div>
+
         <div
-          aria-live="polite"
-          className={`pill ${
-            isRecording ? 'indicator-recording' : cameraActive ? 'indicator-live' : ''
-          }`}
-          data-testid="camera-status-indicator"
+          className="capture-stage-bar"
+          style={{ margin: 0 }}
+          data-testid="capture-transfer-stages"
         >
-          {liveStatusText}
+          <span className={`pill ${transferStage === 'pending' ? 'indicator-live' : ''}`}>
+            1. Pending
+          </span>
+          <span
+            className={`pill ${transferStage === 'uploading' ? 'indicator-live' : transferStage === 'interrupted' ? 'indicator-recording' : ''}`}
+          >
+            {transferStage === 'interrupted' ? '2. Interrupted' : '2. Uploading'}
+          </span>
+          <span className={`pill ${transferStage === 'quarantined' ? 'indicator-live' : ''}`}>
+            3. Quarantined
+          </span>
+          <span className={`pill ${transferStage === 'verified' ? 'indicator-live' : ''}`}>
+            4. Verified{lastVerifiedAsset ? ` (${lastVerifiedAsset.state})` : ''}
+          </span>
         </div>
       </div>
 
-      <p className="muted small">
-        Camera hardware remains inactive until you explicitly click Start Camera.
-      </p>
-
-      <div className="capture-stage-bar" data-testid="capture-transfer-stages">
-        <span className={`pill ${transferStage === 'pending' ? 'indicator-live' : ''}`}>
-          1. Pending
-        </span>
-        <span
-          className={`pill ${transferStage === 'uploading' ? 'indicator-live' : transferStage === 'interrupted' ? 'indicator-recording' : ''}`}
-        >
-          {transferStage === 'interrupted' ? '2. Interrupted' : '2. Uploading'}
-        </span>
-        <span className={`pill ${transferStage === 'quarantined' ? 'indicator-live' : ''}`}>
-          3. Quarantined
-        </span>
-        <span className={`pill ${transferStage === 'verified' ? 'indicator-live' : ''}`}>
-          4. Verified{lastVerifiedAsset ? ` (${lastVerifiedAsset.state})` : ''}
-        </span>
-      </div>
-
       {!capabilities.isSecureContext && (
-        <div className="alert warn" role="alert">
+        <div className="alert warn" role="alert" style={{ marginBottom: 12 }}>
           Live camera requires HTTPS on LAN or localhost. Use `scripts/dev/setup-lan-https.sh` or
-          the fallback picker below.
+          the fallback picker.
         </div>
       )}
 
       {cameraError && (
-        <div className="alert error" role="alert" data-testid="camera-error-alert">
+        <div
+          className="alert error"
+          role="alert"
+          data-testid="camera-error-alert"
+          style={{ marginBottom: 12 }}
+        >
           <div>
             <strong>{cameraError.message}</strong>
             <div className="small">{cameraError.guidance}</div>
@@ -992,305 +1001,397 @@ export function CameraCapturePanel({
         </div>
       )}
 
-      <div className="camera-controls">
-        {!cameraActive ? (
-          <button
-            type="button"
-            onClick={handleStartCamera}
-            disabled={
-              startingCamera || !capabilities.isSecureContext || !capabilities.hasGetUserMedia
-            }
-          >
-            {startingCamera ? 'Starting Camera...' : 'Start Camera'}
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={handleStopCamera}
-            disabled={saving}
-          >
-            Stop Camera
-          </button>
-        )}
-
-        {canSwitchFacing && (
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={handleToggleFacingMode}
-            disabled={startingCamera || isRecording}
-          >
-            Lens: {facingMode === 'environment' ? 'Rear' : 'Front'} (Switch)
-          </button>
-        )}
-
-        {cameraActive && trackCaps && trackCaps.supportedResolutions.length > 1 && (
-          <div className="camera-select-group">
-            <label htmlFor={resolutionSelectId}>Resolution</label>
-            <select
-              id={resolutionSelectId}
-              data-testid="camera-resolution-select"
-              value={selectedResolution}
-              onChange={(e) => void handleResolutionChange(e)}
-              disabled={isRecording || startingCamera}
-            >
-              {trackCaps.supportedResolutions.map((preset) => (
-                <option key={preset.label} value={`${preset.width}x${preset.height}`}>
-                  {preset.label}
-                </option>
-              ))}
-            </select>
+      <div className="cip-capture-3col">
+        {/* Left Rail: Camera Controls */}
+        <div className="card cip-capture-rail">
+          <div className="row-between">
+            <h2 style={{ margin: 0 }}>Camera controls</h2>
+            <span className={`pill ${cameraActive ? 'indicator-live' : ''}`}>
+              {cameraActive ? 'LIVE' : 'STANDBY'}
+            </span>
           </div>
-        )}
 
-        {cameraActive && trackCaps?.torchSupported && (
-          <button
-            type="button"
-            className={torchOn ? 'btn-active-mode' : 'btn-secondary'}
-            data-testid="camera-torch-toggle"
-            onClick={() => void handleToggleTorch()}
-          >
-            {torchOn ? 'Torch: ON' : 'Torch: OFF'}
-          </button>
-        )}
-
-        {!deviceToken && (
-          <div className="camera-select-group">
-            <label htmlFor={retentionSelectId}>Retention</label>
-            <select
-              id={retentionSelectId}
-              value={retentionMode}
-              onChange={(e) => setRetentionMode(e.target.value as RetentionMode)}
-              disabled={saving}
-            >
-              <option value="standard">standard</option>
-              <option value="training_enabled">training_enabled</option>
-              <option value="ephemeral">ephemeral</option>
-            </select>
-          </div>
-        )}
-
-        {devices.length > 0 && (
-          <div className="camera-select-group">
-            <label htmlFor={deviceSelectId}>Camera device</label>
-            <select
-              id={deviceSelectId}
-              value={selectedDeviceId}
-              onChange={handleDeviceChange}
-              disabled={isRecording || startingCamera}
-            >
-              {devices.map((device) => (
-                <option key={device.deviceId} value={device.deviceId}>
-                  {device.label}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-      </div>
-
-      <div className="camera-stage" hidden={!cameraActive}>
-        <video
-          ref={videoRef}
-          className="camera-video"
-          playsInline
-          muted
-          autoPlay
-          aria-label="Live camera preview"
-        />
-        {streamDimensions && (
-          <p className="muted small">
-            Live stream: {streamDimensions.width}x{streamDimensions.height}
-            {trackCaps?.settings.frameRate ? ` · ${trackCaps.settings.frameRate} fps` : ''}
-          </p>
-        )}
-        {cameraActive && trackCaps && (
-          <div className="card small muted" data-testid="camera-hardware-caps">
-            <strong>Reported Track Capabilities (read-only):</strong> Exposure:{' '}
-            {trackCaps.exposureModes.length > 0
-              ? trackCaps.exposureModes.join(', ')
-              : 'Not exposed by browser'}{' '}
-            · Focus:{' '}
-            {trackCaps.focusModes.length > 0
-              ? trackCaps.focusModes.join(', ')
-              : 'Not exposed by browser'}{' '}
-            · Torch: {trackCaps.torchSupported ? 'Supported' : 'Not exposed by browser'}
-          </div>
-        )}
-        <div className="inline-actions">
-          <button
-            type="button"
-            onClick={handleCaptureStill}
-            disabled={!cameraActive || isRecording || saving}
-          >
-            Capture Photo
-          </button>
-          {capabilities.hasMediaRecorder && capabilities.preferredVideoMimeType ? (
-            !isRecording ? (
+          <div className="stack" style={{ marginTop: 14 }}>
+            {!cameraActive ? (
+              <button
+                type="button"
+                onClick={handleStartCamera}
+                disabled={
+                  startingCamera || !capabilities.isSecureContext || !capabilities.hasGetUserMedia
+                }
+              >
+                {startingCamera ? 'Starting Camera...' : 'Start Camera'}
+              </button>
+            ) : (
               <button
                 type="button"
                 className="btn-secondary"
-                onClick={handleStartRecording}
-                disabled={!cameraActive || saving}
+                onClick={handleStopCamera}
+                disabled={saving}
               >
-                Start Video (Max 60s)
+                Stop Camera
               </button>
-            ) : (
-              <button type="button" className="btn-danger" onClick={handleStopRecording}>
-                Stop Recording ({formatDurationMs(recordingElapsedMs)})
+            )}
+
+            {canSwitchFacing && (
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={handleToggleFacingMode}
+                disabled={startingCamera || isRecording}
+              >
+                Lens: {facingMode === 'environment' ? 'Rear' : 'Front'} (Switch)
               </button>
-            )
-          ) : (
-            <span className="muted small">Video recording unavailable in this browser.</span>
-          )}
-        </div>
-      </div>
+            )}
 
-      {pendingCapture && (
-        <div className="capture-preview" data-testid="capture-preview-panel">
-          <h3>
-            {pendingCapture.kind === 'image' ? 'Captured Photo Preview' : 'Recorded Clip Preview'}
-          </h3>
-          {pendingCapture.kind === 'image' ? (
-            <img
-              src={pendingCapture.previewUrl}
-              alt="Captured still preview"
-              className="camera-preview-media"
-            />
-          ) : (
-            <video
-              src={pendingCapture.previewUrl}
-              controls
-              muted
-              playsInline
-              className="camera-preview-media"
-              aria-label="Recorded video clip preview"
-            >
-              <track kind="captions" label="Video-only capture (no audio track)" />
-            </video>
-          )}
+            {devices.length > 0 && (
+              <div className="camera-select-group">
+                <label htmlFor={deviceSelectId}>Camera device</label>
+                <select
+                  id={deviceSelectId}
+                  value={selectedDeviceId}
+                  onChange={handleDeviceChange}
+                  disabled={isRecording || startingCamera}
+                >
+                  {devices.map((device) => (
+                    <option key={device.deviceId} value={device.deviceId}>
+                      {device.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
-          <p className="muted small">
-            {pendingCapture.width}x{pendingCapture.height} · {pendingCapture.mimeType} ·{' '}
-            {Math.max(1, Math.round(pendingCapture.blob.size / 1024))} KiB
-            {pendingCapture.kind === 'video'
-              ? ` · ${formatDurationMs(pendingCapture.durationMs)}`
-              : ''}
-          </p>
+            {cameraActive && trackCaps && trackCaps.supportedResolutions.length > 1 && (
+              <div className="camera-select-group">
+                <label htmlFor={resolutionSelectId}>Resolution</label>
+                <select
+                  id={resolutionSelectId}
+                  data-testid="camera-resolution-select"
+                  value={selectedResolution}
+                  onChange={(e) => void handleResolutionChange(e)}
+                  disabled={isRecording || startingCamera}
+                >
+                  {trackCaps.supportedResolutions.map((preset) => (
+                    <option key={preset.label} value={`${preset.width}x${preset.height}`}>
+                      {preset.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
-          {pendingCapture.qualityReport && pendingCapture.qualityReport.warnings.length > 0 && (
-            <ul className="alert warn-list" aria-label="Capture quality warnings">
-              {pendingCapture.qualityReport.warnings.map((warning) => (
-                <li key={warning.code}>
-                  <strong>Quality notice ({warning.code}):</strong> {warning.message}
-                </li>
-              ))}
-            </ul>
-          )}
+            {cameraActive && trackCaps?.torchSupported && (
+              <button
+                type="button"
+                className={torchOn ? 'btn-active-mode' : 'btn-secondary'}
+                data-testid="camera-torch-toggle"
+                onClick={() => void handleToggleTorch()}
+              >
+                {torchOn ? 'Torch: ON' : 'Torch: OFF'}
+              </button>
+            )}
 
-          <div className="inline-actions">
-            <button
-              type="button"
-              data-testid="camera-confirm-upload"
-              onClick={() => void handleSaveCapture()}
-              disabled={saving}
-            >
-              {saving
-                ? 'Uploading...'
-                : pendingCapture.kind === 'image'
-                  ? 'Confirm & Save to Project'
-                  : 'Confirm & Save Clip'}
-            </button>
-            <button
-              type="button"
-              className="btn-secondary"
-              data-testid="camera-retake-btn"
-              onClick={handleRetakeCapture}
-              disabled={saving}
-            >
-              Retake
-            </button>
+            {cameraActive && trackCaps && (
+              <div className="ml-subcard small muted" data-testid="camera-hardware-caps">
+                <strong>Track Capabilities:</strong>
+                <span>
+                  Exposure:{' '}
+                  {trackCaps.exposureModes.length > 0
+                    ? trackCaps.exposureModes.join(', ')
+                    : 'Not exposed by browser'}
+                </span>
+                <span>
+                  Focus:{' '}
+                  {trackCaps.focusModes.length > 0
+                    ? trackCaps.focusModes.join(', ')
+                    : 'Not exposed by browser'}
+                </span>
+                <span>
+                  Torch: {trackCaps.torchSupported ? 'Supported' : 'Not exposed by browser'}
+                </span>
+              </div>
+            )}
+
+            <p className="small muted" style={{ margin: '6px 0 0 0' }}>
+              Keep the specimen plane centred. Avoid changing the lens profile mid-session.
+            </p>
           </div>
         </div>
-      )}
 
-      {uploadProgress && (
-        <div className="progress-row">
-          <progress value={uploadProgress.loaded} max={Math.max(1, uploadProgress.total)} />
-          <span className="muted small">
-            Uploading {uploadProgress.loaded} / {uploadProgress.total} bytes
-          </span>
-        </div>
-      )}
+        {/* Center Column: Viewport & Dark Forest Action Card */}
+        <div className="stack">
+          <div className="card cip-capture-viewport">
+            <div className="row-between" style={{ marginBottom: 10 }}>
+              <span className="cip-eyebrow">
+                {cameraActive && streamDimensions
+                  ? `LIVE PREVIEW · ${streamDimensions.width} × ${streamDimensions.height}${trackCaps?.settings.frameRate ? ` · ${trackCaps.settings.frameRate} FPS` : ''}`
+                  : 'CAMERA VIEWPORT'}
+              </span>
+            </div>
 
-      {saveMessage && (
-        <p className="muted small" data-testid="camera-save-message">
-          {saveMessage}
-        </p>
-      )}
-      {saveError && (
-        <div className="alert error" role="alert">
-          <span>{saveError}</span>
-        </div>
-      )}
+            {!cameraActive && !pendingCapture && (
+              <div className="cip-viewport-standby">
+                <strong>Camera standby</strong>
+                <span className="small muted">
+                  Click Start Camera in Camera controls or import media using the fallback picker.
+                </span>
+              </div>
+            )}
 
-      {persistedPendingUploads.length > 0 && (
-        <div
-          className="card"
-          style={{ marginTop: '0.6rem', background: '#fffbeb', borderColor: '#f59e0b' }}
-          data-testid="pending-uploads-recovery"
-        >
-          <h3>Pending / Interrupted Captures ({persistedPendingUploads.length})</h3>
-          <p className="small muted">
-            Saved in IndexedDB so chunked transfers can resume cleanly after network drop or reload.
-          </p>
-          <ul className="list">
-            {persistedPendingUploads.map((rec) => (
-              <li key={rec.id} className="project-item small">
-                <div>
-                  <strong>{rec.filename}</strong> ({Math.max(1, Math.round(rec.byteSize / 1024))}{' '}
-                  KiB · {rec.status}
-                  {rec.uploadId ? ` · upload ${rec.uploadId.slice(0, 12)}` : ''})
-                  {rec.lastError && <div className="muted">{rec.lastError}</div>}
-                </div>
-                <div className="inline-actions">
+            <div className="camera-stage" hidden={!cameraActive} style={{ marginTop: 0 }}>
+              <video
+                ref={videoRef}
+                className="camera-video"
+                playsInline
+                muted
+                autoPlay
+                aria-label="Live camera preview"
+              />
+            </div>
+
+            {pendingCapture && (
+              <div className="capture-preview" data-testid="capture-preview-panel">
+                <h3>
+                  {pendingCapture.kind === 'image'
+                    ? 'Captured Photo Preview'
+                    : 'Recorded Clip Preview'}
+                </h3>
+                {pendingCapture.kind === 'image' ? (
+                  <img
+                    src={pendingCapture.previewUrl}
+                    alt="Captured still preview"
+                    className="camera-preview-media"
+                  />
+                ) : (
+                  <video
+                    src={pendingCapture.previewUrl}
+                    controls
+                    muted
+                    playsInline
+                    className="camera-preview-media"
+                    aria-label="Recorded video clip preview"
+                  >
+                    <track kind="captions" label="Video-only capture (no audio track)" />
+                  </video>
+                )}
+
+                <p className="muted small">
+                  {pendingCapture.width}x{pendingCapture.height} · {pendingCapture.mimeType} ·{' '}
+                  {Math.max(1, Math.round(pendingCapture.blob.size / 1024))} KiB
+                  {pendingCapture.kind === 'video'
+                    ? ` · ${formatDurationMs(pendingCapture.durationMs)}`
+                    : ''}
+                </p>
+
+                {pendingCapture.qualityReport &&
+                  pendingCapture.qualityReport.warnings.length > 0 && (
+                    <ul className="alert warn-list" aria-label="Capture quality warnings">
+                      {pendingCapture.qualityReport.warnings.map((warning) => (
+                        <li key={warning.code}>
+                          <strong>Quality notice ({warning.code}):</strong> {warning.message}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+              </div>
+            )}
+          </div>
+
+          <div className="cip-card-dark cip-capture-action-bar">
+            <div>
+              <div style={{ fontSize: 15, fontWeight: 600 }}>
+                {pendingCapture
+                  ? 'Confirm capture'
+                  : cameraActive
+                    ? 'Ready to capture'
+                    : 'Capture standby'}
+              </div>
+              <div className="small" style={{ color: 'var(--cip-dark-muted)', marginTop: 4 }}>
+                SHA-256 computed on server ingest · Retention: {retentionMode}
+              </div>
+            </div>
+
+            <div className="inline-actions">
+              {cameraActive && !pendingCapture && (
+                <>
                   <button
                     type="button"
-                    data-testid={`resume-upload-${rec.id}`}
-                    onClick={() => void handleResumePersistedUpload(rec)}
+                    className="btn-secondary"
+                    onClick={handleCaptureStill}
+                    disabled={!cameraActive || isRecording || saving}
+                  >
+                    Capture Photo
+                  </button>
+                  {capabilities.hasMediaRecorder &&
+                    capabilities.preferredVideoMimeType &&
+                    (!isRecording ? (
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={handleStartRecording}
+                        disabled={!cameraActive || saving}
+                      >
+                        Start Video (Max 60s)
+                      </button>
+                    ) : (
+                      <button type="button" className="btn-danger" onClick={handleStopRecording}>
+                        Stop Recording ({formatDurationMs(recordingElapsedMs)})
+                      </button>
+                    ))}
+                </>
+              )}
+
+              {pendingCapture && (
+                <>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    data-testid="camera-confirm-upload"
+                    onClick={() => void handleSaveCapture()}
                     disabled={saving}
                   >
-                    Resume Upload
+                    {saving
+                      ? 'Uploading...'
+                      : pendingCapture.kind === 'image'
+                        ? 'Confirm & Save to Project'
+                        : 'Confirm & Save Clip'}
                   </button>
                   <button
                     type="button"
                     className="btn-secondary"
-                    data-testid={`discard-upload-${rec.id}`}
-                    onClick={() => void handleDiscardPersistedUpload(rec.id)}
+                    data-testid="camera-retake-btn"
+                    onClick={handleRetakeCapture}
                     disabled={saving}
                   >
-                    Discard
+                    Retake
                   </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+                </>
+              )}
+            </div>
+          </div>
 
-      <div className={emphasizeFallback ? 'fallback-box emphasized' : 'fallback-box'}>
-        <label htmlFor={fallbackInputId}>
-          Fallback Native Camera / Media File Picker (for restricted browsers or offline capture)
-        </label>
-        <input
-          id={fallbackInputId}
-          type="file"
-          accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime"
-          capture="environment"
-          onChange={(e) => void handleFallbackFileUpload(e)}
-          disabled={saving}
-        />
+          {uploadProgress && (
+            <div className="card progress-row" style={{ marginTop: 0 }}>
+              <progress value={uploadProgress.loaded} max={Math.max(1, uploadProgress.total)} />
+              <span className="muted small">
+                Uploading {uploadProgress.loaded} / {uploadProgress.total} bytes
+              </span>
+            </div>
+          )}
+
+          {saveMessage && (
+            <div className="alert success" data-testid="camera-save-message">
+              {saveMessage}
+            </div>
+          )}
+          {saveError && (
+            <div className="alert error" role="alert">
+              <span>{saveError}</span>
+            </div>
+          )}
+
+          {persistedPendingUploads.length > 0 && (
+            <div
+              className="card"
+              style={{ background: 'var(--cip-warning-soft)', borderColor: 'var(--cip-warning)' }}
+              data-testid="pending-uploads-recovery"
+            >
+              <h3>Pending / Interrupted Captures ({persistedPendingUploads.length})</h3>
+              <p className="small muted">
+                Saved in IndexedDB so chunked transfers can resume cleanly after network drop or
+                reload.
+              </p>
+              <ul className="list">
+                {persistedPendingUploads.map((rec) => (
+                  <li key={rec.id} className="project-item small">
+                    <div>
+                      <strong>{rec.filename}</strong> (
+                      {Math.max(1, Math.round(rec.byteSize / 1024))} KiB · {rec.status}
+                      {rec.uploadId ? ` · upload ${rec.uploadId.slice(0, 12)}` : ''})
+                      {rec.lastError && <div className="muted">{rec.lastError}</div>}
+                    </div>
+                    <div className="inline-actions">
+                      <button
+                        type="button"
+                        data-testid={`resume-upload-${rec.id}`}
+                        onClick={() => void handleResumePersistedUpload(rec)}
+                        disabled={saving}
+                      >
+                        Resume Upload
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        data-testid={`discard-upload-${rec.id}`}
+                        onClick={() => void handleDiscardPersistedUpload(rec.id)}
+                        disabled={saving}
+                      >
+                        Discard
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+
+        {/* Right Rail: Session Details & Fallback Picker */}
+        <div className="card cip-capture-rail">
+          <h2>Session details</h2>
+          <div className="stack" style={{ marginTop: 12 }}>
+            {!deviceToken && (
+              <div className="camera-select-group">
+                <label htmlFor={retentionSelectId}>Retention policy</label>
+                <select
+                  id={retentionSelectId}
+                  value={retentionMode}
+                  onChange={(e) => setRetentionMode(e.target.value as RetentionMode)}
+                  disabled={saving}
+                >
+                  <option value="standard">standard</option>
+                  <option value="training_enabled">training_enabled</option>
+                  <option value="ephemeral">ephemeral</option>
+                </select>
+              </div>
+            )}
+
+            <div className="cip-eyebrow" style={{ marginTop: 8 }}>
+              CLIENT QUALITY CHECKS
+            </div>
+            {pendingCapture?.qualityReport ? (
+              <div className="stack">
+                <div className="row-between">
+                  <span className="small muted">Warnings</span>
+                  <span
+                    className={`pill ${pendingCapture.qualityReport.warnings.length === 0 ? 'indicator-live' : ''}`}
+                  >
+                    {pendingCapture.qualityReport.warnings.length === 0
+                      ? 'Good'
+                      : `${pendingCapture.qualityReport.warnings.length} Check`}
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <p className="small muted" style={{ margin: 0 }}>
+                Blur, exposure clipping, and resolution checks run automatically on capture.
+              </p>
+            )}
+
+            <div className={emphasizeFallback ? 'fallback-box emphasized' : 'fallback-box'}>
+              <label htmlFor={fallbackInputId}>Fallback Native Camera / Media File Picker</label>
+              <input
+                id={fallbackInputId}
+                type="file"
+                accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime"
+                capture="environment"
+                onChange={(e) => void handleFallbackFileUpload(e)}
+                disabled={saving}
+              />
+            </div>
+          </div>
+        </div>
       </div>
     </section>
   );

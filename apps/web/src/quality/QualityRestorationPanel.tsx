@@ -7,8 +7,20 @@ import type {
   RestorationRun,
   WorkspaceRole
 } from '@camera-intel/api-contracts';
+import { Link } from '@tanstack/react-router';
 import { type FormEvent, useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { VisualCanvasViewer } from '../components/VisualCanvasViewer.js';
 import { WipeCompareViewer } from '../components/WipeCompareViewer.js';
+import {
+  Button,
+  Card,
+  DarkHighlightCard,
+  EmptyState,
+  ErrorAlert,
+  SectionHeading,
+  StatusPill,
+  type StatusTone
+} from '../components/ui/index.js';
 import {
   deprecateQualityProfile,
   deprecateRestorationProfile,
@@ -24,15 +36,17 @@ import {
 
 interface QualityRestorationPanelProps {
   workspaceId: string;
+  projectId?: string;
+  initialAssetId?: string;
   userRole: WorkspaceRole;
   assets: MediaAsset[];
   onDerivativesChanged?: () => Promise<void> | void;
 }
 
-const VERDICT_BADGES: Record<string, { label: string; cls: string }> = {
-  pass: { label: 'PASS', cls: 'ml-pill-ok' },
-  warn: { label: 'WARN', cls: 'ml-pill-warn' },
-  fail: { label: 'FAIL', cls: 'ml-pill-danger' }
+const VERDICT_BADGES: Record<string, { label: string; cls: string; tone: StatusTone }> = {
+  pass: { label: 'PASS', cls: 'ml-pill-ok', tone: 'success' },
+  warn: { label: 'REVIEW REQUIRED', cls: 'ml-pill-warn', tone: 'warning' },
+  fail: { label: 'FAIL', cls: 'ml-pill-danger', tone: 'danger' }
 };
 
 function getRestorationOperationLabel(profiles: RestorationProfile[], run: RestorationRun): string {
@@ -44,8 +58,16 @@ function getRestorationOperationLabel(profiles: RestorationProfile[], run: Resto
   return profile?.name ?? run.algorithm_version;
 }
 
+function clampPct(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(4, Math.min(100, Math.round(value)));
+}
+
+/** 08 · App / Quality & restoration (Figma node 15:372). */
 export function QualityRestorationPanel({
   workspaceId,
+  projectId,
+  initialAssetId,
   userRole,
   assets,
   onDerivativesChanged
@@ -58,6 +80,15 @@ export function QualityRestorationPanel({
           a.asset_kind === 'image' && a.state === 'ready' && a.verification_status === 'verified'
       ),
     [assets]
+  );
+
+  const requestedUnverifiedAsset = useMemo(
+    () =>
+      initialAssetId
+        ? (assets.find((a) => a.id === initialAssetId && a.verification_status !== 'verified') ??
+          null)
+        : null,
+    [assets, initialAssetId]
   );
 
   const [selectedAssetId, setSelectedAssetId] = useState<string>('');
@@ -82,10 +113,13 @@ export function QualityRestorationPanel({
 
   useEffect(() => {
     setSelectedAssetId((prev) => {
+      if (initialAssetId && verifiedImages.some((a) => a.id === initialAssetId)) {
+        return initialAssetId;
+      }
       if (prev && verifiedImages.some((a) => a.id === prev)) return prev;
       return verifiedImages[0]?.id ?? '';
     });
-  }, [verifiedImages]);
+  }, [initialAssetId, verifiedImages]);
 
   const loadProfiles = useCallback(async () => {
     try {
@@ -249,307 +283,475 @@ export function QualityRestorationPanel({
   const latestRestoration = restorations[0] ?? null;
   const selectedAsset = verifiedImages.find((a) => a.id === selectedAssetId) ?? null;
 
-  return (
-    <section className="card media-library-panel" aria-label="Quality and Restoration Workbench">
-      <div className="row-between">
-        <div>
-          <h2>Quality Assessment &amp; Controlled Restoration Workbench</h2>
-          <p className="ml-muted small">
-            Versioned immutable profiles (`quality_profiles`, `restoration_profiles`), classical CV
-            diagnostics, side-by-side restoration preview, and quantitative metrology guardrails.
-          </p>
-        </div>
-      </div>
+  const lapVar = Number(latestAssessment?.metrics.laplacian_var ?? 0);
+  const noiseSigma = Number(latestAssessment?.metrics.noise_sigma ?? 0);
+  const meanLum = Number(latestAssessment?.metrics.mean_luminance ?? 0);
+  const rmsContrast = Number(latestAssessment?.metrics.rms_contrast ?? 0);
 
-      {error && (
-        <div className="ml-alert ml-alert-error" role="alert">
-          {error}
-        </div>
+  const metricBars = latestAssessment
+    ? [
+        {
+          label: 'Focus (Laplacian)',
+          valueText: Number.isFinite(lapVar) ? lapVar.toFixed(1) : '-',
+          pct: clampPct((lapVar / 200) * 100),
+          tone: lapVar >= 50 ? 'success' : 'warning'
+        },
+        {
+          label: 'Noise sigma',
+          valueText: Number.isFinite(noiseSigma) ? noiseSigma.toFixed(2) : '-',
+          pct: clampPct(100 - noiseSigma * 4),
+          tone: noiseSigma <= 12 ? 'success' : 'warning'
+        },
+        {
+          label: 'Exposure (luminance)',
+          valueText: Number.isFinite(meanLum) ? meanLum.toFixed(1) : '-',
+          pct: clampPct((meanLum / 255) * 100),
+          tone: meanLum >= 35 && meanLum <= 220 ? 'success' : 'warning'
+        },
+        {
+          label: 'RMS contrast',
+          valueText: Number.isFinite(rmsContrast) ? rmsContrast.toFixed(1) : '-',
+          pct: clampPct((rmsContrast / 80) * 100),
+          tone: rmsContrast >= 20 ? 'success' : 'warning'
+        }
+      ]
+    : [];
+
+  return (
+    <section
+      className="cip-page-stack media-library-panel"
+      aria-label="Quality and Restoration Workbench"
+    >
+      {error && <ErrorAlert message={error} />}
+      {notice && <div className="alert success">{notice}</div>}
+
+      {requestedUnverifiedAsset && (
+        <ErrorAlert
+          title="Selected asset requires structural verification"
+          message={`${requestedUnverifiedAsset.original_filename} is '${requestedUnverifiedAsset.verification_status ?? 'unverified'}'. Verify the asset before running quality checks or controlled restorations.`}
+        />
       )}
-      {notice && <p className="ml-notice">{notice}</p>}
 
       {verifiedImages.length === 0 ? (
-        <p className="ml-muted small">
-          Upload and verify at least one image asset to run quality assessment or restoration.
-        </p>
+        <EmptyState
+          title="No verified image assets in project"
+          description="Upload and complete structural verification for at least one image asset before running quality diagnostics or controlled restorations."
+          action={
+            projectId ? (
+              <Link
+                to="/projects/$projectId/media"
+                params={{ projectId }}
+                className="cip-btn cip-btn-primary cip-btn-md"
+              >
+                Open Media library
+              </Link>
+            ) : undefined
+          }
+        />
       ) : (
-        <div className="ml-layout">
-          <div className="ml-filter-bar">
-            <div className="ml-field">
-              <label htmlFor={`${uid}-asset`}>Verified Image Asset</label>
-              <select
-                id={`${uid}-asset`}
-                value={selectedAssetId}
-                onChange={(e) => setSelectedAssetId(e.target.value)}
-              >
-                {verifiedImages.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.original_filename} ({a.width ?? '?'}x{a.height ?? '?'})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="ml-field">
-              <label htmlFor={`${uid}-qp`}>Quality Profile</label>
-              <select
-                id={`${uid}-qp`}
-                value={selectedQualityProfileId}
-                onChange={(e) => setSelectedQualityProfileId(e.target.value)}
-              >
-                {qualityProfiles
-                  .filter((p) => p.status === 'active')
-                  .map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} v{p.version} ({p.task_pack_id})
+        <>
+          <Card padding="compact">
+            <div className="cip-filter-bar-inner">
+              <div className="ml-field" style={{ flex: 1, minWidth: 220 }}>
+                <label htmlFor={`${uid}-asset`}>Verified Image Asset</label>
+                <select
+                  id={`${uid}-asset`}
+                  value={selectedAssetId}
+                  onChange={(e) => setSelectedAssetId(e.target.value)}
+                >
+                  {verifiedImages.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.original_filename} ({a.width ?? '?'}×{a.height ?? '?'})
                     </option>
                   ))}
-              </select>
+                </select>
+              </div>
+
+              <div className="ml-field" style={{ minWidth: 220 }}>
+                <label htmlFor={`${uid}-qp`}>Quality Profile</label>
+                <select
+                  id={`${uid}-qp`}
+                  value={selectedQualityProfileId}
+                  onChange={(e) => setSelectedQualityProfileId(e.target.value)}
+                >
+                  {qualityProfiles
+                    .filter((p) => p.status === 'active')
+                    .map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name} v{p.version} ({p.task_pack_id})
+                      </option>
+                    ))}
+                </select>
+              </div>
+
+              {canWrite && (
+                <Button
+                  variant="primary"
+                  size="md"
+                  onClick={() => void handleRunAssessment()}
+                  disabled={busy || !selectedAssetId || !selectedQualityProfileId}
+                >
+                  Run Quality Assessment
+                </Button>
+              )}
+
+              {projectId && selectedAsset && (
+                <Link
+                  to="/projects/$projectId/media/$assetId"
+                  params={{ projectId, assetId: selectedAsset.id }}
+                  className="cip-btn cip-btn-secondary cip-btn-md"
+                >
+                  Asset integrity →
+                </Link>
+              )}
+            </div>
+          </Card>
+
+          <div className="cip-quality-grid">
+            <div className="cip-page-stack">
+              <Card>
+                <SectionHeading
+                  title="Source / current derivative comparison"
+                  action={
+                    <div className="row">
+                      <StatusPill tone="info">ORIGINAL</StatusPill>
+                      {latestRestoration && (
+                        <StatusPill tone="success">
+                          RESTORATION V{latestRestoration.restoration_profile_version}
+                        </StatusPill>
+                      )}
+                    </div>
+                  }
+                />
+
+                {latestRestoration &&
+                selectedAsset &&
+                latestRestoration.output_derivative_id &&
+                latestRestoration.status === 'succeeded' ? (
+                  <div data-testid="latest-restoration-run">
+                    <div className="row-between" style={{ marginBottom: 10 }}>
+                      <span className="small muted">
+                        Unmodified source ·{' '}
+                        {getRestorationOperationLabel(restorationProfiles, latestRestoration)}
+                      </span>
+                      <span
+                        className={
+                          latestRestoration.allowed_for_quantitative_measurement
+                            ? 'ml-pill ml-pill-ok'
+                            : 'ml-pill ml-pill-danger'
+                        }
+                        data-testid="restoration-metrology-status"
+                      >
+                        {latestRestoration.allowed_for_quantitative_measurement
+                          ? 'Validated for Quantitative planar_mm'
+                          : 'Not validated for physical planar_mm measurements'}
+                      </span>
+                    </div>
+                    {latestRestoration.caution_flags.length > 0 && (
+                      <p className="ml-error-text small">
+                        Caution flags: {latestRestoration.caution_flags.join(', ')}
+                      </p>
+                    )}
+                    <WipeCompareViewer
+                      originalUrl={`/api/v1/assets/${encodeURIComponent(selectedAsset.id)}/content`}
+                      restoredUrl={`/api/v1/assets/${encodeURIComponent(selectedAsset.id)}/derivatives/${encodeURIComponent(latestRestoration.output_derivative_id)}/content`}
+                      originalLabel={`Original (Immutable SHA ${selectedAsset.sha256.slice(0, 10)})`}
+                      restoredLabel={`Restored Derivative (${getRestorationOperationLabel(
+                        restorationProfiles,
+                        latestRestoration
+                      )})`}
+                      operationName={getRestorationOperationLabel(
+                        restorationProfiles,
+                        latestRestoration
+                      )}
+                      profileVersion={latestRestoration.restoration_profile_version}
+                      profileSha256={latestRestoration.restoration_profile_sha256}
+                      parameters={latestRestoration.parameters}
+                      psnrDb={
+                        (latestRestoration.parameters.psnr_vs_original_db as
+                          | string
+                          | number
+                          | null
+                          | undefined) ?? null
+                      }
+                    />
+                  </div>
+                ) : selectedAsset ? (
+                  <VisualCanvasViewer
+                    title={`Verified source · ${selectedAsset.original_filename}`}
+                    imageUrl={`/api/v1/assets/${encodeURIComponent(selectedAsset.id)}/content`}
+                    footerNote="Original evidence loaded. Run Controlled Restoration on the right to compare a versioned derivative without altering source bytes."
+                  />
+                ) : null}
+              </Card>
+
+              <Card>
+                <SectionHeading title="Detected quality observations" />
+                {!latestAssessment ? (
+                  <p className="small muted" style={{ margin: 0 }}>
+                    Run Quality Assessment above to inspect blur, noise, exposure, and contrast
+                    metrics for this asset.
+                  </p>
+                ) : latestAssessment.warnings.length === 0 ? (
+                  <div className="stack">
+                    <div className="row-between">
+                      <span className="small">Focus &amp; edge sharpness</span>
+                      <StatusPill tone="success">Acceptable</StatusPill>
+                    </div>
+                    <div className="row-between">
+                      <span className="small">Illumination &amp; contrast</span>
+                      <StatusPill tone="success">Within profile thresholds</StatusPill>
+                    </div>
+                  </div>
+                ) : (
+                  <ul className="ml-list">
+                    {latestAssessment.warnings.map((w) => (
+                      <li key={w.code} className="ml-list-row small">
+                        <span>
+                          <strong className="ml-pill ml-pill-warn">{w.code}</strong> {w.message}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Card>
             </div>
 
-            {canWrite && (
-              <button
-                type="button"
-                className="ml-btn-primary"
-                onClick={() => void handleRunAssessment()}
-                disabled={busy || !selectedAssetId || !selectedQualityProfileId}
-              >
-                Run Quality Assessment
-              </button>
-            )}
+            <div className="cip-page-stack">
+              <Card>
+                <SectionHeading
+                  title="Quality assessment"
+                  action={
+                    latestAssessment ? (
+                      <StatusPill
+                        tone={VERDICT_BADGES[latestAssessment.verdict]?.tone ?? 'neutral'}
+                      >
+                        {VERDICT_BADGES[latestAssessment.verdict]?.label ??
+                          latestAssessment.verdict}
+                      </StatusPill>
+                    ) : undefined
+                  }
+                />
 
-            <div className="ml-field">
-              <label htmlFor={`${uid}-rp`}>Restoration Profile</label>
-              <select
-                id={`${uid}-rp`}
-                value={selectedRestorationProfileId}
-                onChange={(e) => setSelectedRestorationProfileId(e.target.value)}
-              >
-                {restorationProfiles
-                  .filter((p) => p.status === 'active')
-                  .map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} v{p.version}{' '}
-                      {p.allowed_for_quantitative_measurement
-                        ? '(Metrology Validated)'
-                        : '(Visual)'}
-                    </option>
-                  ))}
-              </select>
+                {latestAssessment ? (
+                  <div className="stack" data-testid="latest-quality-assessment">
+                    <div className="row-between">
+                      <span className="small muted">Verdict</span>
+                      <span
+                        className={`ml-pill ${VERDICT_BADGES[latestAssessment.verdict]?.cls ?? 'ml-pill-neutral'}`}
+                      >
+                        {latestAssessment.verdict.toUpperCase()}
+                      </span>
+                    </div>
+                    <div className="small muted">
+                      Profile v{latestAssessment.quality_profile_version} ·{' '}
+                      <code>{latestAssessment.quality_profile_sha256.slice(0, 12)}</code>
+                    </div>
+                    <div className="stack" style={{ gap: 10, marginTop: 6 }}>
+                      {metricBars.map((bar) => (
+                        <div key={bar.label}>
+                          <div className="row-between small" style={{ marginBottom: 4 }}>
+                            <span className="muted">{bar.label}</span>
+                            <strong className="mono">{bar.valueText}</strong>
+                          </div>
+                          <div className="cip-metric-bar-track">
+                            <div
+                              className={`cip-metric-bar-fill ${bar.tone}`}
+                              style={{ width: `${bar.pct}%` }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                      {selectedAsset?.width && selectedAsset?.height && (
+                        <div className="row-between small">
+                          <span className="muted">Resolution</span>
+                          <strong className="mono">
+                            {selectedAsset.width} × {selectedAsset.height} px
+                          </strong>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="small muted" style={{ margin: 0 }}>
+                    No quality run recorded for this asset yet.
+                  </p>
+                )}
+              </Card>
+
+              <Card>
+                <SectionHeading
+                  title="Controlled restoration"
+                  action={<StatusPill tone="info">DERIVATIVE ONLY</StatusPill>}
+                />
+                <div className="stack">
+                  <div className="ml-field" style={{ minWidth: 0 }}>
+                    <label htmlFor={`${uid}-rp`}>Restoration Profile</label>
+                    <select
+                      id={`${uid}-rp`}
+                      value={selectedRestorationProfileId}
+                      onChange={(e) => setSelectedRestorationProfileId(e.target.value)}
+                    >
+                      {restorationProfiles
+                        .filter((p) => p.status === 'active')
+                        .map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name} v{p.version}{' '}
+                            {p.allowed_for_quantitative_measurement
+                              ? '(Metrology Validated)'
+                              : '(Visual review)'}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+
+                  {canWrite && (
+                    <Button
+                      variant="primary"
+                      size="md"
+                      onClick={() => void handleRunRestoration()}
+                      disabled={busy || !selectedAssetId || !selectedRestorationProfileId}
+                    >
+                      Run Controlled Restoration
+                    </Button>
+                  )}
+
+                  {restorations.length > 0 && (
+                    <p className="small muted" style={{ margin: 0 }}>
+                      {restorations.length} versioned restoration run(s) recorded for this asset.
+                    </p>
+                  )}
+                </div>
+              </Card>
+
+              <DarkHighlightCard>
+                <div className="cip-eyebrow" style={{ color: 'var(--cip-brand-300)' }}>
+                  SOURCE PROTECTION
+                </div>
+                <h2 className="cip-h2" style={{ margin: '8px 0 0 0' }}>
+                  Original media is never overwritten.
+                </h2>
+                <p className="small" style={{ color: 'var(--cip-ink-100)', margin: '8px 0 0 0' }}>
+                  Controlled restoration writes a new derivative linked to the immutable original,
+                  recording the profile version, SHA-256 hash, parameters, and timestamp in
+                  provenance.
+                </p>
+              </DarkHighlightCard>
             </div>
-
-            {canWrite && (
-              <button
-                type="button"
-                className="ml-btn-secondary"
-                onClick={() => void handleRunRestoration()}
-                disabled={busy || !selectedAssetId || !selectedRestorationProfileId}
-              >
-                Run Controlled Restoration
-              </button>
-            )}
           </div>
 
-          {latestAssessment && (
-            <div className="ml-subcard" data-testid="latest-quality-assessment">
-              <div className="row-between">
-                <h4>
-                  Latest Quality Verdict:{' '}
-                  <span
-                    className={`ml-pill ${VERDICT_BADGES[latestAssessment.verdict]?.cls ?? 'ml-pill-neutral'}`}
-                  >
-                    {VERDICT_BADGES[latestAssessment.verdict]?.label ?? latestAssessment.verdict}
-                  </span>
-                </h4>
-                <span className="ml-muted small">
-                  Profile v{latestAssessment.quality_profile_version} ·{' '}
-                  <code>{latestAssessment.quality_profile_sha256.slice(0, 12)}</code>
-                </span>
-              </div>
-              <p className="ml-muted small">
-                Laplacian Var: {String(latestAssessment.metrics.laplacian_var ?? '-')} · Mean
-                Luminance: {String(latestAssessment.metrics.mean_luminance ?? '-')} · RMS Contrast:{' '}
-                {String(latestAssessment.metrics.rms_contrast ?? '-')} · Noise Sigma:{' '}
-                {String(latestAssessment.metrics.noise_sigma ?? '-')}
-              </p>
-              {latestAssessment.warnings.length > 0 && (
-                <ul className="ml-list">
-                  {latestAssessment.warnings.map((w) => (
-                    <li key={w.code} className="ml-list-row small">
-                      <span>
-                        <strong className="ml-pill ml-pill-warn">{w.code}</strong> {w.message}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
-
-          {latestRestoration && selectedAsset && (
-            <div className="ml-subcard" data-testid="latest-restoration-run">
-              <div className="row-between">
-                <h4>
-                  Controlled Restoration Comparison (v
-                  {latestRestoration.restoration_profile_version})
-                </h4>
-                <span
-                  className={
-                    latestRestoration.allowed_for_quantitative_measurement
-                      ? 'ml-pill ml-pill-ok'
-                      : 'ml-pill ml-pill-danger'
-                  }
-                  data-testid="restoration-metrology-status"
-                >
-                  {latestRestoration.allowed_for_quantitative_measurement
-                    ? 'Validated for Quantitative planar_mm'
-                    : 'Not validated for physical planar_mm measurements'}
-                </span>
-              </div>
-              {latestRestoration.caution_flags.length > 0 && (
-                <p className="ml-error-text small">
-                  Caution flags: {latestRestoration.caution_flags.join(', ')}
-                </p>
-              )}
-              {latestRestoration.output_derivative_id &&
-                latestRestoration.status === 'succeeded' && (
-                  <WipeCompareViewer
-                    originalUrl={`/api/v1/assets/${encodeURIComponent(selectedAsset.id)}/content`}
-                    restoredUrl={`/api/v1/assets/${encodeURIComponent(selectedAsset.id)}/derivatives/${encodeURIComponent(latestRestoration.output_derivative_id)}/content`}
-                    originalLabel={`Original (Immutable SHA ${selectedAsset.sha256.slice(0, 10)})`}
-                    restoredLabel={`Restored Derivative (${getRestorationOperationLabel(
-                      restorationProfiles,
-                      latestRestoration
-                    )})`}
-                    operationName={getRestorationOperationLabel(
-                      restorationProfiles,
-                      latestRestoration
-                    )}
-                    profileVersion={latestRestoration.restoration_profile_version}
-                    profileSha256={latestRestoration.restoration_profile_sha256}
-                    parameters={latestRestoration.parameters}
-                    psnrDb={
-                      (latestRestoration.parameters.psnr_vs_original_db as
-                        | string
-                        | number
-                        | null
-                        | undefined) ?? null
-                    }
-                  />
-                )}
-            </div>
-          )}
-
           {canAdmin && (
-            <div className="ml-subcard">
-              <h4>Immutable Profile Registry (Publish New Version Only)</h4>
-              <form
-                className="ml-inline-form"
-                onSubmit={(e) => void handlePublishQualityProfile(e)}
-              >
-                <div className="ml-field">
-                  <label htmlFor={`${uid}-new-qp-name`}>New Quality Profile Name</label>
-                  <input
-                    id={`${uid}-new-qp-name`}
-                    type="text"
-                    placeholder="e.g. strict-lab"
-                    value={newQpName}
-                    onChange={(e) => setNewQpName(e.target.value)}
-                    required
-                  />
-                </div>
-                <div className="ml-field">
-                  <label htmlFor={`${uid}-new-qp-lap`}>Min Laplacian Warn</label>
-                  <input
-                    id={`${uid}-new-qp-lap`}
-                    type="number"
-                    value={newQpLapWarn}
-                    onChange={(e) => setNewQpLapWarn(e.target.value)}
-                    required
-                  />
-                </div>
-                <button type="submit" className="ml-btn-secondary" disabled={busy}>
-                  Publish Quality Version
-                </button>
-              </form>
+            <Card>
+              <SectionHeading title="Immutable Profile Registry (Publish New Version Only)" />
+              <div className="stack">
+                <form
+                  className="ml-inline-form"
+                  onSubmit={(e) => void handlePublishQualityProfile(e)}
+                >
+                  <div className="ml-field">
+                    <label htmlFor={`${uid}-new-qp-name`}>New Quality Profile Name</label>
+                    <input
+                      id={`${uid}-new-qp-name`}
+                      type="text"
+                      placeholder="e.g. strict-lab"
+                      value={newQpName}
+                      onChange={(e) => setNewQpName(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="ml-field">
+                    <label htmlFor={`${uid}-new-qp-lap`}>Min Laplacian Warn</label>
+                    <input
+                      id={`${uid}-new-qp-lap`}
+                      type="number"
+                      value={newQpLapWarn}
+                      onChange={(e) => setNewQpLapWarn(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <Button type="submit" variant="secondary" size="md" disabled={busy}>
+                    Publish Quality Version
+                  </Button>
+                </form>
 
-              <form
-                className="ml-inline-form"
-                onSubmit={(e) => void handlePublishRestorationProfile(e)}
-              >
-                <div className="ml-field">
-                  <label htmlFor={`${uid}-new-rp-name`}>New Restoration Profile Name</label>
-                  <input
-                    id={`${uid}-new-rp-name`}
-                    type="text"
-                    placeholder="e.g. lab-clahe"
-                    value={newRpName}
-                    onChange={(e) => setNewRpName(e.target.value)}
-                    required
-                  />
-                </div>
-                <div className="ml-field">
-                  <label htmlFor={`${uid}-new-rp-op`}>Restoration Operation</label>
-                  <select
-                    id={`${uid}-new-rp-op`}
-                    value={newRpOp}
-                    onChange={(e) => setNewRpOp(e.target.value as RestorationOperation)}
-                  >
-                    <option value="denoise_bilateral">denoise_bilateral</option>
-                    <option value="clahe_contrast">clahe_contrast</option>
-                    <option value="unsharp_mask">unsharp_mask</option>
-                    <option value="illumination_normalize">illumination_normalize</option>
-                    <option value="white_balance_grayworld">white_balance_grayworld</option>
-                  </select>
-                </div>
-                <button type="submit" className="ml-btn-secondary" disabled={busy}>
-                  Publish Restoration Version
-                </button>
-              </form>
+                <form
+                  className="ml-inline-form"
+                  onSubmit={(e) => void handlePublishRestorationProfile(e)}
+                >
+                  <div className="ml-field">
+                    <label htmlFor={`${uid}-new-rp-name`}>New Restoration Profile Name</label>
+                    <input
+                      id={`${uid}-new-rp-name`}
+                      type="text"
+                      placeholder="e.g. lab-clahe"
+                      value={newRpName}
+                      onChange={(e) => setNewRpName(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="ml-field">
+                    <label htmlFor={`${uid}-new-rp-op`}>Restoration Operation</label>
+                    <select
+                      id={`${uid}-new-rp-op`}
+                      value={newRpOp}
+                      onChange={(e) => setNewRpOp(e.target.value as RestorationOperation)}
+                    >
+                      <option value="denoise_bilateral">denoise_bilateral</option>
+                      <option value="clahe_contrast">clahe_contrast</option>
+                      <option value="unsharp_mask">unsharp_mask</option>
+                      <option value="illumination_normalize">illumination_normalize</option>
+                      <option value="white_balance_grayworld">white_balance_grayworld</option>
+                    </select>
+                  </div>
+                  <Button type="submit" variant="secondary" size="md" disabled={busy}>
+                    Publish Restoration Version
+                  </Button>
+                </form>
 
-              <ul className="ml-list">
-                {qualityProfiles
-                  .filter((p) => p.workspace_id === workspaceId)
-                  .map((p) => (
-                    <li key={p.id} className="ml-list-row small">
-                      <span>
-                        QP <strong>{p.name}</strong> v{p.version} ({p.status})
-                      </span>
-                      {p.status === 'active' && (
-                        <button
-                          type="button"
-                          className="ml-btn-secondary"
-                          onClick={() => void handleDeprecateQualityProfile(p.id)}
-                          disabled={busy}
-                        >
-                          Deprecate
-                        </button>
-                      )}
-                    </li>
-                  ))}
-                {restorationProfiles
-                  .filter((p) => p.workspace_id === workspaceId)
-                  .map((p) => (
-                    <li key={p.id} className="ml-list-row small">
-                      <span>
-                        RP <strong>{p.name}</strong> v{p.version} ({p.status})
-                      </span>
-                      {p.status === 'active' && (
-                        <button
-                          type="button"
-                          className="ml-btn-secondary"
-                          onClick={() => void handleDeprecateRestorationProfile(p.id)}
-                          disabled={busy}
-                        >
-                          Deprecate
-                        </button>
-                      )}
-                    </li>
-                  ))}
-              </ul>
-            </div>
+                <ul className="ml-list">
+                  {qualityProfiles
+                    .filter((p) => p.workspace_id === workspaceId)
+                    .map((p) => (
+                      <li key={p.id} className="ml-list-row small">
+                        <span>
+                          QP <strong>{p.name}</strong> v{p.version} ({p.status})
+                        </span>
+                        {p.status === 'active' && (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => void handleDeprecateQualityProfile(p.id)}
+                            disabled={busy}
+                          >
+                            Deprecate
+                          </Button>
+                        )}
+                      </li>
+                    ))}
+                  {restorationProfiles
+                    .filter((p) => p.workspace_id === workspaceId)
+                    .map((p) => (
+                      <li key={p.id} className="ml-list-row small">
+                        <span>
+                          RP <strong>{p.name}</strong> v{p.version} ({p.status})
+                        </span>
+                        {p.status === 'active' && (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => void handleDeprecateRestorationProfile(p.id)}
+                            disabled={busy}
+                          >
+                            Deprecate
+                          </Button>
+                        )}
+                      </li>
+                    ))}
+                </ul>
+              </div>
+            </Card>
           )}
-        </div>
+        </>
       )}
     </section>
   );

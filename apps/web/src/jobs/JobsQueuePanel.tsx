@@ -12,6 +12,16 @@ import type {
 } from '@camera-intel/api-contracts';
 import { Link } from '@tanstack/react-router';
 import { type FormEvent, useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { type CanvasOverlayBox, VisualCanvasViewer } from '../components/VisualCanvasViewer.js';
+import {
+  Button,
+  Card,
+  EmptyState,
+  ErrorAlert,
+  SectionHeading,
+  StatusPill,
+  type StatusTone
+} from '../components/ui/index.js';
 import {
   ApiClientError,
   cancelAnalysisJob,
@@ -63,6 +73,69 @@ function makeClientRequestId(): string {
 
 const ACTIVE_STATES = new Set(['queued', 'leased', 'running', 'retry_wait']);
 
+function jobTone(state: AnalysisJob['state']): StatusTone {
+  if (state === 'succeeded') return 'success';
+  if (state === 'failed') return 'danger';
+  if (state === 'cancelled') return 'neutral';
+  if (state === 'running' || state === 'leased') return 'info';
+  return 'warning';
+}
+
+function extractResultOverlays(result: AnalysisResult | null): CanvasOverlayBox[] {
+  if (!result) return [];
+  const boxes: CanvasOverlayBox[] = [];
+  const payload = result.payload;
+  const candidateArrays: Array<{ items: unknown; tone: CanvasOverlayBox['tone'] }> = [
+    { items: payload.detections, tone: 'particle' },
+    { items: payload.particles, tone: 'particle' },
+    { items: payload.regions, tone: 'region' },
+    { items: payload.foreign_objects, tone: 'foreign' }
+  ];
+  for (const { items, tone } of candidateArrays) {
+    if (!Array.isArray(items)) continue;
+    for (let i = 0; i < items.length; i++) {
+      const entry = items[i];
+      if (!entry || typeof entry !== 'object') continue;
+      const obj = entry as Record<string, unknown>;
+      const rawBbox = obj.bbox as Record<string, unknown> | undefined;
+      if (
+        rawBbox &&
+        typeof rawBbox.x === 'number' &&
+        typeof rawBbox.y === 'number' &&
+        typeof rawBbox.width === 'number' &&
+        typeof rawBbox.height === 'number'
+      ) {
+        const centroidObj = obj.centroid as Record<string, unknown> | undefined;
+        boxes.push({
+          id: String(obj.id ?? `${tone}-${i}`),
+          bbox: {
+            x: rawBbox.x,
+            y: rawBbox.y,
+            width: rawBbox.width,
+            height: rawBbox.height
+          },
+          centroid:
+            centroidObj && typeof centroidObj.x === 'number' && typeof centroidObj.y === 'number'
+              ? { x: centroidObj.x, y: centroidObj.y }
+              : undefined,
+          label: typeof obj.label === 'string' ? obj.label : undefined,
+          tone
+        });
+      }
+    }
+  }
+  return boxes;
+}
+
+const STUDIO_STAGES = [
+  { id: '01', title: 'Input validation', minPct: 10 },
+  { id: '02', title: 'Quality gates', minPct: 25 },
+  { id: '03', title: 'Pre-processing', minPct: 45 },
+  { id: '04', title: 'Analysis execution', minPct: 80 },
+  { id: '05', title: 'Result packaging', minPct: 100 }
+];
+
+/** 10 · App / Inspection studio (Figma node 15:649). */
 export function JobsQueuePanel({
   workspaceId,
   projectId,
@@ -79,6 +152,9 @@ export function JobsQueuePanel({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+
+  const [spotlightJobId, setSpotlightJobId] = useState<string>('');
+  const [spotlightResult, setSpotlightResult] = useState<AnalysisResult | null>(null);
 
   const [selectedAssetIds, setSelectedAssetIds] = useState<string[]>([]);
   const [taskPackId, setTaskPackId] = useState('baseline-inspection');
@@ -118,6 +194,8 @@ export function JobsQueuePanel({
     setExpandedEvents({});
     setExpandedResults({});
     setStatusMessage(null);
+    setSpotlightJobId('');
+    setSpotlightResult(null);
     void loadJobs();
   }, [loadJobs]);
 
@@ -137,7 +215,6 @@ export function JobsQueuePanel({
     return () => window.clearInterval(timer);
   }, [hasActiveJobs, loadJobs]);
 
-  // Keep selectedAssetIds pruned to valid assets in this project
   useEffect(() => {
     const validIds = new Set(assets.map((a) => a.id));
     setSelectedAssetIds((prev) => prev.filter((id) => validIds.has(id)));
@@ -190,6 +267,43 @@ export function JobsQueuePanel({
       active = false;
     };
   }, [primaryAssetId]);
+
+  const spotlightJob = useMemo(() => {
+    if (spotlightJobId) {
+      const explicit = jobs.find((j) => j.id === spotlightJobId);
+      if (explicit) return explicit;
+    }
+    return jobs[0] ?? null;
+  }, [jobs, spotlightJobId]);
+
+  useEffect(() => {
+    const resultId = spotlightJob?.result_id;
+    if (!resultId) {
+      setSpotlightResult(null);
+      return;
+    }
+    let active = true;
+    getAnalysisResult(resultId)
+      .then((res) => {
+        if (active) setSpotlightResult(res);
+      })
+      .catch(() => {
+        if (active) setSpotlightResult(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [spotlightJob?.result_id]);
+
+  const spotlightAsset = useMemo(() => {
+    const targetId = spotlightJob?.input_manifest[0]?.asset_id ?? selectedAssetIds[0] ?? '';
+    return assets.find((a) => a.id === targetId) ?? null;
+  }, [assets, selectedAssetIds, spotlightJob?.input_manifest]);
+
+  const spotlightOverlays = useMemo(
+    () => extractResultOverlays(spotlightResult),
+    [spotlightResult]
+  );
 
   const selectedPack = useMemo(
     () => taskPacks?.find((p) => p.id === taskPackId) ?? null,
@@ -260,6 +374,7 @@ export function JobsQueuePanel({
         ...(Object.keys(builtParameters).length > 0 ? { parameters: builtParameters } : {}),
         client_request_id: makeClientRequestId()
       });
+      setSpotlightJobId(created.id);
       setStatusMessage(`Queued job ${created.id} (${created.state})`);
       await loadJobs();
     } catch (err) {
@@ -361,260 +476,451 @@ export function JobsQueuePanel({
     }
   }
 
-  return (
-    <section className="card" aria-label="Analysis Job Queue">
-      <div className="row-between">
-        <h2>Analysis Job Queue</h2>
-        <button
-          type="button"
-          className="btn-secondary"
-          onClick={() => void loadJobs()}
-          disabled={loading}
-        >
-          {loading ? 'Refreshing...' : 'Refresh Jobs'}
-        </button>
-      </div>
+  const spotlightImageUrl =
+    spotlightAsset &&
+    spotlightAsset.verification_status === 'verified' &&
+    spotlightAsset.state !== 'purged'
+      ? `/api/v1/assets/${encodeURIComponent(spotlightAsset.id)}/content`
+      : null;
 
-      {error && (
-        <div className="alert error" role="alert">
-          {error}
+  return (
+    <div className="cip-page-stack" aria-label="Inspection Studio">
+      {error && <ErrorAlert message={error} />}
+      {statusMessage && (
+        <div className="alert success" data-testid="jobs-status-message">
+          {statusMessage}
         </div>
       )}
-      {statusMessage && (
-        <p className="muted small" data-testid="jobs-status-message">
-          {statusMessage}
-        </p>
-      )}
 
-      {canSubmitJobs && (
-        <form className="form" onSubmit={(e) => void handleSubmitJob(e)}>
-          <div className="camera-select-group">
-            <label htmlFor={packInputId}>Task Pack (baseline workflow identifier)</label>
-            {taskPacks && taskPacks.length > 0 ? (
-              <select
-                id={packInputId}
-                data-testid="job-task-pack-select"
-                value={taskPackId}
-                onChange={(e) => {
-                  setTaskPackId(e.target.value);
-                  setParamValues({});
-                }}
-              >
-                {taskPacks
-                  .filter((p) => p.current_status === 'enabled')
-                  .map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.display_name} ({p.id}@{p.latest_version?.version ?? '0.1.0'})
-                    </option>
-                  ))}
-              </select>
-            ) : (
-              <input
-                id={packInputId}
-                type="text"
-                value={taskPackId}
-                onChange={(e) => setTaskPackId(e.target.value)}
-                required
-              />
-            )}
+      {/* Active / Selected Inspection Spotlight matching Figma 15:649 */}
+      <div className="cip-inspection-grid">
+        <Card>
+          <SectionHeading
+            title="SOURCE WITH PREDICTION OVERLAY"
+            action={
+              spotlightJob ? (
+                <div className="row">
+                  <StatusPill tone={jobTone(spotlightJob.state)}>
+                    {spotlightJob.state.toUpperCase()}
+                  </StatusPill>
+                  {ACTIVE_STATES.has(spotlightJob.state) && canSubmitJobs && (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => void handleCancel(spotlightJob.id)}
+                    >
+                      Stop run
+                    </Button>
+                  )}
+                </div>
+              ) : undefined
+            }
+          />
+
+          <VisualCanvasViewer
+            title={
+              spotlightAsset
+                ? `${spotlightAsset.original_filename} · ${spotlightJob?.task_pack_id ?? 'preview'}`
+                : 'Source evidence viewport'
+            }
+            imageUrl={spotlightImageUrl}
+            overlays={spotlightOverlays}
+            emptyMessage={
+              spotlightAsset && spotlightAsset.verification_status !== 'verified'
+                ? 'Selected asset requires structural verification before image pixels can be rendered.'
+                : 'Select a verified project asset or inspect a completed run to view detection overlays.'
+            }
+          />
+
+          <div className="row" style={{ marginTop: 12 }}>
+            <StatusPill tone="info">MODEL OUTPUT</StatusPill>
+            <StatusPill tone="neutral">VISUAL OVERLAY ONLY</StatusPill>
           </div>
+        </Card>
 
-          {schemaFields.length > 0 && (
-            <div data-testid="job-dynamic-parameters">
-              <span className="muted small">Task Pack Parameters (from schema)</span>
-              <div className="visual-schema-grid" style={{ marginTop: '0.35rem' }}>
-                {schemaFields.map(([key, spec]) => {
-                  const val = paramValues[key] ?? '';
-                  const fieldId = `${packInputId}-param-${key}`;
-                  return (
-                    <label key={key} htmlFor={fieldId} className="small">
-                      {key}
-                      {Array.isArray(spec.enum) ? (
-                        <select
-                          id={fieldId}
-                          data-testid={`job-param-${key}`}
-                          value={val}
-                          onChange={(e) =>
-                            setParamValues((prev) => ({ ...prev, [key]: e.target.value }))
-                          }
-                        >
-                          <option value="">Default</option>
-                          {spec.enum.map((opt) => (
-                            <option key={opt} value={opt}>
-                              {opt}
-                            </option>
-                          ))}
-                        </select>
-                      ) : spec.type === 'boolean' ? (
-                        <select
-                          id={fieldId}
-                          data-testid={`job-param-${key}`}
-                          value={val}
-                          onChange={(e) =>
-                            setParamValues((prev) => ({ ...prev, [key]: e.target.value }))
-                          }
-                        >
-                          <option value="">Default</option>
-                          <option value="true">true</option>
-                          <option value="false">false</option>
-                        </select>
-                      ) : (
-                        <input
-                          id={fieldId}
-                          data-testid={`job-param-${key}`}
-                          type={
-                            spec.type === 'integer' || spec.type === 'number' ? 'number' : 'text'
-                          }
-                          min={spec.minimum}
-                          max={spec.maximum}
-                          step={spec.type === 'integer' ? 1 : 'any'}
-                          placeholder={
-                            spec.minimum !== undefined || spec.maximum !== undefined
-                              ? `${spec.minimum ?? ''}..${spec.maximum ?? ''}`
-                              : 'Optional'
-                          }
-                          value={val}
-                          onChange={(e) =>
-                            setParamValues((prev) => ({ ...prev, [key]: e.target.value }))
-                          }
-                        />
-                      )}
-                    </label>
-                  );
-                })}
+        <Card>
+          <SectionHeading
+            title="Analysis summary"
+            action={
+              <StatusPill tone="info">
+                {String(spotlightResult?.execution.active_provider ?? 'CLASSICAL CV').toUpperCase()}
+              </StatusPill>
+            }
+          />
+
+          {spotlightResult ? (
+            <div className="stack" style={{ gap: 10 }}>
+              {typeof spotlightResult.payload.visible_particle_count === 'number' && (
+                <div className="row-between">
+                  <span className="small muted">Visible particle count</span>
+                  <strong className="mono">
+                    {String(spotlightResult.payload.visible_particle_count)}
+                  </strong>
+                </div>
+              )}
+              {typeof spotlightResult.payload.detected_region_count === 'number' && (
+                <div className="row-between">
+                  <span className="small muted">Detected regions</span>
+                  <strong className="mono">
+                    {String(spotlightResult.payload.detected_region_count)}
+                  </strong>
+                </div>
+              )}
+              {typeof spotlightResult.payload.foreign_object_count === 'number' && (
+                <div className="row-between">
+                  <span className="small muted">Foreign objects</span>
+                  <strong className="mono">
+                    {String(spotlightResult.payload.foreign_object_count)}
+                  </strong>
+                </div>
+              )}
+              <div className="row-between">
+                <span className="small muted">Coordinate space</span>
+                <strong className="mono">
+                  {String(spotlightResult.payload.coordinate_space ?? 'pixel')}
+                </strong>
               </div>
+              <div className="row-between">
+                <span className="small muted">Execution duration</span>
+                <span className="small mono">
+                  {String(spotlightResult.execution.elapsed_ms ?? '?')} ms
+                </span>
+              </div>
+              <div className="row-between">
+                <span className="small muted">Result status</span>
+                <StatusPill tone={spotlightResult.status === 'complete' ? 'success' : 'warning'}>
+                  {spotlightResult.status}
+                </StatusPill>
+              </div>
+              {spotlightJob?.result_id && (
+                <Link
+                  to="/projects/$projectId/results/$resultId"
+                  params={{ projectId, resultId: spotlightJob.result_id }}
+                  className="cip-btn cip-btn-secondary cip-btn-sm"
+                >
+                  Open Review &amp; Lineage →
+                </Link>
+              )}
             </div>
+          ) : spotlightJob ? (
+            <p className="small muted" style={{ margin: 0 }}>
+              Run <code>{spotlightJob.id}</code> is currently <strong>{spotlightJob.state}</strong>{' '}
+              ({spotlightJob.progress.stage} · {spotlightJob.progress.percent}%).
+            </p>
+          ) : (
+            <p className="small muted" style={{ margin: 0 }}>
+              No inspection runs recorded yet. Select one or more verified assets below to queue a
+              Task Pack run.
+            </p>
           )}
 
-          <div className="visual-schema-grid">
-            {supportsCalibration && (
-              <label htmlFor={calibrationSelectId} className="small">
-                Calibration Profile
+          <div className="cip-hairline" style={{ margin: '16px 0' }} />
+
+          <p className="small" style={{ color: 'var(--cip-warning)', fontWeight: 600, margin: 0 }}>
+            Detection confidence is not measurement uncertainty.
+          </p>
+          <p className="small muted" style={{ margin: '6px 0 0 0' }}>
+            Physical units require a verified planar or reference-scale calibration profile.
+          </p>
+        </Card>
+      </div>
+
+      {/* Run stages horizontal progress strip matching Figma 15:649 */}
+      <Card>
+        <SectionHeading
+          title="Run stages"
+          action={
+            spotlightJob ? (
+              <span className="small muted mono">
+                {spotlightJob.task_pack_id} · {spotlightJob.progress.percent}%
+              </span>
+            ) : undefined
+          }
+        />
+        <div className="cip-run-stages-grid">
+          {STUDIO_STAGES.map((stg) => {
+            const pct = spotlightJob?.progress.percent ?? 0;
+            const st = spotlightJob?.state;
+            const done = st === 'succeeded' || pct >= stg.minPct;
+            const active =
+              Boolean(spotlightJob) &&
+              ACTIVE_STATES.has(spotlightJob!.state) &&
+              !done &&
+              pct >= stg.minPct - 25;
+            return (
+              <div
+                key={stg.id}
+                className={`cip-run-stage-tile ${done ? 'done' : active ? 'active' : ''}`.trim()}
+              >
+                <span className="cip-run-stage-num">{stg.id}</span>
+                <div className="cip-run-stage-title">{stg.title}</div>
+                <div className="small muted">
+                  {!spotlightJob
+                    ? 'Idle'
+                    : st === 'failed' && !done
+                      ? 'Halted'
+                      : done
+                        ? 'Complete'
+                        : active
+                          ? 'Running'
+                          : 'Queued'}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </Card>
+
+      {/* Task Pack Launcher + Durable Job Queue */}
+      {canSubmitJobs && (
+        <Card>
+          <SectionHeading title="Queue inspection run" />
+          <form className="form" onSubmit={(e) => void handleSubmitJob(e)}>
+            <div className="camera-select-group">
+              <label htmlFor={packInputId}>Task Pack (baseline workflow identifier)</label>
+              {taskPacks && taskPacks.length > 0 ? (
                 <select
-                  id={calibrationSelectId}
-                  data-testid="job-calibration-select"
-                  value={selectedCalibrationId}
-                  onChange={(e) => setSelectedCalibrationId(e.target.value)}
+                  id={packInputId}
+                  data-testid="job-task-pack-select"
+                  value={taskPackId}
+                  onChange={(e) => {
+                    setTaskPackId(e.target.value);
+                    setParamValues({});
+                  }}
                 >
-                  <option value="">Uncalibrated (pixel-only)</option>
-                  {calibrationProfiles.map((cp) => (
-                    <option key={cp.id} value={cp.id}>
-                      {cp.name} (v{cp.version} · {cp.method})
-                    </option>
-                  ))}
+                  {taskPacks
+                    .filter((p) => p.current_status === 'enabled')
+                    .map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.display_name} ({p.id}@{p.latest_version?.version ?? '0.1.0'})
+                      </option>
+                    ))}
+                </select>
+              ) : (
+                <input
+                  id={packInputId}
+                  type="text"
+                  value={taskPackId}
+                  onChange={(e) => setTaskPackId(e.target.value)}
+                  required
+                />
+              )}
+            </div>
+
+            {schemaFields.length > 0 && (
+              <div data-testid="job-dynamic-parameters">
+                <span className="muted small">Task Pack Parameters (from schema)</span>
+                <div className="visual-schema-grid" style={{ marginTop: '0.35rem' }}>
+                  {schemaFields.map(([key, spec]) => {
+                    const val = paramValues[key] ?? '';
+                    const fieldId = `${packInputId}-param-${key}`;
+                    return (
+                      <label key={key} htmlFor={fieldId} className="small">
+                        {key}
+                        {Array.isArray(spec.enum) ? (
+                          <select
+                            id={fieldId}
+                            data-testid={`job-param-${key}`}
+                            value={val}
+                            onChange={(e) =>
+                              setParamValues((prev) => ({ ...prev, [key]: e.target.value }))
+                            }
+                          >
+                            <option value="">Default</option>
+                            {spec.enum.map((opt) => (
+                              <option key={opt} value={opt}>
+                                {opt}
+                              </option>
+                            ))}
+                          </select>
+                        ) : spec.type === 'boolean' ? (
+                          <select
+                            id={fieldId}
+                            data-testid={`job-param-${key}`}
+                            value={val}
+                            onChange={(e) =>
+                              setParamValues((prev) => ({ ...prev, [key]: e.target.value }))
+                            }
+                          >
+                            <option value="">Default</option>
+                            <option value="true">true</option>
+                            <option value="false">false</option>
+                          </select>
+                        ) : (
+                          <input
+                            id={fieldId}
+                            data-testid={`job-param-${key}`}
+                            type={
+                              spec.type === 'integer' || spec.type === 'number' ? 'number' : 'text'
+                            }
+                            min={spec.minimum}
+                            max={spec.maximum}
+                            step={spec.type === 'integer' ? 1 : 'any'}
+                            placeholder={
+                              spec.minimum !== undefined || spec.maximum !== undefined
+                                ? `${spec.minimum ?? ''}..${spec.maximum ?? ''}`
+                                : 'Optional'
+                            }
+                            value={val}
+                            onChange={(e) =>
+                              setParamValues((prev) => ({ ...prev, [key]: e.target.value }))
+                            }
+                          />
+                        )}
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="visual-schema-grid">
+              {supportsCalibration && (
+                <label htmlFor={calibrationSelectId} className="small">
+                  Calibration Profile
+                  <select
+                    id={calibrationSelectId}
+                    data-testid="job-calibration-select"
+                    value={selectedCalibrationId}
+                    onChange={(e) => setSelectedCalibrationId(e.target.value)}
+                  >
+                    <option value="">Uncalibrated (pixel-only)</option>
+                    {calibrationProfiles.map((cp) => (
+                      <option key={cp.id} value={cp.id}>
+                        {cp.name} (v{cp.version} · {cp.method})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
+              <label htmlFor={derivativeSelectId} className="small">
+                Input Asset / Restored Derivative
+                <select
+                  id={derivativeSelectId}
+                  data-testid="job-derivative-select"
+                  value={selectedDerivativeId}
+                  onChange={(e) => {
+                    setSelectedDerivativeId(e.target.value);
+                    setDerivativeCautionConfirmed(false);
+                  }}
+                >
+                  <option value="">Original Verified Source (Immutable)</option>
+                  {assetDerivatives.map((deriv) => {
+                    const run = assetRestorations.find((r) => r.output_derivative_id === deriv.id);
+                    return (
+                      <option key={deriv.id} value={deriv.id}>
+                        {deriv.derivative_kind} · {deriv.id.slice(0, 12)} (
+                        {deriv.byte_size
+                          ? `${Math.round(deriv.byte_size / 1024)} KB`
+                          : deriv.mime_type}
+                        {run
+                          ? run.allowed_for_quantitative_measurement
+                            ? ' · quantitative ok'
+                            : ' · visual review only'
+                          : ''}
+                        )
+                      </option>
+                    );
+                  })}
                 </select>
               </label>
-            )}
-
-            <label htmlFor={derivativeSelectId} className="small">
-              Input Asset / Restored Derivative
-              <select
-                id={derivativeSelectId}
-                data-testid="job-derivative-select"
-                value={selectedDerivativeId}
-                onChange={(e) => {
-                  setSelectedDerivativeId(e.target.value);
-                  setDerivativeCautionConfirmed(false);
-                }}
-              >
-                <option value="">Original Verified Source (Immutable)</option>
-                {assetDerivatives.map((deriv) => {
-                  const run = assetRestorations.find((r) => r.output_derivative_id === deriv.id);
-                  return (
-                    <option key={deriv.id} value={deriv.id}>
-                      {deriv.derivative_kind} · {deriv.id.slice(0, 12)} (
-                      {deriv.byte_size
-                        ? `${Math.round(deriv.byte_size / 1024)} KB`
-                        : deriv.mime_type}
-                      {run
-                        ? run.allowed_for_quantitative_measurement
-                          ? ' · quantitative ok'
-                          : ' · visual review only'
-                        : ''}
-                      )
-                    </option>
-                  );
-                })}
-              </select>
-            </label>
-          </div>
-
-          {selectedDerivativeId && (
-            <div className="visual-caution-box small" data-testid="job-derivative-caution">
-              <p style={{ margin: '0 0 0.35rem 0' }}>
-                <strong>Metrology Caution:</strong> You selected a processed derivative instead of
-                the immutable original capture. Filtering/restoration may alter edges, small grains,
-                or local intensity.
-                {matchingRestorationRun &&
-                  !matchingRestorationRun.allowed_for_quantitative_measurement &&
-                  selectedCalibrationId &&
-                  ' Calibrated runs on unvalidated restorations are rejected (422).'}
-              </p>
-              <label htmlFor={derivativeCautionId} className="checkbox-row">
-                <input
-                  id={derivativeCautionId}
-                  data-testid="job-derivative-caution-confirm"
-                  type="checkbox"
-                  checked={derivativeCautionConfirmed}
-                  onChange={(e) => setDerivativeCautionConfirmed(e.target.checked)}
-                />
-                <span>
-                  I confirm this derived input should be used for analysis and provenance will link
-                  the transformation.
-                </span>
-              </label>
             </div>
-          )}
 
-          <div>
-            <span className="muted small">Select 1 or more project assets for job input:</span>
-            {assets.length === 0 ? (
-              <p className="muted small">Upload or capture an asset first to submit a job.</p>
-            ) : (
-              <ul className="list" data-testid="job-asset-selector">
-                {assets.map((asset) => {
-                  const checked = selectedAssetIds.includes(asset.id);
-                  return (
-                    <li key={asset.id} className="project-item">
-                      <label className="checkbox-row">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleAssetSelection(asset.id)}
-                        />
-                        <span>
-                          <strong>{asset.original_filename}</strong>{' '}
-                          <span className="muted small">({asset.sha256.slice(0, 12)})</span>
-                        </span>
-                      </label>
-                    </li>
-                  );
-                })}
-              </ul>
+            {selectedDerivativeId && (
+              <div className="visual-caution-box small" data-testid="job-derivative-caution">
+                <p style={{ margin: '0 0 0.35rem 0' }}>
+                  <strong>Metrology Caution:</strong> You selected a processed derivative instead of
+                  the immutable original capture. Filtering/restoration may alter edges, small
+                  grains, or local intensity.
+                  {matchingRestorationRun &&
+                    !matchingRestorationRun.allowed_for_quantitative_measurement &&
+                    selectedCalibrationId &&
+                    ' Calibrated runs on unvalidated restorations are rejected (422).'}
+                </p>
+                <label htmlFor={derivativeCautionId} className="checkbox-row">
+                  <input
+                    id={derivativeCautionId}
+                    data-testid="job-derivative-caution-confirm"
+                    type="checkbox"
+                    checked={derivativeCautionConfirmed}
+                    onChange={(e) => setDerivativeCautionConfirmed(e.target.checked)}
+                  />
+                  <span>
+                    I confirm this derived input should be used for analysis and provenance will
+                    link the transformation.
+                  </span>
+                </label>
+              </div>
             )}
-          </div>
 
-          <div>
-            <button
-              type="submit"
-              disabled={
-                submitting ||
-                selectedAssetIds.length === 0 ||
-                !taskPackId.trim() ||
-                (Boolean(selectedDerivativeId) && !derivativeCautionConfirmed)
-              }
-              data-testid="submit-analysis-job"
-            >
-              {submitting ? 'Queueing...' : 'Queue Analysis Job'}
-            </button>
-          </div>
-        </form>
+            <div>
+              <span className="muted small">Select 1 or more project assets for job input:</span>
+              {assets.length === 0 ? (
+                <p className="muted small">Upload or capture an asset first to submit a job.</p>
+              ) : (
+                <ul className="list" data-testid="job-asset-selector">
+                  {assets.map((asset) => {
+                    const checked = selectedAssetIds.includes(asset.id);
+                    return (
+                      <li key={asset.id} className="project-item">
+                        <label className="checkbox-row">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleAssetSelection(asset.id)}
+                          />
+                          <span>
+                            <strong>{asset.original_filename}</strong>{' '}
+                            <span className="muted small">({asset.sha256.slice(0, 12)})</span>
+                          </span>
+                        </label>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+
+            <div>
+              <button
+                type="submit"
+                className="cip-btn cip-btn-primary cip-btn-md"
+                disabled={
+                  submitting ||
+                  selectedAssetIds.length === 0 ||
+                  !taskPackId.trim() ||
+                  (Boolean(selectedDerivativeId) && !derivativeCautionConfirmed)
+                }
+                data-testid="submit-analysis-job"
+              >
+                {submitting ? 'Queueing...' : 'Queue Analysis Job'}
+              </button>
+            </div>
+          </form>
+        </Card>
       )}
 
-      <div className="pairing-devices-block">
-        <h3>Durable Jobs</h3>
+      <Card>
+        <SectionHeading
+          title={`Durable Jobs (${jobs.length})`}
+          action={
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => void loadJobs()}
+              disabled={loading}
+            >
+              {loading ? 'Refreshing...' : 'Refresh Jobs'}
+            </Button>
+          }
+        />
+
         {jobs.length === 0 ? (
-          <p className="muted small">No analysis jobs queued for this project yet.</p>
+          <EmptyState
+            title="No analysis jobs queued"
+            description="Submit an inspection run above to process verified project media through the worker pipeline."
+          />
         ) : (
           <ul className="list" data-testid="jobs-list">
             {jobs.map((job) => {
@@ -622,8 +928,17 @@ export function JobsQueuePanel({
               const canRetry = job.state === 'failed' || job.state === 'cancelled';
               const evts = expandedEvents[job.id];
               const result = expandedResults[job.id];
+              const isSpotlit = spotlightJob?.id === job.id;
               return (
-                <li key={job.id} className="job-card">
+                <li
+                  key={job.id}
+                  className="job-card"
+                  style={
+                    isSpotlit
+                      ? { borderColor: 'var(--cip-brand-700)', background: '#FAFBF8' }
+                      : undefined
+                  }
+                >
                   <div className="row-between">
                     <div>
                       <strong>{job.task_pack_id}</strong>{' '}
@@ -634,17 +949,7 @@ export function JobsQueuePanel({
                       </span>
                     </div>
                     <div className="inline-actions">
-                      <span
-                        className={`pill ${
-                          job.state === 'succeeded'
-                            ? 'indicator-live'
-                            : job.state === 'failed'
-                              ? 'indicator-recording'
-                              : ''
-                        }`}
-                      >
-                        {job.state}
-                      </span>
+                      <StatusPill tone={jobTone(job.state)}>{job.state}</StatusPill>
                       <span className="muted small">
                         attempt {job.attempt}/{job.max_attempts}
                       </span>
@@ -665,44 +970,47 @@ export function JobsQueuePanel({
                   )}
 
                   <div className="inline-actions">
+                    <Button variant="secondary" size="sm" onClick={() => setSpotlightJobId(job.id)}>
+                      {isSpotlit ? 'Viewing in Studio' : 'Inspect Run'}
+                    </Button>
                     {canSubmitJobs && isActive && (
-                      <button
-                        type="button"
-                        className="btn-secondary"
+                      <Button
+                        variant="secondary"
+                        size="sm"
                         onClick={() => void handleCancel(job.id)}
                       >
                         Cancel
-                      </button>
+                      </Button>
                     )}
                     {canSubmitJobs && canRetry && (
-                      <button
-                        type="button"
-                        className="btn-secondary"
+                      <Button
+                        variant="secondary"
+                        size="sm"
                         onClick={() => void handleRetry(job.id)}
                       >
                         Retry
-                      </button>
+                      </Button>
                     )}
-                    <button
-                      type="button"
-                      className="btn-secondary"
+                    <Button
+                      variant="secondary"
+                      size="sm"
                       onClick={() => void handleToggleEvents(job.id)}
                     >
                       {evts ? 'Hide Events' : 'Event History'}
-                    </button>
+                    </Button>
                     {job.state === 'succeeded' && job.result_id && (
                       <>
-                        <button
-                          type="button"
-                          className="btn-secondary"
+                        <Button
+                          variant="secondary"
+                          size="sm"
                           onClick={() => void handleToggleResult(job.id, job.result_id!)}
                         >
                           {result ? 'Hide Result' : 'View Result'}
-                        </button>
+                        </Button>
                         <Link
                           to="/projects/$projectId/results/$resultId"
                           params={{ projectId, resultId: job.result_id }}
-                          className="studio-quick-link"
+                          className="cip-btn cip-btn-primary cip-btn-sm"
                         >
                           Open Visual Review
                         </Link>
@@ -854,7 +1162,7 @@ export function JobsQueuePanel({
                                 </label>
                                 <button
                                   type="submit"
-                                  className="btn-secondary"
+                                  className="cip-btn cip-btn-secondary cip-btn-sm"
                                   disabled={correctionRationale.trim().length < 3}
                                 >
                                   Add Correction
@@ -884,7 +1192,7 @@ export function JobsQueuePanel({
             })}
           </ul>
         )}
-      </div>
-    </section>
+      </Card>
+    </div>
   );
 }

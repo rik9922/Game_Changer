@@ -9,6 +9,7 @@ import type {
   RetentionMode,
   WorkspaceRole
 } from '@camera-intel/api-contracts';
+import { Link } from '@tanstack/react-router';
 import { type FormEvent, useCallback, useEffect, useId, useState } from 'react';
 import {
   cancelAssetDerivative,
@@ -538,6 +539,24 @@ export function MediaLibraryPanel({
                     ID: <code>{selectedAsset.id}</code> · State:{' '}
                     <strong>{selectedAsset.state}</strong>
                   </p>
+                  <div className="inline-actions" style={{ marginTop: 6 }}>
+                    <Link
+                      to="/projects/$projectId/media/$assetId"
+                      params={{ projectId, assetId: selectedAsset.id }}
+                      className="cip-btn cip-btn-secondary cip-btn-sm"
+                    >
+                      Open asset details →
+                    </Link>
+                    {selectedAsset.verification_status === 'verified' && (
+                      <Link
+                        to="/projects/$projectId/media/$assetId/quality"
+                        params={{ projectId, assetId: selectedAsset.id }}
+                        className="cip-text-link small"
+                      >
+                        Quality &amp; restoration
+                      </Link>
+                    )}
+                  </div>
                 </div>
                 {canWrite &&
                   (selectedAsset.verification_status === 'legacy_unverified' ||

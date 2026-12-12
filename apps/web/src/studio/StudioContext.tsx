@@ -62,6 +62,7 @@ interface StudioContextValue {
   refreshHealth: () => Promise<void>;
 
   setupStatus: SetupStatusResponse | null;
+  refreshSetupStatus: () => Promise<void>;
   user: AuthUser | null;
   authLoading: boolean;
   authError: string | null;
@@ -260,6 +261,10 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     await healthQuery.refetch();
   }, [healthQuery]);
 
+  const refreshSetupStatus = useCallback(async () => {
+    await setupStatusQuery.refetch();
+  }, [setupStatusQuery]);
+
   const loginUser = useCallback(
     async (email: string, password: string) => {
       setAuthError(null);
@@ -372,6 +377,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     refreshHealth,
 
     setupStatus: setupStatusQuery.data ?? null,
+    refreshSetupStatus,
     user,
     authLoading: sessionQuery.isLoading || setupStatusQuery.isLoading,
     authError,

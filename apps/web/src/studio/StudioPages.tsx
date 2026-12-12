@@ -11,6 +11,15 @@ import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { CalibrationPanel } from '../calibration/CalibrationPanel.js';
 import { CameraCapturePanel } from '../camera/CameraCapturePanel.js';
 import { CollaborationPanel } from '../collaboration/CollaborationPanel.js';
+import {
+  Button,
+  EmptyState,
+  ErrorAlert,
+  Modal,
+  PageHeader,
+  StatusPill,
+  Tabs
+} from '../components/ui/index.js';
 import { DatasetsCurationPanel } from '../datasets/DatasetsCurationPanel.js';
 import { DeploymentsLineagePanel } from '../deployments/DeploymentsLineagePanel.js';
 import { DevicePairingPanel } from '../devices/DevicePairingPanel.js';
@@ -24,11 +33,17 @@ import {
   revokeWorkspaceMember
 } from '../lib/api.js';
 import { MediaLibraryPanel } from '../media/MediaLibraryPanel.js';
+import { CreateWorkspacePage } from '../public/CreateWorkspacePage.js';
+import { SignInPage } from '../public/SignInPage.js';
 import { QualityRestorationPanel } from '../quality/QualityRestorationPanel.js';
 import { ReviewExportPanel } from '../reviews/ReviewExportPanel.js';
 import { TaskPacksPanel } from '../task-packs/TaskPacksPanel.js';
 import { ModelStudioPanel } from '../training/ModelStudioPanel.js';
 import { getStudioErrorMessage, useStudio } from './StudioContext.js';
+export { AssetDetailPage } from '../media/AssetDetailPage.js';
+export { ProjectDetailPage } from './ProjectDetailPage.js';
+export { ProjectsPage } from './ProjectsPage.js';
+export { WorkspaceOverviewPage as OverviewPage } from './WorkspaceOverviewPage.js';
 
 function formatBytes(bytes: number): string {
   if (bytes <= 0) return '0 B';
@@ -39,402 +54,72 @@ function formatBytes(bytes: number): string {
 }
 
 export function AuthOrSetupGate() {
-  const {
-    setupStatus,
-    authLoading,
-    authError,
-    loginUser,
-    bootstrapOwner,
-    healthError,
-    refreshHealth
-  } = useStudio();
-
-  const [email, setEmail] = useState('operator@local.dev');
-  const [password, setPassword] = useState('');
-  const [displayName, setDisplayName] = useState('Local Owner');
-  const [workspaceName, setWorkspaceName] = useState('Local Lab');
-  const [submitting, setSubmitting] = useState(false);
-
-  async function handleLoginSubmit(e: FormEvent) {
-    e.preventDefault();
-    setSubmitting(true);
-    try {
-      await loginUser(email, password);
-      setPassword('');
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  async function handleSetupSubmit(e: FormEvent) {
-    e.preventDefault();
-    setSubmitting(true);
-    try {
-      await bootstrapOwner({
-        email,
-        display_name: displayName,
-        password,
-        workspace_name: workspaceName
-      });
-      setPassword('');
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  return (
-    <div className="container" style={{ maxWidth: '520px', margin: '2rem auto' }}>
-      <header className="header">
-        <div>
-          <h1>Camera Intelligence — Local Node</h1>
-          <p className="subtitle">Local-first visual intelligence platform</p>
-        </div>
-      </header>
-
-      {healthError && (
-        <div className="alert error" role="alert" style={{ marginBottom: '1rem' }}>
-          <span>Node offline or unreachable: {healthError}</span>
-          <button type="button" onClick={() => void refreshHealth()}>
-            Retry
-          </button>
-        </div>
-      )}
-
-      <section className="card" aria-label="Authentication">
-        {authLoading ? (
-          <p className="muted">Checking local session and node status...</p>
-        ) : setupStatus?.needs_setup ? (
-          <form
-            className="form"
-            onSubmit={(e) => void handleSetupSubmit(e)}
-            data-testid="setup-form"
-          >
-            <h2>First-Run Node Setup</h2>
-            <p className="muted small">
-              Create your initial local owner account and first workspace on loopback.
-            </p>
-            <label>
-              Display Name
-              <input
-                type="text"
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                required
-              />
-            </label>
-            <label>
-              Initial Workspace
-              <input
-                type="text"
-                value={workspaceName}
-                onChange={(e) => setWorkspaceName(e.target.value)}
-                required
-              />
-            </label>
-            <label>
-              Owner Email
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-                autoComplete="username"
-              />
-            </label>
-            <label>
-              Password
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-                minLength={8}
-                autoComplete="new-password"
-              />
-            </label>
-            <button type="submit" disabled={submitting}>
-              {submitting ? 'Bootstrapping...' : 'Complete Setup & Sign In'}
-            </button>
-          </form>
-        ) : (
-          <form
-            className="form"
-            onSubmit={(e) => void handleLoginSubmit(e)}
-            data-testid="login-form"
-          >
-            <h2>Local Operator Sign In</h2>
-            <label>
-              Email
-              <input
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-                autoComplete="username"
-              />
-            </label>
-            <label>
-              Password
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-                autoComplete="current-password"
-              />
-            </label>
-            <button type="submit" disabled={submitting}>
-              {submitting ? 'Signing in...' : 'Sign In'}
-            </button>
-          </form>
-        )}
-
-        {authError && (
-          <div className="alert error" role="alert">
-            {authError}
-          </div>
-        )}
-      </section>
-    </div>
-  );
-}
-
-export function OverviewPage() {
-  const {
-    readyState,
-    nodeInfo,
-    healthLoading,
-    healthError,
-    refreshHealth,
-    workspaces,
-    workspacesLoading,
-    workspacesError,
-    selectedWorkspaceId,
-    setSelectedWorkspaceId,
-    createWorkspaceAction,
-    projects,
-    projectsLoading,
-    projectsError,
-    selectedProjectId,
-    setSelectedProjectId,
-    createProjectAction,
-    assets,
-    taskPacks
-  } = useStudio();
-
-  const [newWorkspaceName, setNewWorkspaceName] = useState('');
-  const [creatingWorkspace, setCreatingWorkspace] = useState(false);
-  const [wsFormError, setWsFormError] = useState<string | null>(null);
-
-  const [newProjectName, setNewProjectName] = useState('');
-  const [newProjectDescription, setNewProjectDescription] = useState('');
-  const [creatingProject, setCreatingProject] = useState(false);
-  const [prjFormError, setPrjFormError] = useState<string | null>(null);
-
-  async function onCreateWorkspace(e: FormEvent) {
-    e.preventDefault();
-    if (!newWorkspaceName.trim()) return;
-    setCreatingWorkspace(true);
-    setWsFormError(null);
-    try {
-      await createWorkspaceAction(newWorkspaceName.trim());
-      setNewWorkspaceName('');
-    } catch (err) {
-      setWsFormError(getStudioErrorMessage(err));
-    } finally {
-      setCreatingWorkspace(false);
-    }
-  }
-
-  async function onCreateProject(e: FormEvent) {
-    e.preventDefault();
-    if (!newProjectName.trim()) return;
-    setCreatingProject(true);
-    setPrjFormError(null);
-    try {
-      await createProjectAction(newProjectName.trim(), newProjectDescription.trim() || null);
-      setNewProjectName('');
-      setNewProjectDescription('');
-    } catch (err) {
-      setPrjFormError(getStudioErrorMessage(err));
-    } finally {
-      setCreatingProject(false);
-    }
-  }
-
-  return (
-    <div className="stack">
-      <section className="card" aria-label="Node Status">
-        <div className="row-between">
-          <h2>Node Readiness &amp; Studio Overview</h2>
-          <button type="button" onClick={() => void refreshHealth()} disabled={healthLoading}>
-            {healthLoading ? 'Checking...' : 'Refresh Health'}
-          </button>
-        </div>
-        {healthError && (
-          <div className="alert error" role="alert">
-            <span>Node offline or unreachable: {healthError}</span>
-          </div>
-        )}
-        {readyState && nodeInfo && (
-          <div className="status-grid" style={{ marginTop: '0.6rem' }}>
-            <div className={`badge ${readyState.status === 'ready' ? 'ok' : 'warn'}`}>
-              Node: {readyState.status.toUpperCase()} ({nodeInfo.node_name})
-            </div>
-            <div className="badge">Environment: {nodeInfo.environment}</div>
-            <div className="badge">Storage Free: {formatBytes(nodeInfo.storage.free_bytes)}</div>
-            <div className={`badge ${nodeInfo.capabilities.vision_worker_connected ? 'ok' : ''}`}>
-              Vision Worker: {nodeInfo.capabilities.vision_worker_connected ? 'Connected' : 'Idle'}
-            </div>
-          </div>
-        )}
-      </section>
-
-      <div className="two-col">
-        <section className="card" aria-label="Workspaces">
-          <h2>Workspaces</h2>
-          {(workspacesError || wsFormError) && (
-            <div className="alert error" role="alert">
-              {workspacesError ?? wsFormError}
-            </div>
-          )}
-          {workspacesLoading ? (
-            <p className="muted">Loading workspaces...</p>
-          ) : workspaces.length === 0 ? (
-            <p className="muted">No workspaces yet. Create one below.</p>
-          ) : (
-            <ul className="list">
-              {workspaces.map((ws) => (
-                <li key={ws.id}>
-                  <button
-                    type="button"
-                    className={ws.id === selectedWorkspaceId ? 'list-item active' : 'list-item'}
-                    onClick={() => setSelectedWorkspaceId(ws.id)}
-                  >
-                    <span>{ws.name}</span>
-                    <span className="pill">{ws.role}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          <form className="inline-form" onSubmit={(e) => void onCreateWorkspace(e)}>
-            <input
-              type="text"
-              placeholder="New workspace name"
-              value={newWorkspaceName}
-              onChange={(e) => setNewWorkspaceName(e.target.value)}
-              required
-            />
-            <button type="submit" disabled={creatingWorkspace}>
-              {creatingWorkspace ? 'Creating...' : 'Create'}
-            </button>
-          </form>
-        </section>
-
-        <section className="card" aria-label="Projects">
-          <h2>Projects</h2>
-          {!selectedWorkspaceId ? (
-            <p className="muted">Select a workspace to inspect projects.</p>
-          ) : (
-            <>
-              {(projectsError || prjFormError) && (
-                <div className="alert error" role="alert">
-                  {projectsError ?? prjFormError}
-                </div>
-              )}
-              {projectsLoading ? (
-                <p className="muted">Loading projects...</p>
-              ) : projects.length === 0 ? (
-                <p className="muted">No projects in this workspace yet.</p>
-              ) : (
-                <ul className="list">
-                  {projects.map((proj) => (
-                    <li key={proj.id}>
-                      <button
-                        type="button"
-                        className={proj.id === selectedProjectId ? 'list-item active' : 'list-item'}
-                        onClick={() => setSelectedProjectId(proj.id)}
-                      >
-                        <div>
-                          <strong>{proj.name}</strong>
-                          {proj.description && <p className="muted small">{proj.description}</p>}
-                        </div>
-                        <span className="pill">{proj.status}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-
-              <form className="form" onSubmit={(e) => void onCreateProject(e)}>
-                <input
-                  type="text"
-                  placeholder="New project name"
-                  value={newProjectName}
-                  onChange={(e) => setNewProjectName(e.target.value)}
-                  required
-                />
-                <input
-                  type="text"
-                  placeholder="Description (optional)"
-                  value={newProjectDescription}
-                  onChange={(e) => setNewProjectDescription(e.target.value)}
-                />
-                <button type="submit" disabled={creatingProject}>
-                  {creatingProject ? 'Creating...' : 'Create Project'}
-                </button>
-              </form>
-            </>
-          )}
-        </section>
-      </div>
-
-      {selectedProjectId && (
-        <section className="card" aria-label="Studio Quick Launch">
-          <h2>Active Project Studio Summary</h2>
-          <p className="muted small">
-            Evidence Assets: <strong>{assets.length}</strong> · Registered Task Packs:{' '}
-            <strong>{taskPacks.length}</strong>
-          </p>
-          <div className="row" style={{ marginTop: '0.6rem' }}>
-            <Link
-              to="/projects/$projectId/media"
-              params={{ projectId: selectedProjectId }}
-              className="studio-quick-link"
-            >
-              Open Media &amp; Quality
-            </Link>
-            <Link
-              to="/projects/$projectId/analyze"
-              params={{ projectId: selectedProjectId }}
-              className="studio-quick-link"
-            >
-              Open Analysis Queue
-            </Link>
-            <Link
-              to="/projects/$projectId/datasets"
-              params={{ projectId: selectedProjectId }}
-              className="studio-quick-link"
-            >
-              Open Dataset Studio
-            </Link>
-            <Link
-              to="/projects/$projectId/models"
-              params={{ projectId: selectedProjectId }}
-              className="studio-quick-link"
-            >
-              Open Model &amp; Lineage Studio
-            </Link>
-          </div>
-        </section>
-      )}
-    </div>
-  );
+  const { setupStatus } = useStudio();
+  return setupStatus?.needs_setup ? <CreateWorkspacePage /> : <SignInPage />;
 }
 
 export function CaptureDevicesPage() {
+  const {
+    selectedWorkspaceId,
+    selectedWorkspace,
+    selectedProjectId,
+    selectedProject,
+    refreshAssets
+  } = useStudio();
+
+  if (!selectedWorkspaceId) {
+    return (
+      <EmptyState
+        title="No workspace selected"
+        description="Select or create a workspace on Overview before capturing media."
+      />
+    );
+  }
+
+  return (
+    <div className="cip-page-stack">
+      <PageHeader
+        context={selectedWorkspace?.name ?? 'WORKSPACE'}
+        title="Live capture studio"
+        subtitle={
+          selectedProject
+            ? `Project: ${selectedProject.name} · Browser camera & offline upload studio`
+            : 'Select a project to ingest captured media into evidence'
+        }
+        badges={
+          <StatusPill tone={selectedProject ? 'success' : 'warning'}>
+            {selectedProject ? 'PROJECT READY' : 'SELECT PROJECT'}
+          </StatusPill>
+        }
+        actions={
+          <Link to="/devices" className="cip-btn cip-btn-secondary cip-btn-md">
+            Device pairing →
+          </Link>
+        }
+      />
+
+      {selectedProjectId && selectedWorkspace?.role !== 'viewer' ? (
+        <CameraCapturePanel
+          projectId={selectedProjectId}
+          onAssetSaved={() => void refreshAssets(selectedProjectId)}
+        />
+      ) : (
+        <EmptyState
+          title={
+            selectedWorkspace?.role === 'viewer' ? 'Read-only role' : 'No active project selected'
+          }
+          description={
+            selectedWorkspace?.role === 'viewer'
+              ? 'Viewers have read-only access and cannot initiate camera captures.'
+              : 'Select or create a project in Projects to save captures directly to evidence.'
+          }
+        />
+      )}
+    </div>
+  );
+}
+
+export function DevicesPage() {
   const {
     selectedWorkspaceId,
     selectedWorkspace,
@@ -445,15 +130,26 @@ export function CaptureDevicesPage() {
 
   if (!selectedWorkspaceId) {
     return (
-      <section className="card">
-        <h2>Capture &amp; Devices</h2>
-        <p className="muted">Select or create a workspace on Overview first.</p>
-      </section>
+      <EmptyState
+        title="No workspace selected"
+        description="Select or create a workspace on Overview first."
+      />
     );
   }
 
   return (
-    <div className="stack">
+    <div className="cip-page-stack">
+      <PageHeader
+        context={selectedWorkspace?.name ?? 'WORKSPACE'}
+        title="Device pairing"
+        subtitle="Connect a mobile camera or transfer device over your trusted local network."
+        actions={
+          <Link to="/capture" className="cip-btn cip-btn-secondary cip-btn-md">
+            Live capture studio →
+          </Link>
+        }
+      />
+
       <DevicePairingPanel
         workspaceId={selectedWorkspaceId}
         projectId={selectedProjectId}
@@ -461,21 +157,6 @@ export function CaptureDevicesPage() {
         onTransferCompleted={() => void refreshAssets(selectedProjectId)}
         onJobEvent={bumpJobsRefresh}
       />
-      {selectedProjectId && selectedWorkspace?.role !== 'viewer' ? (
-        <CameraCapturePanel
-          projectId={selectedProjectId}
-          onAssetSaved={() => void refreshAssets(selectedProjectId)}
-        />
-      ) : (
-        <section className="card">
-          <h2>Camera Capture</h2>
-          <p className="muted small">
-            {selectedWorkspace?.role === 'viewer'
-              ? 'Viewers have read-only access and cannot initiate camera captures.'
-              : 'Select or create a project to save captures directly to evidence.'}
-          </p>
-        </section>
-      )}
     </div>
   );
 }
@@ -485,12 +166,15 @@ export function MediaQualityPage() {
     selectedWorkspaceId,
     selectedWorkspace,
     selectedProjectId,
+    selectedProject,
     assets,
     mediaRefreshSignal,
     refreshAssets,
     uploadAssetAction
   } = useStudio();
 
+  const [activeTab, setActiveTab] = useState<'library' | 'quality'>('library');
+  const [importOpen, setImportOpen] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [retentionMode, setRetentionMode] = useState<RetentionMode>('standard');
   const [uploading, setUploading] = useState(false);
@@ -499,10 +183,10 @@ export function MediaQualityPage() {
 
   if (!selectedWorkspaceId || !selectedWorkspace || !selectedProjectId) {
     return (
-      <section className="card">
-        <h2>Media &amp; Quality Studio</h2>
-        <p className="muted">Select a project first.</p>
-      </section>
+      <EmptyState
+        title="No project selected"
+        description="Select a project from Projects to browse or ingest media."
+      />
     );
   }
 
@@ -516,6 +200,7 @@ export function MediaQualityPage() {
       await uploadAssetAction(selectedFile, retentionMode);
       setUploadMsg(`Uploaded ${selectedFile.name} with retention '${retentionMode}'.`);
       setSelectedFile(null);
+      setImportOpen(false);
     } catch (err) {
       setUploadErr(getStudioErrorMessage(err));
     } finally {
@@ -524,74 +209,211 @@ export function MediaQualityPage() {
   }
 
   return (
-    <div className="stack">
-      {selectedWorkspace.role !== 'viewer' && (
-        <section className="card" aria-label="Upload Media Evidence">
-          <h2>Ingest Media Asset</h2>
-          <form className="inline-form" onSubmit={(e) => void handleUpload(e)}>
+    <div className="cip-page-stack">
+      <PageHeader
+        context={selectedWorkspace.name}
+        title="Media library"
+        subtitle={`Browse immutable originals, versioned derivatives and verification state for ${selectedProject?.name ?? 'project'}.`}
+        actions={
+          selectedWorkspace.role !== 'viewer' ? (
+            <Button variant="primary" size="md" onClick={() => setImportOpen(true)}>
+              Import media
+            </Button>
+          ) : undefined
+        }
+      />
+
+      {uploadMsg && <div className="alert success">{uploadMsg}</div>}
+
+      <div className="card" style={{ padding: '8px 16px' }}>
+        <Tabs
+          activeId={activeTab}
+          onChange={(id) => setActiveTab(id as 'library' | 'quality')}
+          ariaLabel="Media studio views"
+          items={[
+            { id: 'library', label: 'Media library', count: assets.length },
+            { id: 'quality', label: 'Quality & restoration' }
+          ]}
+        />
+      </div>
+
+      {activeTab === 'library' ? (
+        <MediaLibraryPanel
+          projectId={selectedProjectId}
+          userRole={selectedWorkspace.role}
+          refreshSignal={mediaRefreshSignal}
+          onAssetsChanged={() => void refreshAssets(selectedProjectId)}
+        />
+      ) : (
+        <QualityRestorationPanel
+          workspaceId={selectedWorkspaceId}
+          projectId={selectedProjectId}
+          userRole={selectedWorkspace.role}
+          assets={assets}
+          onDerivativesChanged={() => void refreshAssets(selectedProjectId)}
+        />
+      )}
+
+      <Modal
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        title="Import media evidence"
+        subtitle="Uploads enter structural quarantine before verification unlocks viewing and analysis."
+        footer={
+          <>
+            <Button variant="secondary" size="md" onClick={() => setImportOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form="media-import-modal-form"
+              variant="primary"
+              size="md"
+              disabled={uploading || !selectedFile}
+            >
+              {uploading ? 'Uploading...' : 'Upload Evidence'}
+            </Button>
+          </>
+        }
+      >
+        <form id="media-import-modal-form" className="form" onSubmit={(e) => void handleUpload(e)}>
+          <label htmlFor="media-import-file">
+            Media file (JPEG, PNG, WebP, MP4, WebM, MOV)
             <input
+              id="media-import-file"
               type="file"
               accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime"
               onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
+              required
             />
-            <label htmlFor="evidence-retention-mode">
-              Retention
-              <select
-                id="evidence-retention-mode"
-                value={retentionMode}
-                onChange={(e) => setRetentionMode(e.target.value as RetentionMode)}
-              >
-                <option value="standard">standard</option>
-                <option value="training_enabled">training_enabled</option>
-                <option value="ephemeral">ephemeral</option>
-              </select>
-            </label>
-            <button type="submit" disabled={uploading || !selectedFile}>
-              {uploading ? 'Uploading...' : 'Upload Evidence'}
-            </button>
-          </form>
-          {uploadMsg && <p className="small muted">{uploadMsg}</p>}
-          {uploadErr && (
-            <div className="alert error" role="alert">
-              {uploadErr}
-            </div>
-          )}
-        </section>
-      )}
+          </label>
+          <label htmlFor="evidence-retention-mode">
+            Retention policy
+            <select
+              id="evidence-retention-mode"
+              value={retentionMode}
+              onChange={(e) => setRetentionMode(e.target.value as RetentionMode)}
+            >
+              <option value="standard">standard</option>
+              <option value="training_enabled">training_enabled</option>
+              <option value="ephemeral">ephemeral</option>
+            </select>
+          </label>
+          {uploadErr && <ErrorAlert message={uploadErr} />}
+        </form>
+      </Modal>
+    </div>
+  );
+}
 
-      <MediaLibraryPanel
-        projectId={selectedProjectId}
-        userRole={selectedWorkspace.role}
-        refreshSignal={mediaRefreshSignal}
-        onAssetsChanged={() => void refreshAssets(selectedProjectId)}
+export function AssetQualityPage() {
+  const { projectId, assetId } = useParams({ strict: false }) as {
+    projectId?: string;
+    assetId?: string;
+  };
+  const { selectedWorkspaceId, selectedWorkspace, selectedProjectId, assets, refreshAssets } =
+    useStudio();
+
+  const resolvedProjectId = projectId ?? selectedProjectId;
+  if (!selectedWorkspaceId || !selectedWorkspace || !resolvedProjectId) {
+    return (
+      <EmptyState
+        title="No active project selected"
+        description="Select a project before opening Quality & restoration."
+      />
+    );
+  }
+
+  return (
+    <div className="cip-page-stack">
+      <PageHeader
+        context={selectedWorkspace.name}
+        title="Quality & restoration"
+        subtitle="Review the verified source, diagnose image quality metrics and create controlled versioned derivatives."
+        actions={
+          assetId ? (
+            <Link
+              to="/projects/$projectId/media/$assetId"
+              params={{ projectId: resolvedProjectId, assetId }}
+              className="cip-btn cip-btn-secondary cip-btn-md"
+            >
+              ← Asset detail
+            </Link>
+          ) : (
+            <Link
+              to="/projects/$projectId/media"
+              params={{ projectId: resolvedProjectId }}
+              className="cip-btn cip-btn-secondary cip-btn-md"
+            >
+              ← Media library
+            </Link>
+          )
+        }
       />
 
       <QualityRestorationPanel
         workspaceId={selectedWorkspaceId}
+        projectId={resolvedProjectId}
+        initialAssetId={assetId}
         userRole={selectedWorkspace.role}
         assets={assets}
-        onDerivativesChanged={() => void refreshAssets(selectedProjectId)}
+        onDerivativesChanged={() => void refreshAssets(resolvedProjectId)}
       />
     </div>
   );
 }
 
 export function TaskPacksPage() {
-  const { selectedWorkspaceId, selectedWorkspace, refreshTaskPacks } = useStudio();
+  const { selectedWorkspaceId, selectedWorkspace, selectedProjectId, refreshTaskPacks } =
+    useStudio();
+  const [registerModalOpen, setRegisterModalOpen] = useState(false);
+
   if (!selectedWorkspaceId) {
     return (
-      <section className="card">
-        <h2>Task Packs</h2>
-        <p className="muted">Select a workspace first.</p>
-      </section>
+      <EmptyState
+        title="No workspace selected"
+        description="Select a workspace before browsing the Task Pack catalogue."
+      />
     );
   }
+
+  const canManage = selectedWorkspace?.role === 'owner' || selectedWorkspace?.role === 'admin';
+
   return (
-    <TaskPacksPanel
-      workspaceId={selectedWorkspaceId}
-      canManage={selectedWorkspace?.role === 'owner' || selectedWorkspace?.role === 'admin'}
-      onPacksChanged={() => void refreshTaskPacks()}
-    />
+    <div className="cip-page-stack">
+      <PageHeader
+        context={selectedWorkspace?.name ?? 'WORKSPACE'}
+        title="Task Pack catalogue"
+        subtitle="Specialist workflows define inputs, quality gates, processing and qualified outputs."
+        actions={
+          <>
+            {selectedProjectId && (
+              <Link
+                to="/projects/$projectId/analyze"
+                params={{ projectId: selectedProjectId }}
+                className="cip-btn cip-btn-secondary cip-btn-md"
+              >
+                Inspection studio →
+              </Link>
+            )}
+            {canManage && (
+              <Button variant="primary" size="md" onClick={() => setRegisterModalOpen(true)}>
+                Register manifest
+              </Button>
+            )}
+          </>
+        }
+      />
+
+      <TaskPacksPanel
+        workspaceId={selectedWorkspaceId}
+        projectId={selectedProjectId ?? undefined}
+        canManage={canManage}
+        onPacksChanged={() => void refreshTaskPacks()}
+        registerModalOpen={registerModalOpen}
+        onCloseRegisterModal={() => setRegisterModalOpen(false)}
+      />
+    </div>
   );
 }
 
@@ -600,27 +422,58 @@ export function AnalyzeJobsPage() {
     selectedWorkspaceId,
     selectedWorkspace,
     selectedProjectId,
+    selectedProject,
     assets,
     jobsRefreshSignal,
     taskPacks
   } = useStudio();
   if (!selectedWorkspaceId || !selectedProjectId) {
     return (
-      <section className="card">
-        <h2>Analysis Queue</h2>
-        <p className="muted">Select a project first.</p>
-      </section>
+      <EmptyState
+        title="No active project"
+        description="Select a project before opening Inspection studio."
+      />
     );
   }
   return (
-    <JobsQueuePanel
-      workspaceId={selectedWorkspaceId}
-      projectId={selectedProjectId}
-      assets={assets}
-      canSubmitJobs={selectedWorkspace?.role !== 'viewer'}
-      refreshSignal={jobsRefreshSignal}
-      taskPacks={taskPacks}
-    />
+    <div className="cip-page-stack">
+      <PageHeader
+        context={selectedWorkspace?.name ?? 'WORKSPACE'}
+        title="Inspection studio"
+        subtitle={
+          selectedProject
+            ? `Project: ${selectedProject.name} · Classical CV & model inference pipeline`
+            : 'Run visual Task Packs against verified project media'
+        }
+        actions={
+          <>
+            <Link
+              to="/projects/$projectId/task-packs"
+              params={{ projectId: selectedProjectId }}
+              className="cip-btn cip-btn-secondary cip-btn-md"
+            >
+              Task Pack catalogue
+            </Link>
+            <Link
+              to="/projects/$projectId/calibrate"
+              params={{ projectId: selectedProjectId }}
+              className="cip-btn cip-btn-secondary cip-btn-md"
+            >
+              Calibration manager →
+            </Link>
+          </>
+        }
+      />
+
+      <JobsQueuePanel
+        workspaceId={selectedWorkspaceId}
+        projectId={selectedProjectId}
+        assets={assets}
+        canSubmitJobs={selectedWorkspace?.role !== 'viewer'}
+        refreshSignal={jobsRefreshSignal}
+        taskPacks={taskPacks}
+      />
+    </div>
   );
 }
 

@@ -24,11 +24,11 @@ export interface VisualCanvasViewerProps {
 }
 
 const TONE_STROKE: Record<NonNullable<CanvasOverlayBox['tone']>, string> = {
-  region: '#10b981',
-  particle: '#0284c7',
-  foreign: '#dc2626',
-  calibration: '#7c3aed',
-  annotation: '#d97706'
+  region: '#347A58',
+  particle: '#4C7892',
+  foreign: '#B64D46',
+  calibration: '#21483C',
+  annotation: '#A96F2B'
 };
 
 /** Interactive HTML5 <canvas> + pixel-locked SVG overlay viewer with zoom, pan, and point picking. */

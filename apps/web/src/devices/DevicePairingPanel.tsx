@@ -231,113 +231,175 @@ export function DevicePairingPanel({
 
   const qrDataUrl = pairingSession ? buildPairingQrDataUrl(pairingSession.pairing_url) : null;
 
+  const activeDevicesCount = devices.filter((d) => d.status === 'active').length;
+
   return (
-    <section className="card" aria-label="Device Pairing and Wireless Transfer">
-      <div className="row-between">
-        <h2>Paired Devices & Wireless Transfer</h2>
-        <span
-          className={`pill ${wsConnected ? 'indicator-live' : ''}`}
-          data-testid="ws-status-pill"
-        >
-          {wsConnected ? 'LIVE EVENTS CONNECTED' : 'LIVE EVENTS CONNECTING'}
-        </span>
-      </div>
+    <div className="cip-page-stack" aria-label="Device Pairing and Wireless Transfer">
+      <div className="cip-pairing-grid">
+        <section className="card" aria-label="Pair Mobile Device">
+          <div className="cip-eyebrow">PAIR A MOBILE DEVICE</div>
+          <h2 style={{ fontSize: 24, lineHeight: '30px', marginTop: 10 }}>
+            Bring your phone into the capture workflow.
+          </h2>
+          <p className="small muted" style={{ maxWidth: 520, lineHeight: 1.55 }}>
+            Scan this one-time pairing code from the Camera Intelligence mobile companion. Both
+            devices must be on the same trusted local network.
+          </p>
 
-      {error && (
-        <div className="alert error" role="alert">
-          {error}
-        </div>
-      )}
-
-      {canManageDevices && (
-        <div className="pairing-actions">
-          <button type="button" onClick={() => void handleGenerateQr()} disabled={generatingQr}>
-            {generatingQr ? 'Generating QR...' : 'Generate Pairing QR'}
-          </button>
-          <span className="muted small">
-            Generates a short-lived, single-use token scoped to this workspace.
-          </span>
-        </div>
-      )}
-
-      {pairingSession && qrDataUrl && (
-        <div className="pairing-qr-box" data-testid="pairing-qr-box">
-          <img src={qrDataUrl} alt="Device pairing QR code" className="qr-image" />
-          <div className="pairing-qr-meta">
-            <strong>Scan on mobile browser or open link:</strong>
-            <code className="pairing-url-code" data-testid="pairing-url-text">
-              {pairingSession.pairing_url}
-            </code>
-            <p className="muted small">
-              {secondsLeft > 0
-                ? `Expires in ${secondsLeft}s · Single-use only (token is rejected after first exchange).`
-                : 'Pairing token expired — generate a new QR code.'}
-            </p>
-            <div className="inline-actions">
-              <button type="button" className="btn-secondary" onClick={() => void handleCopyUrl()}>
-                {copiedLink ? 'Copied' : 'Copy Link'}
-              </button>
-              <button
-                type="button"
-                className="btn-secondary"
-                onClick={() => setPairingSession(null)}
-              >
-                Dismiss QR
-              </button>
+          {error && (
+            <div className="alert error" role="alert" style={{ marginTop: 12 }}>
+              {error}
             </div>
-          </div>
-        </div>
-      )}
+          )}
 
-      <div className="pairing-devices-block">
-        <h3>Paired Devices</h3>
-        {loadingDevices ? (
-          <p className="muted small">Loading devices...</p>
-        ) : devices.length === 0 ? (
-          <p className="muted small">No mobile or external devices paired to this workspace yet.</p>
-        ) : (
-          <ul className="list">
-            {devices.map((device) => (
-              <li key={device.id} className="project-item">
+          {pairingSession && qrDataUrl ? (
+            <div className="pairing-qr-box" data-testid="pairing-qr-box">
+              <img src={qrDataUrl} alt="Device pairing QR code" className="qr-image" />
+              <div className="pairing-qr-meta">
+                <div className="cip-eyebrow">PAIRING URL &amp; TOKEN</div>
+                <code className="pairing-url-code" data-testid="pairing-url-text">
+                  {pairingSession.pairing_url}
+                </code>
                 <div>
-                  <strong>{device.label}</strong>{' '}
-                  <span className="muted small">
-                    ({device.platform} · {device.browser})
+                  <span
+                    className={`pill ${secondsLeft > 0 ? 'indicator-live' : 'indicator-recording'}`}
+                  >
+                    {secondsLeft > 0
+                      ? `EXPIRES IN ${String(Math.floor(secondsLeft / 60)).padStart(2, '0')}:${String(secondsLeft % 60).padStart(2, '0')}`
+                      : 'TOKEN EXPIRED'}
                   </span>
                 </div>
+                <p className="muted small" style={{ margin: '4px 0 0 0' }}>
+                  Single-use only. Rejected immediately after first exchange.
+                </p>
                 <div className="inline-actions">
-                  <span className={`pill ${device.status === 'active' ? 'indicator-live' : ''}`}>
-                    {device.status}
-                  </span>
-                  {canManageDevices && device.status === 'active' && (
+                  {canManageDevices && (
                     <button
                       type="button"
-                      className="btn-secondary"
-                      onClick={() => void handleRevokeDevice(device.id)}
+                      onClick={() => void handleGenerateQr()}
+                      disabled={generatingQr}
                     >
-                      Revoke
+                      {generatingQr ? 'Generating...' : 'Generate new code'}
                     </button>
                   )}
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => void handleCopyUrl()}
+                  >
+                    {copiedLink ? 'Copied' : 'Copy Link'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => setPairingSession(null)}
+                  >
+                    Dismiss QR
+                  </button>
                 </div>
-              </li>
-            ))}
-          </ul>
-        )}
+              </div>
+            </div>
+          ) : (
+            <div className="pairing-actions" style={{ marginTop: 18 }}>
+              {canManageDevices ? (
+                <button
+                  type="button"
+                  onClick={() => void handleGenerateQr()}
+                  disabled={generatingQr}
+                >
+                  {generatingQr ? 'Generating QR...' : 'Generate Pairing QR'}
+                </button>
+              ) : (
+                <span className="pill">Read-only role: pairing restricted</span>
+              )}
+              <span className="muted small">
+                Creates a short-lived, single-use token scoped to this workspace.
+              </span>
+            </div>
+          )}
+        </section>
+
+        <section className="card" aria-label="Connected Devices">
+          <div className="row-between" style={{ marginBottom: 12 }}>
+            <h2 style={{ margin: 0 }}>Connected devices</h2>
+            <span className="pill indicator-live">{activeDevicesCount} ONLINE</span>
+          </div>
+
+          {loadingDevices ? (
+            <p className="muted small">Loading devices...</p>
+          ) : devices.length === 0 ? (
+            <p className="muted small">
+              No mobile or external devices paired to this workspace yet.
+            </p>
+          ) : (
+            <ul className="list">
+              {devices.map((device) => (
+                <li key={device.id} className="project-item">
+                  <div className="row" style={{ gap: 10 }}>
+                    <span className="cip-device-monogram">
+                      {device.label.slice(0, 1).toUpperCase() || 'D'}
+                    </span>
+                    <div>
+                      <strong>{device.label}</strong>
+                      <div className="muted small">
+                        {device.platform} · {device.browser.slice(0, 32)}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="inline-actions">
+                    <span className={`pill ${device.status === 'active' ? 'indicator-live' : ''}`}>
+                      {device.status}
+                    </span>
+                    {canManageDevices && device.status === 'active' && (
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => void handleRevokeDevice(device.id)}
+                      >
+                        Revoke
+                      </button>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       </div>
 
-      {events.length > 0 && (
-        <div className="pairing-events-block" aria-live="polite" data-testid="live-transfer-events">
-          <h3>Recent Wireless Events</h3>
-          <ul className="list">
-            {events.map((evt) => (
-              <li key={evt.event_id} className="project-item small">
-                <span>{formatEventSummary(evt)}</span>
-                <span className="muted">#{evt.sequence}</span>
-              </li>
-            ))}
-          </ul>
+      <section className="card" aria-label="Recent Wireless Transfers">
+        <div className="row-between">
+          <div>
+            <h2 style={{ margin: 0 }}>Recent transfers</h2>
+            <p className="muted small" style={{ margin: '4px 0 0 0' }}>
+              Live WebSocket stream of paired device exchanges, chunked uploads, and job events.
+            </p>
+          </div>
+          <span
+            className={`pill ${wsConnected ? 'indicator-live' : ''}`}
+            data-testid="ws-status-pill"
+          >
+            {wsConnected ? 'LIVE EVENTS CONNECTED' : 'LIVE EVENTS CONNECTING'}
+          </span>
         </div>
-      )}
-    </section>
+
+        {events.length > 0 && (
+          <div
+            className="pairing-events-block"
+            aria-live="polite"
+            data-testid="live-transfer-events"
+          >
+            <ul className="list">
+              {events.map((evt) => (
+                <li key={evt.event_id} className="project-item small">
+                  <span>{formatEventSummary(evt)}</span>
+                  <span className="muted mono">#{evt.sequence}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </section>
+    </div>
   );
 }

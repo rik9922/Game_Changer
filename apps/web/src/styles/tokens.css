@@ -1,0 +1,82 @@
+/* Camera Intelligence Platform — Design System Tokens
+ * Source: Camera_Intelligence_Platform_—_Product_Design_System.fig (00 — Foundations, 0:2 & 2:43)
+ */
+:root {
+  /* Ink / Text */
+  --cip-ink-900: #1e2a25;
+  --cip-ink-700: #42514a;
+  --cip-ink-600: #68766f;
+  --cip-ink-500: #738078;
+  --cip-ink-400: #8b9690;
+
+  /* Forest Brand */
+  --cip-brand-900: #16372d;
+  --cip-brand-800: #19382f;
+  --cip-brand-700: #21483c;
+  --cip-brand-300: #b8c8b8;
+  --cip-brand-100: #e6eee7;
+  --cip-pale-green: #e7eee7;
+
+  /* Dark Forest Surface Accents (Hero banners, Sign-in aside, Local node cards) */
+  --cip-dark-card: #294f43;
+  --cip-dark-border: #496b5e;
+  --cip-dark-pill: #365d4f;
+  --cip-dark-pill-alt: #395e51;
+  --cip-dark-text: #d5e2d9;
+  --cip-dark-muted: #cad9d0;
+
+  /* Surfaces */
+  --cip-surface-page: #f3f4ef;
+  --cip-surface-shell: #fafbf8;
+  --cip-surface-primary: #ffffff;
+  --cip-surface-secondary: #f8f9f6;
+  --cip-surface-well: #e7ebe4;
+
+  /* Borders */
+  --cip-border-default: #e1e6df;
+  --cip-border-subtle: #dde3dc;
+  --cip-border-strong: #c8d1c8;
+
+  /* Semantic Status & Data */
+  --cip-success: #347a58;
+  --cip-success-soft: #e5f0e8;
+  --cip-success-soft-alt: #e7f2ea;
+  --cip-info: #4c7892;
+  --cip-info-soft: #eaf1f4;
+  --cip-warning: #a96f2b;
+  --cip-warning-soft: #f4ebdd;
+  --cip-warning-soft-alt: #f7eedf;
+  --cip-warning-amber: #c48a3a;
+  --cip-danger: #b64d46;
+  --cip-danger-soft: #f8eae7;
+
+  /* Spacing Scale (4 / 8 / 12 / 16 / 24 / 32) */
+  --cip-space-4: 4px;
+  --cip-space-8: 8px;
+  --cip-space-12: 12px;
+  --cip-space-16: 16px;
+  --cip-space-24: 24px;
+  --cip-space-32: 32px;
+
+  /* Radii */
+  --cip-radius-8: 8px;
+  --cip-radius-9: 9px;
+  --cip-radius-10: 10px;
+  --cip-radius-12: 12px;
+  --cip-radius-14: 14px;
+  --cip-radius-16: 16px;
+  --cip-radius-18: 18px;
+  --cip-radius-22: 22px;
+  --cip-radius-pill: 999px;
+
+  /* Typography */
+  --cip-font-sans: "Geist Variable", "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI",
+    sans-serif;
+  --cip-font-mono: "Geist Mono Variable", "Geist Mono", ui-monospace, SFMono-Regular, Menlo,
+    monospace;
+
+  /* Shell Geometry (Figma 1440x960 reference) */
+  --cip-sidebar-width: 236px;
+  --cip-topbar-height: 72px;
+  --cip-content-max-width: 1204px;
+}
