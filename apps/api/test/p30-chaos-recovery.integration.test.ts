@@ -69,7 +69,7 @@ function makeConfig(varRoot: string, minFreeDiskMb = 1): AppConfig {
     databaseUrl: TEST_DB_URL,
     varRoot,
     migrationsDir: path.join(findRepoRoot(), 'database', 'migrations'),
-    sessionSecret: 'p30-chaos-test-secret-0123456789abcdef',
+    sessionSecret: 'p30-chaos-test-secret-'.padEnd(40, 'a'),
     minFreeDiskMb,
     logLevel: 'silent',
     nodeName: 'p30-chaos-node',
