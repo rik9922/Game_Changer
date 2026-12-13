@@ -47,6 +47,15 @@ PREPROCESSING_CONTRACTS: dict[str, dict[str, Any]] = {
         "mean": (0.0, 0.0, 0.0),
         "std": (1.0, 1.0, 1.0),
     },
+    "p37.patch_grid_64x64_unit.v1": {
+        "input_kind": "image_tensor",
+        "layout": "nchw",
+        "color_space": "rgb",
+        "target_hw": (64, 64),
+        "scale": 1.0 / 255.0,
+        "mean": (0.0, 0.0, 0.0),
+        "std": (1.0, 1.0, 1.0),
+    },
 }
 
 

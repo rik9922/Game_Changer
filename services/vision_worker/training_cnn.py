@@ -22,8 +22,8 @@ from vision_worker.runtime_providers import (
 
 
 def _attr_int(name: str, val: int) -> bytes:
-    """Serialize ONNX AttributeProto (type=INT=2, field 4 i)."""
-    return _len_field(1, name.encode("utf-8")) + _varint_field(4, val) + _varint_field(20, 2)
+    """Serialize ONNX AttributeProto (type=INT=2, field 3 i)."""
+    return _len_field(1, name.encode("utf-8")) + _varint_field(3, val) + _varint_field(20, 2)
 
 
 def _attr_ints(name: str, vals: list[int]) -> bytes:

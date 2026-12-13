@@ -856,12 +856,17 @@ export class DeploymentsService {
         typeof activeDep.compatibilityCheckJson?.abstention_threshold === 'number'
           ? activeDep.compatibilityCheckJson.abstention_threshold
           : null;
-      const shouldAbstain = abstentionThreshold !== null && pred.confidence < abstentionThreshold;
-      const abstentionReasons = shouldAbstain
-        ? [
-            `CONFIDENCE_BELOW_THRESHOLD: ${pred.confidence.toFixed(3)} < ${abstentionThreshold.toFixed(3)}`
-          ]
+      const modelAbstained = Boolean(pred.abstained);
+      const confAbstained = abstentionThreshold !== null && pred.confidence < abstentionThreshold;
+      const shouldAbstain = modelAbstained || confAbstained;
+      const abstentionReasons: string[] = Array.isArray(pred.abstention_reasons)
+        ? pred.abstention_reasons.map(String)
         : [];
+      if (confAbstained && abstentionThreshold !== null) {
+        abstentionReasons.push(
+          `CONFIDENCE_BELOW_THRESHOLD: ${pred.confidence.toFixed(3)} < ${abstentionThreshold.toFixed(3)}`
+        );
+      }
 
       const archUsed = pred.architecture || modelRow.architecture || 'unknown';
       const taskType = pred.task_type || 'classification';
@@ -875,7 +880,11 @@ export class DeploymentsService {
               ? 'Compact 128x128 grid ONNX object detector output; bounding-box detections require calibration for physical dimensions and human verification.'
               : archUsed === 'compact_unet_instance_seg_onnx'
                 ? 'Compact 128x128 encoder-decoder ONNX instance-segmentation output; pixel masks require calibrated planar scale for physical area and human verification.'
-                : 'Classical engineered-feature trained model classification output.';
+                : archUsed === 'normal_patch_memory_anomaly_onnx'
+                  ? 'Normal-only spatial patch memory ONNX anomaly detector; capture quality failures abstain cleanly instead of reporting product defects, and human review is required.'
+                  : archUsed === 'compact_visual_regressor_onnx'
+                    ? 'Compact 64x64 ONNX continuous regressor with ±2σ validation residual intervals; out-of-envelope predictions and failed captures abstain and require human review.'
+                    : 'Classical engineered-feature trained model classification output.';
 
       const resultPayload: Record<string, unknown> = {
         summary: {
@@ -896,6 +905,22 @@ export class DeploymentsService {
                   ? 0
                   : Number((pred.segmentation as Record<string, unknown>).instance_count ?? 0)
               }
+            : {}),
+          ...(pred.anomaly && typeof pred.anomaly === 'object'
+            ? {
+                anomaly_score: (pred.anomaly as Record<string, unknown>).anomaly_score,
+                is_anomalous: shouldAbstain
+                  ? false
+                  : Boolean((pred.anomaly as Record<string, unknown>).is_anomalous)
+              }
+            : {}),
+          ...(pred.regression && typeof pred.regression === 'object'
+            ? {
+                predicted_value: shouldAbstain
+                  ? null
+                  : (pred.regression as Record<string, unknown>).predicted_value,
+                target_unit: (pred.regression as Record<string, unknown>).target_unit
+              }
             : {})
         },
         probabilities: pred.probabilities,
@@ -912,6 +937,17 @@ export class DeploymentsService {
                 ? []
                 : ((pred.segmentation as Record<string, unknown>).instances ?? [])
             }
+          : {}),
+        ...(pred.anomaly && typeof pred.anomaly === 'object' ? { anomaly: pred.anomaly } : {}),
+        ...(pred.regression && typeof pred.regression === 'object'
+          ? { regression: pred.regression }
+          : {}),
+        ...(pred.quality_vs_defect_separation &&
+        typeof pred.quality_vs_defect_separation === 'object'
+          ? { quality_vs_defect_separation: pred.quality_vs_defect_separation }
+          : {}),
+        ...(pred.model_specification && typeof pred.model_specification === 'object'
+          ? { model_specification: pred.model_specification }
           : {}),
         ...(pred.overlay_png_base64 ? { overlay_png_base64: pred.overlay_png_base64 } : {})
       };

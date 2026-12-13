@@ -102,7 +102,9 @@ export const AnnotationTypeSchema = Type.Union([
   Type.Literal('instance_mask'),
   Type.Literal('semantic_mask'),
   Type.Literal('landmark'),
-  Type.Literal('quality_label')
+  Type.Literal('quality_label'),
+  Type.Literal('anomaly_label'),
+  Type.Literal('regression_target')
 ]);
 export type AnnotationType = Static<typeof AnnotationTypeSchema>;
 
@@ -195,7 +197,8 @@ export const DatasetProblemTypeSchema = Type.Union([
   Type.Literal('detection'),
   Type.Literal('segmentation'),
   Type.Literal('quality'),
-  Type.Literal('regression')
+  Type.Literal('regression'),
+  Type.Literal('anomaly')
 ]);
 export type DatasetProblemType = Static<typeof DatasetProblemTypeSchema>;
 

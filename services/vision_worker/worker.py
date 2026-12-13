@@ -300,21 +300,38 @@ class VisionWorker:
                 "Compact 128x128 encoder-decoder ONNX instance-segmentation output; "
                 "pixel masks require calibrated planar scale for physical area and review."
             )
+        elif arch_used == "normal_patch_memory_anomaly_onnx":
+            model_limitation = (
+                "Normal-only spatial patch memory ONNX anomaly detector; capture quality "
+                "failures abstain cleanly instead of reporting product defects, and human "
+                "review is required."
+            )
+        elif arch_used == "compact_visual_regressor_onnx":
+            model_limitation = (
+                "Compact 64x64 ONNX continuous regressor with ±2σ validation residual intervals; "
+                "out-of-envelope predictions and failed captures abstain and require human review."
+            )
         else:
             model_limitation = "Classical engineered-feature trained model classification output."
         backend_used = "onnxruntime_cpu" if is_onnx else "numpy_opencv_cpu"
 
         threshold = getattr(spec, "abstention_threshold", None)
         conf_val = float(pred["confidence"])
-        abstained = threshold is not None and conf_val < float(threshold)
-        abstention_reasons = (
-            [f"CONFIDENCE_BELOW_THRESHOLD: {conf_val:.3f} < {float(threshold):.3f}"]
-            if abstained and threshold is not None
-            else []
-        )
+        model_abstained = bool(pred.get("abstained", False))
+        conf_abstained = threshold is not None and conf_val < float(threshold)
+        abstained = model_abstained or conf_abstained
+        abstention_reasons = [str(r) for r in pred.get("abstention_reasons", [])]
+        if conf_abstained and threshold is not None:
+            abstention_reasons.append(
+                f"CONFIDENCE_BELOW_THRESHOLD: {conf_val:.3f} < {float(threshold):.3f}"
+            )
 
         detections_out = pred.get("detections")
         seg_out = pred.get("segmentation")
+        anom_out = pred.get("anomaly")
+        reg_out = pred.get("regression")
+        qvd_sep = pred.get("quality_vs_defect_separation")
+        model_spec_meta = pred.get("model_specification")
         payload_out: dict[str, Any] = {
             "summary": {
                 "task_type": task_type,
@@ -337,6 +354,22 @@ class VisionWorker:
                     if isinstance(seg_out, dict)
                     else {}
                 ),
+                **(
+                    {
+                        "anomaly_score": anom_out.get("anomaly_score"),
+                        "is_anomalous": False if abstained else bool(anom_out.get("is_anomalous")),
+                    }
+                    if isinstance(anom_out, dict)
+                    else {}
+                ),
+                **(
+                    {
+                        "predicted_value": None if abstained else reg_out.get("predicted_value"),
+                        "target_unit": reg_out.get("target_unit"),
+                    }
+                    if isinstance(reg_out, dict)
+                    else {}
+                ),
             },
             "probabilities": pred["probabilities"],
             "abstained": abstained,
@@ -348,8 +381,16 @@ class VisionWorker:
         if isinstance(seg_out, dict):
             payload_out["segmentation"] = seg_out
             payload_out["detections"] = [] if abstained else seg_out.get("instances", [])
-            if pred.get("overlay_png_base64"):
-                payload_out["overlay_png_base64"] = pred["overlay_png_base64"]
+        if isinstance(anom_out, dict):
+            payload_out["anomaly"] = anom_out
+        if isinstance(reg_out, dict):
+            payload_out["regression"] = reg_out
+        if isinstance(qvd_sep, dict):
+            payload_out["quality_vs_defect_separation"] = qvd_sep
+        if isinstance(model_spec_meta, dict):
+            payload_out["model_specification"] = model_spec_meta
+        if pred.get("overlay_png_base64"):
+            payload_out["overlay_png_base64"] = pred["overlay_png_base64"]
 
         result = AnalysisResultEnvelope(
             schema_version="1.0",

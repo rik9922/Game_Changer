@@ -21,6 +21,9 @@ export interface TrainingManifestSample {
   authorization_id?: string | null;
   image_width?: number | null;
   image_height?: number | null;
+  numeric_target?: number;
+  target_variable?: string;
+  target_unit?: string;
   spatial_targets?: {
     boxes?: Array<{ x: number; y: number; width: number; height: number; label: string }>;
     instances?: Array<{ label: string; polygons: number[][][]; mask_path?: string }>;
@@ -69,6 +72,12 @@ export interface PredictWithWeightsResult {
   latency_ms: number;
   detections?: Array<Record<string, unknown>>;
   segmentation?: Record<string, unknown>;
+  anomaly?: Record<string, unknown>;
+  regression?: Record<string, unknown>;
+  quality_vs_defect_separation?: Record<string, unknown>;
+  abstained?: boolean;
+  abstention_reasons?: string[];
+  model_specification?: Record<string, unknown>;
   overlay_png_base64?: string | null;
 }
 

@@ -9,19 +9,23 @@ export const TrainingArchitectureSchema = Type.Union([
   Type.Literal('pretrained_mobilenet_v3_small_onnx'),
   Type.Literal('compact_grid_detector_onnx'),
   Type.Literal('compact_unet_instance_seg_onnx'),
+  Type.Literal('normal_patch_memory_anomaly_onnx'),
+  Type.Literal('compact_visual_regressor_onnx'),
   Type.Literal('transfer_mobilenet_onnx')
 ]);
 export type TrainingArchitecture = Static<typeof TrainingArchitectureSchema>;
 
 export interface TrainingArchitectureDescriptor {
   id: TrainingArchitecture;
-  task_type: 'classification' | 'detection' | 'segmentation';
+  task_type: 'classification' | 'detection' | 'segmentation' | 'anomaly' | 'regression';
   family:
     | 'classical_feature'
     | 'visual_cnn'
     | 'pretrained_backbone'
     | 'visual_detector'
-    | 'visual_instance_segmenter';
+    | 'visual_instance_segmenter'
+    | 'patch_memory_anomaly'
+    | 'visual_regressor';
   label: string;
   preprocessing_version: string;
   weight_format: 'json' | 'onnx';
@@ -29,7 +33,7 @@ export interface TrainingArchitectureDescriptor {
   requires_local_weights?: boolean;
 }
 
-export const UNSUPPORTED_TRAINING_TASK_TYPES = ['regression'] as const;
+export const UNSUPPORTED_TRAINING_TASK_TYPES: readonly string[] = [];
 
 export const TRAINING_ARCHITECTURE_CATALOGUE: TrainingArchitectureDescriptor[] = [
   {
@@ -98,6 +102,22 @@ export const TRAINING_ARCHITECTURE_CATALOGUE: TrainingArchitectureDescriptor[] =
     weight_format: 'onnx'
   },
   {
+    id: 'normal_patch_memory_anomaly_onnx',
+    task_type: 'anomaly',
+    family: 'patch_memory_anomaly',
+    label: 'Normal-Only 8x8 Spatial Patch Memory Anomaly Detector (ONNX)',
+    preprocessing_version: 'p37.patch_grid_64x64_unit.v1',
+    weight_format: 'onnx'
+  },
+  {
+    id: 'compact_visual_regressor_onnx',
+    task_type: 'regression',
+    family: 'visual_regressor',
+    label: 'Compact 3x64x64 Conv2D-GAP Continuous Regressor (ONNX)',
+    preprocessing_version: 'p35.rgb_tensor_64x64_unit.v1',
+    weight_format: 'onnx'
+  },
+  {
     id: 'transfer_mobilenet_onnx',
     task_type: 'classification',
     family: 'classical_feature',
@@ -160,7 +180,10 @@ export const TrainingHyperparametersSchema = Type.Object({
   pretrained_weights_sha256: Type.Optional(Type.String({ minLength: 64, maxLength: 64 })),
   confidence_threshold: Type.Optional(Type.Number({ minimum: 0.01, maximum: 0.99 })),
   nms_iou_threshold: Type.Optional(Type.Number({ minimum: 0.05, maximum: 0.95 })),
-  mask_threshold: Type.Optional(Type.Number({ minimum: 0.05, maximum: 0.95 }))
+  mask_threshold: Type.Optional(Type.Number({ minimum: 0.05, maximum: 0.95 })),
+  anomaly_quantile: Type.Optional(Type.Number({ minimum: 0.5, maximum: 0.999 })),
+  anomaly_abstain_margin: Type.Optional(Type.Number({ minimum: 0, maximum: 1.0 })),
+  regression_range_margin: Type.Optional(Type.Number({ minimum: 0, maximum: 2.0 }))
 });
 export type TrainingHyperparameters = Static<typeof TrainingHyperparametersSchema>;
 

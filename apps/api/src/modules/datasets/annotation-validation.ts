@@ -12,7 +12,8 @@ const PROBLEM_TO_ALLOWED_ANNOTATION_TYPES: Record<DatasetProblemType, readonly A
   quality: ['quality_label'],
   detection: ['bbox', 'polygon'],
   segmentation: ['polygon', 'instance_mask', 'semantic_mask'],
-  regression: ['landmark', 'classification', 'quality_label']
+  regression: ['regression_target', 'landmark', 'classification', 'quality_label'],
+  anomaly: ['anomaly_label', 'quality_label', 'classification']
 };
 
 const TRAINABLE_CLASSIFICATION_PROBLEM_TYPES = new Set<DatasetProblemType>([
@@ -70,9 +71,15 @@ export function isClassificationTrainableAnnotationType(
   return TRAINABLE_CLASSIFICATION_ANNOTATION_TYPES.has(annotationType as AnnotationType);
 }
 
+export interface NormalizedRegressionTarget {
+  target_value: number;
+  target_variable: string;
+  target_unit: string;
+}
+
 export function getTaskTypeForArchitecture(
   architecture: TrainingArchitecture | string
-): 'classification' | 'detection' | 'segmentation' {
+): 'classification' | 'detection' | 'segmentation' | 'anomaly' | 'regression' {
   const found = TRAINING_ARCHITECTURE_CATALOGUE.find((d) => d.id === architecture);
   return found?.task_type ?? 'classification';
 }
@@ -84,6 +91,8 @@ export function isTrainableProblemTypeForArchitecture(
   const taskType = getTaskTypeForArchitecture(architecture);
   if (taskType === 'detection') return problemType === 'detection';
   if (taskType === 'segmentation') return problemType === 'segmentation';
+  if (taskType === 'anomaly') return problemType === 'anomaly';
+  if (taskType === 'regression') return problemType === 'regression';
   return isClassificationTrainableProblemType(problemType);
 }
 
@@ -102,7 +111,49 @@ export function isTrainableAnnotationForArchitecture(
       annotationType === 'semantic_mask'
     );
   }
+  if (taskType === 'anomaly') {
+    return (
+      annotationType === 'anomaly_label' ||
+      annotationType === 'quality_label' ||
+      annotationType === 'classification'
+    );
+  }
+  if (taskType === 'regression') {
+    return annotationType === 'regression_target' || annotationType === 'landmark';
+  }
   return isClassificationTrainableAnnotationType(annotationType);
+}
+
+export function normalizeAnomalyLabel(raw: unknown): 'normal' | 'anomalous' | null {
+  if (typeof raw !== 'string') return null;
+  const s = raw.trim().toLowerCase();
+  if (s === 'normal' || s === 'pass' || s === 'ok' || s === 'healthy') return 'normal';
+  if (s === 'anomalous' || s === 'anomaly' || s === 'defect' || s === 'defective' || s === 'fail')
+    return 'anomalous';
+  return null;
+}
+
+export function extractRegressionTarget(
+  payload: Record<string, unknown>
+): NormalizedRegressionTarget | null {
+  const rawVal = payload.target_value;
+  if (typeof rawVal !== 'number' || !Number.isFinite(rawVal)) return null;
+  const varName =
+    typeof payload.target_variable === 'string' && payload.target_variable.trim().length > 0
+      ? payload.target_variable.trim()
+      : typeof payload.label === 'string' && payload.label.trim().length > 0
+        ? payload.label.trim()
+        : '';
+  const unitName =
+    typeof payload.target_unit === 'string' && payload.target_unit.trim().length > 0
+      ? payload.target_unit.trim()
+      : 'unit';
+  if (!varName) return null;
+  return {
+    target_value: rawVal,
+    target_variable: varName,
+    target_unit: unitName
+  };
 }
 
 function parsePositiveBox(
@@ -578,6 +629,41 @@ export function validateAnnotationPayloadForProblem(input: {
       valid: true,
       annotation_type: annotationType,
       normalized_label: label ?? 'segment'
+    };
+  }
+
+  if (annotationType === 'anomaly_label') {
+    const rawStatus = payload.status ?? payload.label;
+    const normalized = normalizeAnomalyLabel(rawStatus);
+    if (!normalized) {
+      return {
+        valid: false,
+        code: 'INVALID_ANNOTATION_PAYLOAD',
+        reason:
+          "Anomaly annotation requires payload.label or payload.status in ('normal', 'pass', 'ok', 'anomalous', 'defect', 'fail')"
+      };
+    }
+    return {
+      valid: true,
+      annotation_type: 'anomaly_label',
+      normalized_label: normalized
+    };
+  }
+
+  if (annotationType === 'regression_target') {
+    const target = extractRegressionTarget(payload);
+    if (!target) {
+      return {
+        valid: false,
+        code: 'INVALID_ANNOTATION_PAYLOAD',
+        reason:
+          "Regression annotation requires finite numeric 'target_value' and non-empty 'target_variable'"
+      };
+    }
+    return {
+      valid: true,
+      annotation_type: 'regression_target',
+      normalized_label: target.target_variable
     };
   }
 

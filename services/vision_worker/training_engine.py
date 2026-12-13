@@ -6,6 +6,7 @@ import argparse
 import gc
 import hashlib
 import json
+import math
 import resource
 import sys
 import time
@@ -57,6 +58,17 @@ from vision_worker.training_det_seg import (
     forward_compact_unet_seg_numpy,
     train_compact_grid_detector,
     train_compact_unet_instance_seg,
+)
+from vision_worker.training_p37 import (
+    build_normal_patch_anomaly_onnx_bytes,
+    classify_quality_vs_defect_separation,
+    decode_anomaly_outputs,
+    evaluate_anomaly_samples,
+    evaluate_regression_samples,
+    forward_compact_regressor_numpy,
+    forward_normal_patch_anomaly_numpy,
+    train_compact_visual_regressor,
+    train_normal_patch_memory_anomaly,
 )
 
 FEATURE_DIM = 51
@@ -144,6 +156,24 @@ ARCHITECTURE_SPECS: dict[str, dict[str, Any]] = {
         "is_onnx": True,
         "deprecated_alias_of": None,
     },
+    "normal_patch_memory_anomaly_onnx": {
+        "task_type": "anomaly",
+        "family": "visual_anomaly_patch_memory",
+        "feature_extractor": "p37.patch_grid_64x64_unit.v1",
+        "input_kind": "image_tensor",
+        "input_shape": [1, 3, 64, 64],
+        "is_onnx": True,
+        "deprecated_alias_of": None,
+    },
+    "compact_visual_regressor_onnx": {
+        "task_type": "regression",
+        "family": "visual_regressor",
+        "feature_extractor": "p35.rgb_tensor_64x64_unit.v1",
+        "input_kind": "image_tensor",
+        "input_shape": [1, 3, 64, 64],
+        "is_onnx": True,
+        "deprecated_alias_of": None,
+    },
 }
 
 
@@ -194,7 +224,9 @@ def _write_resumable_checkpoint(
         "weights": weights,
         "optimizer_state": optimizer_state,
         "epoch_metrics": epoch_metrics,
-        "final_train_accuracy": (epoch_metrics[-1]["train_accuracy"] if epoch_metrics else None),
+        "final_train_accuracy": (
+            epoch_metrics[-1].get("train_accuracy") if epoch_metrics else None
+        ),
     }
     if artifact_sha256 is not None:
         body["artifact_sha256"] = artifact_sha256
@@ -486,6 +518,24 @@ def evaluate_weights_on_samples(
                 conf_threshold=conf_threshold,
                 nms_iou_threshold=nms_iou_threshold,
                 mask_threshold=mask_threshold,
+            )
+        if handle.task_type == "anomaly":
+            return evaluate_anomaly_samples(
+                samples,
+                handle.forward_raw,
+                threshold=float(handle.meta.get("threshold", 1.0)),
+                abstain_margin=float(handle.meta.get("abstain_margin", 0.1)),
+            )
+        if handle.task_type == "regression":
+            tr_rng = handle.meta.get("train_range", [0.0, 1.0])
+            return evaluate_regression_samples(
+                samples,
+                handle.forward_raw,
+                residual_std=float(handle.meta.get("val_residual_std", 0.1)),
+                target_variable=str(handle.meta.get("target_variable", handle.classes[0])),
+                target_unit=str(handle.meta.get("target_unit", "unit")),
+                train_range=(float(tr_rng[0]), float(tr_rng[1])),
+                range_margin=float(handle.meta.get("range_margin", 0.5)),
             )
         classes = handle.classes
         extractor_id = handle.feature_extractor
@@ -1040,11 +1090,6 @@ def _validate_training_manifest(
     problem_type = manifest.get("problem_type")
     if problem_type is not None:
         pt_str = str(problem_type)
-        if pt_str == "regression":
-            raise ValueError(
-                "UNSUPPORTED_TASK_ANNOTATION_COMBINATION: "
-                "problem_type='regression' is visibly unsupported"
-            )
         if task_type == "classification" and pt_str not in {"classification", "quality"}:
             raise ValueError(
                 "UNSUPPORTED_TASK_ANNOTATION_COMBINATION: classification trainer cannot execute "
@@ -1060,6 +1105,16 @@ def _validate_training_manifest(
                 "UNSUPPORTED_TASK_ANNOTATION_COMBINATION: segmentation trainer cannot execute "
                 f"problem_type={problem_type!r}"
             )
+        if task_type == "anomaly" and pt_str != "anomaly":
+            raise ValueError(
+                "UNSUPPORTED_TASK_ANNOTATION_COMBINATION: anomaly trainer cannot execute "
+                f"problem_type={problem_type!r}"
+            )
+        if task_type == "regression" and pt_str != "regression":
+            raise ValueError(
+                "UNSUPPORTED_TASK_ANNOTATION_COMBINATION: regression trainer cannot execute "
+                f"problem_type={problem_type!r}"
+            )
 
     expected_preproc = manifest.get("preprocessing_version")
     if expected_preproc is not None and str(expected_preproc) != feature_extractor:
@@ -1072,6 +1127,8 @@ def _validate_training_manifest(
     samples = sorted(manifest.get("samples", []), key=lambda s: str(s["asset_id"]))
     sha_splits: dict[str, set[str]] = {}
     group_splits: dict[str, set[str]] = {}
+    regression_variables: set[str] = set()
+    regression_units: set[str] = set()
 
     for item in samples:
         split = str(item.get("split", "")).strip()
@@ -1111,6 +1168,20 @@ def _validate_training_manifest(
                     "UNSUPPORTED_TASK_ANNOTATION_COMBINATION: segmentation sample "
                     f"{item.get('asset_id')} has incompatible annotation_type={ann_type!r}"
                 )
+            if task_type == "anomaly" and ann_str not in {
+                "anomaly_label",
+                "quality_label",
+                "classification",
+            }:
+                raise ValueError(
+                    "UNSUPPORTED_TASK_ANNOTATION_COMBINATION: anomaly sample "
+                    f"{item.get('asset_id')} has incompatible annotation_type={ann_type!r}"
+                )
+            if task_type == "regression" and ann_str not in {"regression_target", "landmark"}:
+                raise ValueError(
+                    "UNSUPPORTED_TASK_ANNOTATION_COMBINATION: regression sample "
+                    f"{item.get('asset_id')} has incompatible annotation_type={ann_type!r}"
+                )
 
         if task_type == "detection":
             boxes = item.get("spatial_targets", {}).get("boxes")
@@ -1125,6 +1196,48 @@ def _validate_training_manifest(
                 raise ValueError(
                     "INVALID_ANNOTATION_PAYLOAD: "
                     f"segmentation sample {item.get('asset_id')} missing spatial_targets.instances"
+                )
+        elif task_type == "anomaly":
+            norm_lbl = raw_label.strip().lower()
+            normal_labels = {"normal", "ok", "pass", "healthy"}
+            anomalous_labels = {"anomalous", "anomaly", "defect", "defective", "fail"}
+            if norm_lbl not in normal_labels | anomalous_labels:
+                raise ValueError(
+                    f"INVALID_ANNOTATION_PAYLOAD: anomaly sample {item.get('asset_id')} "
+                    f"has unrecognized anomaly label {raw_label!r}"
+                )
+            is_anom = norm_lbl in anomalous_labels
+            if split == "train" and is_anom:
+                raise ValueError(
+                    "ANOMALY_TRAIN_SPLIT_CONTAMINATION: normal-only anomaly training "
+                    f"cannot include anomalous asset {item.get('asset_id')} in 'train' split"
+                )
+            item["label"] = "anomalous" if is_anom else "normal"
+        elif task_type == "regression":
+            num_val = item.get("numeric_target")
+            if (
+                isinstance(num_val, bool)
+                or not isinstance(num_val, (int, float))
+                or not math.isfinite(float(num_val))
+            ):
+                raise ValueError(
+                    f"INVALID_ANNOTATION_PAYLOAD: regression sample {item.get('asset_id')} "
+                    "requires finite numeric_target"
+                )
+            t_var = str(item.get("target_variable") or raw_label).strip()
+            t_unit = str(item.get("target_unit") or "unit").strip()
+            if not t_var:
+                raise ValueError(
+                    f"INVALID_ANNOTATION_PAYLOAD: regression sample {item.get('asset_id')} "
+                    "missing target_variable"
+                )
+            regression_variables.add(t_var)
+            regression_units.add(t_unit)
+            if len(regression_variables) > 1 or len(regression_units) > 1:
+                raise ValueError(
+                    "INCONSISTENT_REGRESSION_TARGETS: snapshot contains multiple "
+                    f"target_variable={sorted(regression_variables)} or "
+                    f"target_unit={sorted(regression_units)}"
                 )
 
         if require_provenance:
@@ -1479,6 +1592,383 @@ def _run_spatial_training_pipeline(
     }
 
 
+def _run_p37_training_pipeline(
+    manifest: dict[str, Any],
+    *,
+    architecture: str,
+    arch_spec: dict[str, Any],
+    task_type: str,
+    feature_extractor: str,
+    seed: int,
+    epochs: int,
+    lr: float,
+    l2_reg: float,
+    batch_size: int,
+    momentum: float,
+    checkpoint_interval: int,
+    conv_channels: int,
+    max_pixels: int,
+    deadline_monotonic: float,
+    check_rss_cb: Callable[[], None],
+) -> dict[str, Any]:
+    """Train, validate, export ONNX, and generate §6.7.4 specification metadata for P37."""
+    hp = manifest.get("hyperparameters", {})
+    anomaly_quantile = float(hp.get("anomaly_quantile", 0.95))
+    abstain_margin = float(hp.get("anomaly_abstain_margin", 0.1))
+    range_margin = float(hp.get("regression_range_margin", 0.5))
+
+    samples = _validate_training_manifest(manifest, feature_extractor, task_type=task_type)
+    train_samples = [s for s in samples if s["split"] == "train"]
+    val_samples = [s for s in samples if s["split"] == "val"]
+    test_samples = [s for s in samples if s["split"] == "test"]
+    if not train_samples:
+        raise ValueError("Training pipeline requires at least 1 sample in the 'train' split")
+
+    threshold = 0.0
+    val_res_std = 0.0
+    target_variable = ""
+    target_unit = "unit"
+    train_range = (0.0, 0.0)
+    opt_state: dict[str, Any] = {}
+    scaler_mean = np.zeros(1, dtype=np.float64)
+    scaler_std = np.ones(1, dtype=np.float64)
+
+    if task_type == "anomaly":
+        classes = ["normal", "anomalous"]
+        x_train_list: list[np.ndarray] = []
+        for item in train_samples:
+            check_rss_cb()
+            if time.monotonic() >= deadline_monotonic:
+                raise TimeoutError("TRAINING_RUNTIME_BUDGET_EXCEEDED during anomaly train decode")
+            bgr = decode_bounded_bgr_file(item["path"], max_pixels=max_pixels)
+            x_train_list.append(extract_model_input_by_contract(bgr, feature_extractor))
+        x_train = np.concatenate(x_train_list, axis=0)
+
+        val_tensors: list[tuple[np.ndarray, str]] = []
+        for item in val_samples:
+            check_rss_cb()
+            bgr = decode_bounded_bgr_file(item["path"], max_pixels=max_pixels)
+            val_tensors.append(
+                (extract_model_input_by_contract(bgr, feature_extractor), str(item["label"]))
+            )
+
+        weights_dict, threshold, thresh_method, epoch_metrics = train_normal_patch_memory_anomaly(
+            x_train,
+            val_tensors,
+            anomaly_quantile=anomaly_quantile,
+            abstain_margin=abstain_margin,
+        )
+        model_spec = {
+            "target_variable": "visual_patch_novelty_distance",
+            "training_assumptions": (
+                "Trained exclusively on verified 'normal' train-split captures using 8x8 spatial "
+                "patch color & squared-Laplacian texture statistics."
+            ),
+            "evaluation_method": (
+                "Evaluated on normal and held-out anomalous captures via AUROC, F1, false-positive "
+                "rate, and capture-quality separation abstention rate."
+            ),
+            "threshold_selection": f"{thresh_method} (threshold={round(threshold, 6)})",
+            "uncertainty": f"Abstain band ±{round(abstain_margin * 100, 1)}% around threshold",
+            "failure_modes": (
+                "Novel benign lighting/background shifts outside the normal training manifold may "
+                "elevate novelty scores; severe blur/underexposure abstains cleanly."
+            ),
+            "abstention_rules": (
+                "Abstain whenever capture quality fails (blur, underexposure, overexposure, low "
+                "resolution) or anomaly score falls inside the uncertain threshold band."
+            ),
+            "human_review_required": True,
+        }
+        onnx_bytes = build_normal_patch_anomaly_onnx_bytes(
+            weights=weights_dict,
+            meta_extra={
+                "dataset_snapshot_sha256": str(manifest["dataset_snapshot_sha256"]),
+                "preprocessing_version": feature_extractor,
+                "threshold": round(threshold, 6),
+                "threshold_method": thresh_method,
+                "abstain_margin": abstain_margin,
+                "model_specification": model_spec,
+            },
+        )
+        probe_in = x_train[:1].astype(np.float32)
+        probe_np = forward_normal_patch_anomaly_numpy(probe_in, weights_dict)
+    else:
+        target_variable = str(
+            train_samples[0].get("target_variable") or train_samples[0]["label"]
+        ).strip()
+        target_unit = str(train_samples[0].get("target_unit") or "unit").strip()
+        classes = [target_variable]
+
+        resume_state: dict[str, Any] | None = None
+        resume_raw = manifest.get("resume_from_checkpoint_path")
+        if resume_raw:
+            resume_state = _load_and_verify_checkpoint(
+                Path(str(resume_raw)),
+                expected_architecture=architecture,
+                expected_snapshot_sha256=str(manifest["dataset_snapshot_sha256"]),
+                expected_classes=classes,
+            )
+
+        tr_tensors: list[np.ndarray] = []
+        tr_targets: list[float] = []
+        for item in train_samples:
+            check_rss_cb()
+            if time.monotonic() >= deadline_monotonic:
+                raise TimeoutError(
+                    "TRAINING_RUNTIME_BUDGET_EXCEEDED during regression train decode"
+                )
+            bgr = decode_bounded_bgr_file(item["path"], max_pixels=max_pixels)
+            tr_tensors.append(extract_model_input_by_contract(bgr, feature_extractor))
+            tr_targets.append(float(item["numeric_target"]))
+        x_train_raw = np.concatenate(tr_tensors, axis=0)
+        y_train_raw = np.asarray(tr_targets, dtype=np.float64)
+
+        x_val_raw: np.ndarray | None = None
+        y_val_raw: np.ndarray | None = None
+        if val_samples:
+            v_tensors: list[np.ndarray] = []
+            v_targets: list[float] = []
+            for item in val_samples:
+                check_rss_cb()
+                bgr = decode_bounded_bgr_file(item["path"], max_pixels=max_pixels)
+                v_tensors.append(extract_model_input_by_contract(bgr, feature_extractor))
+                v_targets.append(float(item["numeric_target"]))
+            x_val_raw = np.concatenate(v_tensors, axis=0)
+            y_val_raw = np.asarray(v_targets, dtype=np.float64)
+
+        if resume_state is not None:
+            scaler_mean = np.asarray(resume_state["scaler_mean"], dtype=np.float64)
+            scaler_std = np.asarray(resume_state["scaler_std"], dtype=np.float64)
+        else:
+            scaler_mean = np.mean(x_train_raw, axis=(0, 2, 3))
+            raw_std = np.std(x_train_raw, axis=(0, 2, 3))
+            scaler_std = np.where(raw_std < 1e-6, 1.0, raw_std)
+
+        ckpt_path_opt = (
+            Path(str(manifest["checkpoint_path"])) if manifest.get("checkpoint_path") else None
+        )
+
+        def _on_reg_ckpt(
+            completed_epoch: int,
+            w_dict: dict[str, Any],
+            opt_s: dict[str, Any],
+            metrics_hist: list[dict[str, Any]],
+        ) -> None:
+            if ckpt_path_opt is not None:
+                _write_resumable_checkpoint(
+                    ckpt_path_opt,
+                    architecture=architecture,
+                    dataset_snapshot_sha256=str(manifest["dataset_snapshot_sha256"]),
+                    feature_extractor=feature_extractor,
+                    classes=classes,
+                    seed=seed,
+                    completed_epoch=completed_epoch,
+                    target_epochs=epochs,
+                    scaler_mean=scaler_mean,
+                    scaler_std=scaler_std,
+                    weights=w_dict,
+                    optimizer_state=opt_s,
+                    epoch_metrics=metrics_hist,
+                    interrupted=True,
+                )
+
+        weights_dict, epoch_metrics, opt_state, val_res_std, train_range = (
+            train_compact_visual_regressor(
+                x_train_raw,
+                y_train_raw,
+                x_val_raw,
+                y_val_raw,
+                scaler_mean,
+                scaler_std,
+                conv_channels=conv_channels,
+                seed=seed,
+                epochs=epochs,
+                lr=lr,
+                l2_reg=l2_reg,
+                batch_size=batch_size,
+                momentum=momentum,
+                checkpoint_interval=checkpoint_interval,
+                deadline_monotonic=deadline_monotonic,
+                rss_check_cb=check_rss_cb,
+                resume_state=resume_state,
+                checkpoint_cb=_on_reg_ckpt,
+            )
+        )
+        model_spec = {
+            "target_variable": f"{target_variable} ({target_unit})",
+            "training_assumptions": (
+                "Supervised on independent scalar ground-truth targets linked to each original "
+                "image; optical calibration or imaging distance consistency assumed across splits."
+            ),
+            "evaluation_method": (
+                "Evaluated with MAE, RMSE, R^2, residual mean/std, and ±2σ coverage."
+            ),
+            "threshold_selection": (
+                f"Valid numeric envelope [{round(train_range[0], 4)}, {round(train_range[1], 4)}] "
+                f"{target_unit} with ±{round(range_margin * 100, 1)}% range margin"
+            ),
+            "uncertainty": (
+                "±2σ empirical validation residual interval "
+                f"(±{round(2.0 * val_res_std, 4)} {target_unit})"
+            ),
+            "failure_modes": (
+                "Out-of-envelope values, illumination drift, motion blur, or uncalibrated "
+                "magnification changes degrade scalar estimates; image-only predictions do "
+                "not prove hidden physical properties."
+            ),
+            "abstention_rules": (
+                "Abstain on capture quality failure or when predicted scalar exits the "
+                "training envelope margin."
+            ),
+            "human_review_required": True,
+        }
+        onnx_bytes = build_compact_conv_onnx_bytes(
+            architecture=architecture,
+            classes=classes,
+            channel_mean=scaler_mean,
+            channel_std=scaler_std,
+            weights_dict=weights_dict,
+            meta_extra={
+                "task_type": "regression",
+                "dataset_snapshot_sha256": str(manifest["dataset_snapshot_sha256"]),
+                "preprocessing_version": feature_extractor,
+                "target_variable": target_variable,
+                "target_unit": target_unit,
+                "val_residual_std": val_res_std,
+                "train_range": [round(train_range[0], 6), round(train_range[1], 6)],
+                "range_margin": range_margin,
+                "model_specification": model_spec,
+                "seed": seed,
+            },
+        )
+        probe_in = x_train_raw[:1].astype(np.float32)
+        probe_np = forward_compact_regressor_numpy(probe_in, weights_dict, scaler_mean, scaler_std)
+
+    sess_opts = ort.SessionOptions()
+    sess_opts.intra_op_num_threads = 2
+    probe_sess = ort.InferenceSession(
+        onnx_bytes, sess_options=sess_opts, providers=["CPUExecutionProvider"]
+    )
+    in_name = probe_sess.get_inputs()[0].name
+    probe_ort = np.asarray(probe_sess.run(None, {in_name: probe_in})[0], dtype=np.float64)
+    parity_diff = round(float(np.max(np.abs(probe_np - probe_ort))), 8)
+    parity_bench = benchmark_onnx_providers(
+        onnx_bytes,
+        probe_in,
+        max_abs_diff=1e-3,
+        warmup_runs=1,
+        benchmark_runs=2,
+    )
+    onnx_parity_info = {
+        "parity_verified": parity_diff <= 1e-3,
+        "parity_max_abs_diff": parity_diff,
+        "onnx_runtime_provider": parity_bench["selected_provider"],
+        "coreml_fallback_used": parity_bench["fallback_used"],
+        "coreml_fallback_reason": parity_bench["fallback_reason"],
+    }
+
+    artifact_path = Path(str(manifest["artifact_path"]))
+    artifact_path.parent.mkdir(parents=True, exist_ok=True)
+    artifact_path.write_bytes(onnx_bytes)
+    artifact_sha256 = hashlib.sha256(onnx_bytes).hexdigest()
+
+    handle = _OnnxModelHandle(onnx_bytes)
+    if task_type == "anomaly":
+        val_eval = evaluate_anomaly_samples(
+            val_samples,
+            handle.forward_raw,
+            threshold=threshold,
+            abstain_margin=abstain_margin,
+        )
+        test_eval = evaluate_anomaly_samples(
+            test_samples,
+            handle.forward_raw,
+            threshold=threshold,
+            abstain_margin=abstain_margin,
+        )
+        outputs_list = ["anomaly", "overlay_png_base64", "quality_vs_defect_separation"]
+    else:
+        if manifest.get("checkpoint_path"):
+            _write_resumable_checkpoint(
+                Path(str(manifest["checkpoint_path"])),
+                architecture=architecture,
+                dataset_snapshot_sha256=str(manifest["dataset_snapshot_sha256"]),
+                feature_extractor=feature_extractor,
+                classes=classes,
+                seed=seed,
+                completed_epoch=epochs,
+                target_epochs=epochs,
+                scaler_mean=scaler_mean,
+                scaler_std=scaler_std,
+                weights=weights_dict,
+                optimizer_state=opt_state,
+                epoch_metrics=epoch_metrics,
+                interrupted=False,
+                artifact_sha256=artifact_sha256,
+            )
+        val_eval = evaluate_regression_samples(
+            val_samples,
+            handle.forward_raw,
+            residual_std=val_res_std,
+            target_variable=target_variable,
+            target_unit=target_unit,
+            train_range=train_range,
+            range_margin=range_margin,
+        )
+        test_eval = evaluate_regression_samples(
+            test_samples,
+            handle.forward_raw,
+            residual_std=val_res_std,
+            target_variable=target_variable,
+            target_unit=target_unit,
+            train_range=train_range,
+            range_margin=range_margin,
+        )
+        outputs_list = ["regression", "quality_vs_defect_separation"]
+
+    val_metrics_out = dict(val_eval["metrics"])
+    val_metrics_out["onnx_export_parity"] = onnx_parity_info
+    val_metrics_out["model_specification"] = model_spec
+
+    gc.collect()
+    check_rss_cb()
+    peak_rss_mb = _get_peak_rss_mb()
+    return {
+        "ok": True,
+        "backend_used": "onnxruntime_cpu",
+        "dependency_versions": {
+            "python": f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}",
+            "numpy": str(np.__version__),
+            "opencv": str(cv2.__version__),
+            "onnxruntime": str(ort.__version__),
+        },
+        "epoch_metrics": epoch_metrics,
+        "validation_metrics": val_metrics_out,
+        "val_evaluation": val_eval,
+        "test_evaluation": test_eval,
+        "peak_rss_mb": peak_rss_mb,
+        "artifact_sha256": artifact_sha256,
+        "input_spec": {
+            "media_kind": "image",
+            "architecture_family": arch_spec["family"],
+            "preprocessing_version": feature_extractor,
+            "feature_extractor": feature_extractor,
+            "input_source_type": "original",
+            "input_shape": arch_spec["input_shape"],
+            "weight_format": "onnx",
+            "model_specification": model_spec,
+        },
+        "output_spec": {
+            "task_type": task_type,
+            "classes": classes,
+            "outputs": outputs_list,
+            "weight_format": "onnx",
+            "model_specification": model_spec,
+        },
+    }
+
+
 def run_training_pipeline(manifest: dict[str, Any]) -> dict[str, Any]:
     """Train deterministically on train split with enforced budgets, checkpoints & ONNX parity."""
     t_started = time.monotonic()
@@ -1529,6 +2019,25 @@ def run_training_pipeline(manifest: dict[str, Any]) -> dict[str, Any]:
             momentum=momentum,
             checkpoint_interval=checkpoint_interval,
             train_augment=train_augment,
+            max_pixels=max_pixels,
+            deadline_monotonic=deadline_monotonic,
+            check_rss_cb=_check_rss,
+        )
+    if task_type in {"anomaly", "regression"}:
+        return _run_p37_training_pipeline(
+            manifest,
+            architecture=architecture,
+            arch_spec=arch_spec,
+            task_type=task_type,
+            feature_extractor=feature_extractor,
+            seed=seed,
+            epochs=epochs,
+            lr=lr,
+            l2_reg=l2_reg,
+            batch_size=batch_size,
+            momentum=momentum,
+            checkpoint_interval=checkpoint_interval,
+            conv_channels=conv_channels,
             max_pixels=max_pixels,
             deadline_monotonic=deadline_monotonic,
             check_rss_cb=_check_rss,
@@ -2096,6 +2605,111 @@ def predict_with_weights(
                 "instances": instances,
             },
             "overlay_png_base64": seg_dec["overlay_png_base64"],
+        }
+
+    if isinstance(handle, _OnnxModelHandle) and handle.task_type == "anomaly":
+        raw_map = handle.forward_raw(model_input)
+        thresh = float(handle.meta.get("threshold", 1.0))
+        abstain_m = float(handle.meta.get("abstain_margin", 0.1))
+        dec = decode_anomaly_outputs(
+            raw_map,
+            bgr,
+            threshold=thresh,
+            abstain_margin=abstain_m,
+            render_overlay=True,
+        )
+        latency_ms = round((time.perf_counter() - t0) * 1000.0, 4)
+        abstained = bool(dec["abstained"])
+        lbl = str(dec["predicted_label"] or "insufficient_evidence")
+        anom_prob = round(min(1.0, dec["anomaly_score"] / max(1e-6, 2.0 * thresh)), 6)
+        prob_map = {
+            "normal": round(1.0 - anom_prob, 6),
+            "anomalous": anom_prob,
+        }
+        return {
+            "ok": True,
+            "task_type": "anomaly",
+            "predicted_label": lbl,
+            "confidence": float(dec["confidence"]),
+            "probabilities": prob_map,
+            "classes": classes,
+            "architecture": arch,
+            "preprocessing_version": extractor_id,
+            "artifact_sha256": actual_sha,
+            "latency_ms": latency_ms,
+            "abstained": abstained,
+            "abstention_reasons": dec["abstention_reasons"],
+            "anomaly": {
+                "anomaly_score": dec["anomaly_score"],
+                "max_patch_score": dec["max_patch_score"],
+                "threshold": dec["threshold"],
+                "abstain_band": dec["abstain_band"],
+                "is_anomalous": dec["is_anomalous"],
+                "map_shape": dec["map_shape"],
+                "full_resolution_shape": dec["full_resolution_shape"],
+                "patch_map": dec["patch_map"],
+            },
+            "overlay_png_base64": dec["overlay_png_base64"],
+            "quality_vs_defect_separation": dec["quality_vs_defect_separation"],
+            "model_specification": handle.meta.get("model_specification"),
+        }
+
+    if isinstance(handle, _OnnxModelHandle) and handle.task_type == "regression":
+        raw_out = handle.forward_raw(model_input)
+        pred_val = round(float(raw_out.reshape(-1)[0]), 6)
+        res_std = float(handle.meta.get("val_residual_std", 0.1))
+        target_var = str(handle.meta.get("target_variable", classes[0] if classes else "target"))
+        target_unit = str(handle.meta.get("target_unit", "unit"))
+        tr_range = handle.meta.get("train_range", [0.0, 1.0])
+        r_margin = float(handle.meta.get("range_margin", 0.5))
+        span = max(1e-3, float(tr_range[1]) - float(tr_range[0]))
+        low_lim = float(tr_range[0]) - r_margin * span
+        high_lim = float(tr_range[1]) + r_margin * span
+        sep = classify_quality_vs_defect_separation(bgr)
+        abstained = False
+        reasons: list[str] = []
+        if sep["is_capture_quality_failure"]:
+            abstained = True
+            reasons.append(
+                f"CAPTURE_QUALITY_FAIL_NOT_PRODUCT_DEFECT: {', '.join(sep['warning_codes'])}"
+            )
+        if pred_val < low_lim or pred_val > high_lim:
+            abstained = True
+            reasons.append(
+                f"OUT_OF_ENVELOPE_EXTRAPOLATION: {pred_val:.4f} outside "
+                f"[{low_lim:.4f}, {high_lim:.4f}] {target_unit}"
+            )
+        latency_ms = round((time.perf_counter() - t0) * 1000.0, 4)
+        ci_half = round(1.96 * res_std, 6)
+        return {
+            "ok": True,
+            "task_type": "regression",
+            "predicted_label": (
+                "insufficient_evidence" if abstained else f"{pred_val:.4f} {target_unit}"
+            ),
+            "confidence": 0.0 if abstained else 0.95,
+            "probabilities": {target_var: 0.0 if abstained else 0.95},
+            "classes": classes,
+            "architecture": arch,
+            "preprocessing_version": extractor_id,
+            "artifact_sha256": actual_sha,
+            "latency_ms": latency_ms,
+            "abstained": abstained,
+            "abstention_reasons": reasons,
+            "regression": {
+                "target_variable": target_var,
+                "target_unit": target_unit,
+                "predicted_value": pred_val,
+                "residual_std": round(res_std, 6),
+                "uncertainty_interval_95": [
+                    round(pred_val - ci_half, 6),
+                    round(pred_val + ci_half, 6),
+                ],
+                "valid_envelope": [round(low_lim, 6), round(high_lim, 6)],
+                "human_review_required": True,
+            },
+            "quality_vs_defect_separation": sep,
+            "model_specification": handle.meta.get("model_specification"),
         }
 
     probs, preds = _forward_any(handle, model_input)

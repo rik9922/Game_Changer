@@ -1160,11 +1160,16 @@ export class TrainingService {
         return this.getTrainingJobDetail(job.id, workspaceIds);
       }
 
+      const hasCompletedCkpt = await fs
+        .stat(tempCkpt)
+        .then((s) => s.isFile() && s.size > 0)
+        .catch(() => false);
+
       return await this.completeTrainingJob(job.id, {
         worker_id: workerId,
         lease_token: claimed.lease_token,
         temp_artifact_path: tempArt,
-        temp_checkpoint_path: tempCkpt,
+        ...(hasCompletedCkpt ? { temp_checkpoint_path: tempCkpt } : {}),
         artifact_sha256: engineRes.artifact_sha256,
         backend_used: engineRes.backend_used,
         dependency_versions: engineRes.dependency_versions,

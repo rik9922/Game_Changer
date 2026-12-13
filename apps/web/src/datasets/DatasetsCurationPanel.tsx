@@ -1,4 +1,5 @@
 import type {
+  AnnotationType,
   AssetAnnotation,
   AuthorizationScopeType,
   CocoDatasetBundle,
@@ -207,6 +208,9 @@ export function DatasetsCurationPanel({
   const [authBasis, setAuthBasis] = useState('internal_qc_consent');
   const [authSourceRef, setAuthSourceRef] = useState('sop-qc-2026-v1');
   const [annotationLabel, setAnnotationLabel] = useState('quartz');
+  const [annotationType, setAnnotationType] = useState<AnnotationType>('classification');
+  const [regressionTargetValue, setRegressionTargetValue] = useState('');
+  const [regressionTargetUnit, setRegressionTargetUnit] = useState('unit');
   const [specimenId, setSpecimenId] = useState('');
   const [pilotBatchId, setPilotBatchId] = useState('');
   const [pilotProtocolId, setPilotProtocolId] = useState('p33.particle_tray.v1');
@@ -421,20 +425,33 @@ export function DatasetsCurationPanel({
   async function handleSaveAnnotation(e: FormEvent) {
     e.preventDefault();
     if (!selectedAssetId || !annotationLabel.trim()) return;
+    const label = annotationLabel.trim();
+    let payload: Record<string, unknown> = { label };
+    if (annotationType === 'regression_target') {
+      const numericTarget = Number(regressionTargetValue);
+      if (regressionTargetValue.trim().length === 0 || !Number.isFinite(numericTarget)) {
+        setError('Regression target requires a finite numeric target value.');
+        return;
+      }
+      payload = {
+        label,
+        target_variable: label,
+        target_value: numericTarget,
+        target_unit: regressionTargetUnit.trim() || 'unit'
+      };
+    }
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
       const created = await createAssetAnnotation(selectedAssetId, {
-        annotation_type: 'classification',
+        annotation_type: annotationType,
         source_origin: 'human',
-        payload: { label: annotationLabel.trim() }
+        payload
       });
       await verifyAssetAnnotation(created.id, 'approved');
       await persistSelectedAssetPilotMetadata(false);
-      setNotice(
-        `Saved & approved classification "${annotationLabel.trim()}" (v${created.current_version})`
-      );
+      setNotice(`Saved & approved ${annotationType} "${label}" (v${created.current_version})`);
       await loadAssetTraining(selectedAssetId);
       await loadProjectData();
     } catch (err) {
@@ -1247,6 +1264,43 @@ export function DatasetsCurationPanel({
                     />
                   </div>
                   <div className="ml-field">
+                    <label htmlFor={`${uid}-ann-type`}>Annotation Type</label>
+                    <select
+                      id={`${uid}-ann-type`}
+                      value={annotationType}
+                      onChange={(e) => setAnnotationType(e.target.value as AnnotationType)}
+                    >
+                      <option value="classification">classification</option>
+                      <option value="anomaly_label">anomaly_label</option>
+                      <option value="regression_target">regression_target</option>
+                    </select>
+                  </div>
+                  {annotationType === 'regression_target' && (
+                    <>
+                      <div className="ml-field">
+                        <label htmlFor={`${uid}-reg-target`}>Target Value</label>
+                        <input
+                          id={`${uid}-reg-target`}
+                          type="number"
+                          step="any"
+                          value={regressionTargetValue}
+                          onChange={(e) => setRegressionTargetValue(e.target.value)}
+                          required
+                        />
+                      </div>
+                      <div className="ml-field">
+                        <label htmlFor={`${uid}-reg-unit`}>Target Unit</label>
+                        <input
+                          id={`${uid}-reg-unit`}
+                          type="text"
+                          placeholder="%"
+                          value={regressionTargetUnit}
+                          onChange={(e) => setRegressionTargetUnit(e.target.value)}
+                        />
+                      </div>
+                    </>
+                  )}
+                  <div className="ml-field">
                     <label htmlFor={`${uid}-specimen`}>Specimen ID (optional)</label>
                     <input
                       id={`${uid}-specimen`}
@@ -1363,7 +1417,7 @@ export function DatasetsCurationPanel({
                       onClick={(e) => void handleSaveAnnotation(e)}
                       disabled={busy}
                     >
-                      Save &amp; Approve Classification
+                      Save &amp; Approve Annotation
                     </button>
                   </div>
                 )}
@@ -1460,6 +1514,7 @@ export function DatasetsCurationPanel({
                     <option value="detection">detection</option>
                     <option value="segmentation">segmentation</option>
                     <option value="quality">quality</option>
+                    <option value="anomaly">anomaly</option>
                     <option value="regression">regression</option>
                   </select>
                 </div>

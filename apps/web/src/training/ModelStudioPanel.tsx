@@ -7,7 +7,6 @@ import {
   type TrainingDataset,
   type TrainingDatasetVersion,
   type TrainingJob,
-  UNSUPPORTED_TRAINING_TASK_TYPES,
   type WorkspaceRole
 } from '@camera-intel/api-contracts';
 import { type FormEvent, useCallback, useEffect, useId, useState } from 'react';
@@ -162,7 +161,10 @@ export function ModelStudioPanel({ projectId, userRole, view = 'all' }: ModelStu
             : {}),
           ...(architecture === 'compact_grid_detector_onnx'
             ? {
-                confidence_threshold: Math.max(0.01, Math.min(0.99, Number(confThresholdInput) || 0.25)),
+                confidence_threshold: Math.max(
+                  0.01,
+                  Math.min(0.99, Number(confThresholdInput) || 0.25)
+                ),
                 nms_iou_threshold: Math.max(0.05, Math.min(0.95, Number(nmsIouInput) || 0.45))
               }
             : {}),
@@ -240,6 +242,20 @@ export function ModelStudioPanel({ projectId, userRole, view = 'all' }: ModelStu
     return evals
       .map((ev) => {
         const p50 = ev.latency_benchmark.p50_ms ?? '-';
+        if (ev.metrics.auroc !== undefined || ev.metrics.false_positive_rate !== undefined) {
+          const auroc = ev.metrics.auroc ?? '-';
+          const f1 = ev.metrics.f1 ?? '-';
+          const thr = ev.metrics.threshold ?? '-';
+          const fpr = ev.metrics.false_positive_rate ?? '-';
+          return `${ev.evaluated_split}: AUROC=${String(auroc)} F1=${String(f1)} thr=${String(thr)} FPR=${String(fpr)} p50=${String(p50)}ms`;
+        }
+        if (ev.metrics.mae !== undefined || ev.metrics.rmse !== undefined) {
+          const mae = ev.metrics.mae ?? '-';
+          const rmse = ev.metrics.rmse ?? '-';
+          const r2 = ev.metrics.r2 ?? '-';
+          const w2s = ev.metrics.within_2sigma_rate ?? '-';
+          return `${ev.evaluated_split}: MAE=${String(mae)} RMSE=${String(rmse)} R²=${String(r2)} ±2σ=${String(w2s)} p50=${String(p50)}ms`;
+        }
         if (ev.metrics.ap_50 !== undefined || ev.metrics.mean_mask_iou !== undefined) {
           const ap50 = ev.metrics.ap_50 ?? '-';
           const map = ev.metrics.map_50_95 ?? '-';
@@ -528,12 +544,24 @@ export function ModelStudioPanel({ projectId, userRole, view = 'all' }: ModelStu
                   </div>
                   <div className="row-between small">
                     <span className="muted">
-                      {activeEval.metrics.ap_50 !== undefined ? 'mAP@50 / AP50' : 'Accuracy'}
+                      {activeEval.metrics.mae !== undefined
+                        ? 'MAE / RMSE'
+                        : activeEval.metrics.auroc !== undefined ||
+                            activeEval.metrics.false_positive_rate !== undefined
+                          ? 'AUROC / Threshold'
+                          : activeEval.metrics.ap_50 !== undefined
+                            ? 'mAP@50 / AP50'
+                            : 'Accuracy'}
                     </span>
                     <strong className="mono">
-                      {activeEval.metrics.ap_50 !== undefined
-                        ? `${String(activeEval.metrics.map_50_95 ?? '—')} / ${String(activeEval.metrics.ap_50)}`
-                        : String(activeEval.metrics.accuracy ?? '—')}
+                      {activeEval.metrics.mae !== undefined
+                        ? `${String(activeEval.metrics.mae)} / ${String(activeEval.metrics.rmse ?? '—')}`
+                        : activeEval.metrics.auroc !== undefined ||
+                            activeEval.metrics.false_positive_rate !== undefined
+                          ? `${String(activeEval.metrics.auroc ?? '—')} / ${String(activeEval.metrics.threshold ?? '—')}`
+                          : activeEval.metrics.ap_50 !== undefined
+                            ? `${String(activeEval.metrics.map_50_95 ?? '—')} / ${String(activeEval.metrics.ap_50)}`
+                            : String(activeEval.metrics.accuracy ?? '—')}
                     </strong>
                   </div>
                   {activeEval.metrics.mean_mask_iou !== undefined && (
@@ -544,12 +572,22 @@ export function ModelStudioPanel({ projectId, userRole, view = 'all' }: ModelStu
                   )}
                   <div className="row-between small">
                     <span className="muted">
-                      {activeEval.metrics.count_mae !== undefined ? 'F1 / Count MAE' : 'Macro F1'}
+                      {activeEval.metrics.mae !== undefined
+                        ? 'R² / Within ±2σ'
+                        : activeEval.metrics.false_positive_rate !== undefined
+                          ? 'F1 / FPR'
+                          : activeEval.metrics.count_mae !== undefined
+                            ? 'F1 / Count MAE'
+                            : 'Macro F1'}
                     </span>
                     <strong className="mono">
-                      {activeEval.metrics.count_mae !== undefined
-                        ? `${String(activeEval.metrics.f1 ?? '—')} / ${String(activeEval.metrics.count_mae)}`
-                        : String(activeEval.metrics.macro_f1 ?? '—')}
+                      {activeEval.metrics.mae !== undefined
+                        ? `${String(activeEval.metrics.r2 ?? '—')} / ${String(activeEval.metrics.within_2sigma_rate ?? '—')}`
+                        : activeEval.metrics.false_positive_rate !== undefined
+                          ? `${String(activeEval.metrics.f1 ?? '—')} / ${String(activeEval.metrics.false_positive_rate)}`
+                          : activeEval.metrics.count_mae !== undefined
+                            ? `${String(activeEval.metrics.f1 ?? '—')} / ${String(activeEval.metrics.count_mae)}`
+                            : String(activeEval.metrics.macro_f1 ?? '—')}
                     </strong>
                   </div>
                   <div className="row-between small">
@@ -575,8 +613,8 @@ export function ModelStudioPanel({ projectId, userRole, view = 'all' }: ModelStu
             <h4>1. Launch Reproducible Training Run</h4>
             <p className="ml-muted small">
               Supported task types: <code>classification</code>, <code>quality</code>,{' '}
-              <code>detection</code>, <code>segmentation</code>. Visibly unsupported:{' '}
-              <code>{UNSUPPORTED_TRAINING_TASK_TYPES.join(', ')}</code>.
+              <code>detection</code>, <code>segmentation</code>, <code>anomaly</code>,{' '}
+              <code>regression</code>.
             </p>
             {publishedOptions.length === 0 ? (
               <p className="ml-muted small">

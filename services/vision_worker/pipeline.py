@@ -44,6 +44,7 @@ from vision_worker.training_det_seg import (
     decode_grid_detector_outputs,
     decode_instance_seg_outputs,
 )
+from vision_worker.training_p37 import decode_anomaly_outputs
 
 
 @dataclass
@@ -292,6 +293,7 @@ def _load_and_run_onnx(
         "embedded_classes": embedded_meta.get("classes")
         if isinstance(embedded_meta, dict)
         else None,
+        "embedded_meta": embedded_meta if isinstance(embedded_meta, dict) else {},
         "active_provider": bench.get("active_provider", bench.get("selected_provider")),
         "fallback_used": bool(bench.get("fallback_used", False)),
         "fallback_reason": bench.get("fallback_reason"),
@@ -600,6 +602,48 @@ def _handle_onnx_anomaly(
     ctx: PipelineContext, state: PipelineState, stage: TaskPackPipelineStage
 ) -> dict[str, Any]:
     outputs, exec_meta, art = _load_and_run_onnx(ctx, state, stage)
+    raw_emb = exec_meta.get("embedded_meta")
+    emb: dict[str, Any] = raw_emb if isinstance(raw_emb, dict) else {}
+    if exec_meta.get("architecture") == "normal_patch_memory_anomaly_onnx":
+        threshold = float(stage.params.get("threshold", emb.get("threshold", 1.0)))
+        abstain_margin = float(stage.params.get("abstain_margin", emb.get("abstain_margin", 0.1)))
+        dec = decode_anomaly_outputs(
+            outputs[0],
+            state.bgr,
+            threshold=threshold,
+            abstain_margin=abstain_margin,
+            render_overlay=bool(stage.params.get("render_overlay", True)),
+        )
+        if dec["abstained"]:
+            state.abstained = True
+            state.status = "insufficient_evidence"
+        out = {
+            "anomaly_score": dec["anomaly_score"],
+            "max_patch_score": dec["max_patch_score"],
+            "max_map_score": dec["max_patch_score"],
+            "threshold": dec["threshold"],
+            "abstain_band": dec["abstain_band"],
+            "is_anomalous": dec["is_anomalous"],
+            "predicted_label": dec["predicted_label"],
+            "confidence": dec["confidence"],
+            "abstained": dec["abstained"],
+            "abstention_reasons": dec["abstention_reasons"],
+            "map_shape": dec["map_shape"],
+            "patch_map": dec["patch_map"],
+            "overlay_png_base64": dec["overlay_png_base64"],
+            "quality_vs_defect_separation": dec["quality_vs_defect_separation"],
+            "model_specification": emb.get("model_specification"),
+            "requires_human_verification": True,
+            "model": f"{art.name}@{art.version}",
+            "architecture": exec_meta.get("architecture"),
+            "preprocessing_version": exec_meta.get("preprocessing_version"),
+            "provider": exec_meta["active_provider"],
+            "fallback_used": exec_meta["fallback_used"],
+        }
+        state.anomaly = out
+        state.stage_outputs[stage.id] = out
+        return out
+
     threshold = float(stage.params.get("threshold", 0.5))
     arr = outputs[0].astype(np.float64)
     score = float(np.mean(np.abs(arr))) if arr.size > 1 else float(arr.reshape(-1)[0])

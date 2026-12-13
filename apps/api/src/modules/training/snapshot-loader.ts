@@ -20,11 +20,13 @@ import {
 } from '../../db/schema.js';
 import type { MediaStorageAdapter } from '../../storage/media-storage.js';
 import {
+  extractRegressionTarget,
   extractSpatialDetectionBoxes,
   extractSpatialSegmentationInstances,
   getTaskTypeForArchitecture,
   isTrainableAnnotationForArchitecture,
   isTrainableProblemTypeForArchitecture,
+  normalizeAnomalyLabel,
   validateAnnotationPayloadForProblem
 } from '../datasets/annotation-validation.js';
 import { buildDatasetSnapshotManifest, canonicalJsonSha256 } from '../datasets/snapshot-hash.js';
@@ -109,6 +111,12 @@ export function getPreprocessingVersionForArchitecture(
     architecture === 'compact_unet_instance_seg_onnx'
   ) {
     return 'p36.rgb_tensor_128x128_unit.v1';
+  }
+  if (architecture === 'normal_patch_memory_anomaly_onnx') {
+    return 'p37.patch_grid_64x64_unit.v1';
+  }
+  if (architecture === 'compact_visual_regressor_onnx') {
+    return 'p35.rgb_tensor_64x64_unit.v1';
   }
   return 'p18.hsv_spatial_quality.v1';
 }
@@ -208,13 +216,6 @@ export async function reconstructAndValidateSnapshotForTraining(input: {
   }
 
   const archTaskType = getTaskTypeForArchitecture(input.architecture);
-  if (problemType === 'regression') {
-    throw new AppError(
-      422,
-      'UNSUPPORTED_TASK_ANNOTATION_COMBINATION',
-      "Problem type 'regression' is visibly unsupported for model training in this release"
-    );
-  }
   if (!isTrainableProblemTypeForArchitecture(problemType, input.architecture)) {
     throw new AppError(
       422,
@@ -244,6 +245,8 @@ export async function reconstructAndValidateSnapshotForTraining(input: {
   const annotationVersionIds: string[] = [];
   const annotationPayloadSha256s: Record<string, string> = {};
   const assetSha256s: Record<string, string> = {};
+  let regressionTargetVariable: string | null = null;
+  let regressionTargetUnit: string | null = null;
 
   for (const sample of activeSamples) {
     const splitVal = sample.split as DatasetSplit;
@@ -391,6 +394,61 @@ export async function reconstructAndValidateSnapshotForTraining(input: {
       };
     }
 
+    let normalizedSampleLabel = validation.normalized_label;
+    let regressionTarget: {
+      target_value: number;
+      target_variable: string;
+      target_unit: string;
+    } | null = null;
+
+    if (archTaskType === 'anomaly') {
+      const norm = normalizeAnomalyLabel(validation.normalized_label);
+      if (!norm) {
+        throw new AppError(
+          422,
+          'INVALID_ANNOTATION_PAYLOAD',
+          `Anomaly sample '${sample.assetId}' requires label 'normal' or 'anomalous'`
+        );
+      }
+      if (splitVal === 'train' && norm !== 'normal') {
+        throw new AppError(
+          422,
+          'INVALID_ANNOTATION_PAYLOAD',
+          `Normal-only anomaly trainer requires train split to contain 'normal' samples only (found '${norm}' on '${sample.assetId}')`
+        );
+      }
+      normalizedSampleLabel = norm;
+    } else if (archTaskType === 'regression') {
+      regressionTarget = extractRegressionTarget(annVer.payloadJson);
+      if (!regressionTarget) {
+        throw new AppError(
+          422,
+          'INVALID_ANNOTATION_PAYLOAD',
+          `Regression sample '${sample.assetId}' requires finite numeric 'target_value' and non-empty 'target_variable'`
+        );
+      }
+      if (
+        regressionTargetVariable !== null &&
+        regressionTarget.target_variable !== regressionTargetVariable
+      ) {
+        throw new AppError(
+          422,
+          'INVALID_ANNOTATION_PAYLOAD',
+          `Regression dataset cannot mix target variables ('${regressionTargetVariable}' vs '${regressionTarget.target_variable}')`
+        );
+      }
+      if (regressionTargetUnit !== null && regressionTarget.target_unit !== regressionTargetUnit) {
+        throw new AppError(
+          422,
+          'INVALID_ANNOTATION_PAYLOAD',
+          `Regression dataset cannot mix target units ('${regressionTargetUnit}' vs '${regressionTarget.target_unit}')`
+        );
+      }
+      regressionTargetVariable = regressionTarget.target_variable;
+      regressionTargetUnit = regressionTarget.target_unit;
+      normalizedSampleLabel = regressionTarget.target_variable;
+    }
+
     const asset = input.assets.get(sample.assetId);
     if (!asset) {
       throw new AppError(409, 'MEDIA_INTEGRITY_MISMATCH', `Asset '${sample.assetId}' not found`);
@@ -446,8 +504,8 @@ export async function reconstructAndValidateSnapshotForTraining(input: {
         classDistribution[inst.label] = (classDistribution[inst.label] ?? 0) + 1;
       }
     } else {
-      classDistribution[validation.normalized_label] =
-        (classDistribution[validation.normalized_label] ?? 0) + 1;
+      classDistribution[normalizedSampleLabel] =
+        (classDistribution[normalizedSampleLabel] ?? 0) + 1;
     }
     annotationVersionIds.push(annVer.id);
     annotationPayloadSha256s[annVer.id] = sample.annotationPayloadSha256;
@@ -456,7 +514,7 @@ export async function reconstructAndValidateSnapshotForTraining(input: {
     manifestSamples.push({
       asset_id: sample.assetId,
       split: splitVal,
-      label: validation.normalized_label,
+      label: normalizedSampleLabel,
       path: input.resolveMediaPath(asset.storageKey),
       asset_sha256: sample.assetSha256,
       annotation_version_id: annVer.id,
@@ -466,6 +524,13 @@ export async function reconstructAndValidateSnapshotForTraining(input: {
       authorization_id: sample.authorizationId,
       image_width: asset.width ?? null,
       image_height: asset.height ?? null,
+      ...(regressionTarget
+        ? {
+            numeric_target: regressionTarget.target_value,
+            target_variable: regressionTarget.target_variable,
+            target_unit: regressionTarget.target_unit
+          }
+        : {}),
       ...(spatialTargets ? { spatial_targets: spatialTargets } : {})
     });
   }

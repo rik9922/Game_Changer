@@ -1033,6 +1033,22 @@ export class DatasetsService {
     actorUserId: string
   ): Promise<AssetAnnotation> {
     this.assertVerifiedOriginalReady(asset);
+    const strictProblemType =
+      input.annotation_type === 'anomaly_label'
+        ? 'anomaly'
+        : input.annotation_type === 'regression_target'
+          ? 'regression'
+          : null;
+    if (strictProblemType) {
+      const payloadCheck = validateAnnotationPayloadForProblem({
+        problemType: strictProblemType,
+        annotationType: input.annotation_type,
+        payload: input.payload
+      });
+      if (!payloadCheck.valid) {
+        throw new AppError(422, payloadCheck.code, payloadCheck.reason);
+      }
+    }
     const payloadSha = canonicalJsonSha256(input.payload);
     const sourceOrigin = input.source_origin ?? 'human';
 
@@ -1695,10 +1711,49 @@ export class DatasetsService {
       }
     }
 
-    const groupSplits = assignGroupSplits(
-      eligible.map((e) => e.acquisitionGroupKey),
-      splitConfig
-    );
+    let groupSplits: Map<string, DatasetSplit>;
+    if (ds.problemType === 'anomaly') {
+      const anomalousGroupSet = new Set(
+        eligible
+          .filter((e) => {
+            const norm = e.label.trim().toLowerCase();
+            return (
+              norm === 'anomalous' ||
+              norm === 'anomaly' ||
+              norm === 'defect' ||
+              norm === 'defective' ||
+              norm === 'fail'
+            );
+          })
+          .map((e) => e.acquisitionGroupKey)
+      );
+      const normalGroups = eligible
+        .filter((e) => !anomalousGroupSet.has(e.acquisitionGroupKey))
+        .map((e) => e.acquisitionGroupKey);
+      const anomalousGroups = eligible
+        .filter((e) => anomalousGroupSet.has(e.acquisitionGroupKey))
+        .map((e) => e.acquisitionGroupKey);
+
+      groupSplits = assignGroupSplits(normalGroups, splitConfig);
+      if (anomalousGroups.length > 0) {
+        const valRatio = splitConfig.val_ratio > 0 ? splitConfig.val_ratio : 0.5;
+        const testRatio = splitConfig.test_ratio > 0 ? splitConfig.test_ratio : 0.5;
+        const anomSplits = assignGroupSplits(anomalousGroups, {
+          ...splitConfig,
+          train_ratio: 0,
+          val_ratio: valRatio,
+          test_ratio: testRatio
+        });
+        for (const [gk, sp] of anomSplits) {
+          groupSplits.set(gk, sp);
+        }
+      }
+    } else {
+      groupSplits = assignGroupSplits(
+        eligible.map((e) => e.acquisitionGroupKey),
+        splitConfig
+      );
+    }
 
     const classDist: Record<string, number> = {};
     for (const item of eligible) {
