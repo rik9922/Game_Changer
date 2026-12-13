@@ -22,8 +22,10 @@ dev = [
   "bandit>=1.8",
   "hypothesis>=6.100",
   "pip-audit>=2.9",
+  "pyright>=1.1.390",
   "pytest>=9.0",
   "pytest-cov>=7.0",
+  "ruff>=0.8",
 ]
 
 [tool.ruff]

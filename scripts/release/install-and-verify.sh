@@ -21,9 +21,13 @@ if ! command -v pnpm >/dev/null 2>&1; then
   exit 1
 fi
 
-if [ ! -x ".venv/bin/python" ]; then
-  echo "ERROR: Python .venv missing at .venv/bin/python. Create with 'uv venv .venv --python 3.12 && uv sync'." >&2
+if ! command -v uv >/dev/null 2>&1; then
+  echo "ERROR: uv is required to provision Python 3.12 from uv.lock." >&2
   exit 1
+fi
+
+if [ ! -x ".venv/bin/python" ]; then
+  uv sync --locked --no-dev
 fi
 
 if [ ! -f ".env" ] && [ -f ".env.example" ]; then

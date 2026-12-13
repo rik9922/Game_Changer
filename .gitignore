@@ -22,8 +22,9 @@ __pycache__/
 .ruff_cache/
 .mypy_cache/
 
-# Coverage
+# Coverage & local test artifacts
 coverage/
+.playwright-mcp/
 
 # Local media, model weights & temp data
 /data/local/

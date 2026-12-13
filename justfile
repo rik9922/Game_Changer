@@ -24,9 +24,9 @@ test:
     pnpm test
 
 test-py:
-    ruff check services/vision_worker tests/python
-    ruff format --check services/vision_worker tests/python
-    PATH="$HOME/.local/bin:$PATH" pyright
+    .venv/bin/ruff check services/vision_worker tests/python
+    .venv/bin/ruff format --check services/vision_worker tests/python
+    .venv/bin/pyright
     .venv/bin/pytest
 
 db-migrate:

@@ -33,7 +33,16 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
 
-      - name: Install dependencies
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Provision Python worker runtime for API integration tests
+        run: uv sync --locked --no-dev
+
+      - name: Install Node dependencies (frozen lockfile + allowBuilds policy)
         run: pnpm install --frozen-lockfile
 
       - name: Lint and format check
@@ -42,10 +51,22 @@ jobs:
       - name: Build and typecheck
         run: pnpm build && pnpm typecheck
 
-      - name: Run TS/API/Web tests
+      - name: Verify SQL migrations on Postgres 17
+        env:
+          DATABASE_URL: postgres://ritik@127.0.0.1:5432/camera_intel_test
+        run: |
+          SESSION_SECRET="$(node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('hex'))")"
+          export SESSION_SECRET
+          pnpm db:migrate
+          pnpm db:status
+
+      - name: Run TS/Contracts/Web/API tests
         env:
           TEST_DATABASE_URL: postgres://ritik@127.0.0.1:5432/camera_intel_test
         run: pnpm test
+
+      - name: Production dependency CVE audit (npm)
+        run: pnpm audit --prod
 
   python-and-security:
     runs-on: ubuntu-latest
@@ -57,19 +78,27 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
 
-      - name: Install Python dev tools and test dependencies
+      - name: Sync locked Python runtime & dev dependencies
+        run: uv sync --locked --dev
+
+      - name: Ruff lint & format check (worker + tests)
         run: |
-          uv venv .venv
-          uv pip install --python .venv/bin/python pytest pytest-cov hypothesis ruff
+          .venv/bin/ruff check services/vision_worker tests/python
+          .venv/bin/ruff format --check services/vision_worker tests/python
 
-      - name: Ruff lint & format check
-        run: |
-          .venv/bin/ruff check tests/python
-          .venv/bin/ruff format --check tests/python
+      - name: Pyright static type check
+        run: .venv/bin/pyright
 
-      - name: Run Python tests
+      - name: Run Python test suite
         run: .venv/bin/pytest
+
+      - name: Python SAST & dependency CVE checks (bandit + pip-audit)
+        run: |
+          .venv/bin/bandit -r services/vision_worker -ll -q
+          .venv/bin/pip-audit --local
 
       - name: Secret scan (gitleaks)
         uses: gitleaks/gitleaks-action@v2
