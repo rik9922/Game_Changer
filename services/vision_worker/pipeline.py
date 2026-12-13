@@ -818,7 +818,7 @@ def execute_declarative_pipeline(
     }
     if state.classification is not None:
         payload["classification"] = state.classification
-    if state.detections:
+    if state.detections or any(s.kind == "onnx_detector" for s in stages):
         payload["detected_count"] = len(state.detections)
         payload["detections"] = state.detections
     if state.segmentation is not None:

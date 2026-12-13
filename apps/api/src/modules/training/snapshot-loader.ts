@@ -359,14 +359,35 @@ export async function reconstructAndValidateSnapshotForTraining(input: {
           `Segmentation sample '${sample.assetId}' has zero valid labeled polygons or masks`
         );
       }
-      spatialTargets = {
-        instances: instances.map((inst) => ({
+      const resolvedInstances: Array<{
+        label: string;
+        polygons: number[][][];
+        mask_path?: string;
+      }> = [];
+      for (const inst of instances) {
+        let maskPath: string | undefined;
+        if (inst.mask_storage_key) {
+          try {
+            maskPath = input.resolveMediaPath(inst.mask_storage_key);
+          } catch {
+            throw new AppError(
+              422,
+              'INVALID_ANNOTATION_PAYLOAD',
+              `Segmentation sample '${sample.assetId}' has unsafe mask_storage_key '${inst.mask_storage_key}'`
+            );
+          }
+          if (input.verifyDiskAssetSha256) {
+            await input.verifyDiskAssetSha256(inst.mask_storage_key);
+          }
+        }
+        resolvedInstances.push({
           label: inst.label,
           polygons: inst.polygons,
-          ...(inst.mask_storage_key
-            ? { mask_path: input.resolveMediaPath(inst.mask_storage_key) }
-            : {})
-        }))
+          ...(maskPath ? { mask_path: maskPath } : {})
+        });
+      }
+      spatialTargets = {
+        instances: resolvedInstances
       };
     }
 

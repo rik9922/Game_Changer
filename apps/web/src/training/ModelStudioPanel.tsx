@@ -62,6 +62,9 @@ export function ModelStudioPanel({ projectId, userRole, view = 'all' }: ModelStu
   const [batchSizeInput, setBatchSizeInput] = useState('32');
   const [maxRuntimeInput, setMaxRuntimeInput] = useState('300');
   const [pretrainedWeightsPath, setPretrainedWeightsPath] = useState('');
+  const [confThresholdInput, setConfThresholdInput] = useState('0.25');
+  const [nmsIouInput, setNmsIouInput] = useState('0.45');
+  const [maskThresholdInput, setMaskThresholdInput] = useState('0.45');
 
   const [jobs, setJobs] = useState<TrainingJob[]>([]);
   const [models, setModels] = useState<TrainedModelSummary[]>([]);
@@ -142,6 +145,31 @@ export function ModelStudioPanel({ projectId, userRole, view = 'all' }: ModelStu
           batch_size: Math.max(1, Math.min(256, Number(batchSizeInput) || 32)),
           ...(architecture === 'pretrained_mobilenet_v3_small_onnx' && pretrainedWeightsPath.trim()
             ? { pretrained_weights_path: pretrainedWeightsPath.trim() }
+            : {}),
+          ...(architecture === 'compact_grid_detector_onnx'
+            ? {
+                confidence_threshold: Math.max(
+                  0.01,
+                  Math.min(0.99, Number(confThresholdInput) || 0.25)
+                ),
+                nms_iou_threshold: Math.max(0.05, Math.min(0.95, Number(nmsIouInput) || 0.45))
+              }
+            : {}),
+          ...(architecture === 'compact_unet_instance_seg_onnx'
+            ? {
+                mask_threshold: Math.max(0.05, Math.min(0.95, Number(maskThresholdInput) || 0.45))
+              }
+            : {}),
+          ...(architecture === 'compact_grid_detector_onnx'
+            ? {
+                confidence_threshold: Math.max(0.01, Math.min(0.99, Number(confThresholdInput) || 0.25)),
+                nms_iou_threshold: Math.max(0.05, Math.min(0.95, Number(nmsIouInput) || 0.45))
+              }
+            : {}),
+          ...(architecture === 'compact_unet_instance_seg_onnx'
+            ? {
+                mask_threshold: Math.max(0.05, Math.min(0.95, Number(maskThresholdInput) || 0.45))
+              }
             : {})
         },
         resource_budget: {
@@ -642,6 +670,48 @@ export function ModelStudioPanel({ projectId, userRole, view = 'all' }: ModelStu
                       placeholder="/path/to/mobilenet_v3_small.pth (no auto-download)"
                       value={pretrainedWeightsPath}
                       onChange={(e) => setPretrainedWeightsPath(e.target.value)}
+                    />
+                  </div>
+                )}
+                {architecture === 'compact_grid_detector_onnx' && (
+                  <>
+                    <div className="ml-field">
+                      <label htmlFor={`${uid}-det-conf`}>Confidence Threshold</label>
+                      <input
+                        id={`${uid}-det-conf`}
+                        type="number"
+                        step="0.05"
+                        min={0.01}
+                        max={0.99}
+                        value={confThresholdInput}
+                        onChange={(e) => setConfThresholdInput(e.target.value)}
+                      />
+                    </div>
+                    <div className="ml-field">
+                      <label htmlFor={`${uid}-det-iou`}>NMS IoU Threshold</label>
+                      <input
+                        id={`${uid}-det-iou`}
+                        type="number"
+                        step="0.05"
+                        min={0.05}
+                        max={0.95}
+                        value={nmsIouInput}
+                        onChange={(e) => setNmsIouInput(e.target.value)}
+                      />
+                    </div>
+                  </>
+                )}
+                {architecture === 'compact_unet_instance_seg_onnx' && (
+                  <div className="ml-field">
+                    <label htmlFor={`${uid}-seg-mask`}>Mask Threshold</label>
+                    <input
+                      id={`${uid}-seg-mask`}
+                      type="number"
+                      step="0.05"
+                      min={0.05}
+                      max={0.95}
+                      value={maskThresholdInput}
+                      onChange={(e) => setMaskThresholdInput(e.target.value)}
                     />
                   </div>
                 )}
