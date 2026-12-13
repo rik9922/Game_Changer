@@ -7,6 +7,7 @@ import type {
   DatasetVersionDetailResponse,
   MediaAcquisitionGroup,
   MediaAsset,
+  PilotDatasetReadinessReport,
   TrainingAuthorization,
   TrainingAuthorizationResolution,
   TrainingDataset,
@@ -29,8 +30,10 @@ import {
   createTrainingAuthorization,
   createTrainingDataset,
   exportDatasetVersionCoco,
+  getAssetPilotMetadata,
   getAssetTrainingStatus,
   getDatasetVersionDetail,
+  getProjectPilotReadiness,
   grabCutAnnotationAssist,
   importCocoAnnotations,
   listDatasetVersions,
@@ -38,7 +41,7 @@ import {
   listProjectTrainingAuthorizations,
   publishDatasetVersion,
   resolveNearDuplicateReview,
-  upsertAssetAcquisitionGroup,
+  updateAssetPilotMetadata,
   verifyAssetAnnotation,
   withdrawTrainingAuthorization
 } from '../lib/api.js';
@@ -205,6 +208,10 @@ export function DatasetsCurationPanel({
   const [authSourceRef, setAuthSourceRef] = useState('sop-qc-2026-v1');
   const [annotationLabel, setAnnotationLabel] = useState('quartz');
   const [specimenId, setSpecimenId] = useState('');
+  const [pilotBatchId, setPilotBatchId] = useState('');
+  const [pilotProtocolId, setPilotProtocolId] = useState('p33.particle_tray.v1');
+  const [pilotReuseBasis, setPilotReuseBasis] = useState('');
+  const [pilotReadiness, setPilotReadiness] = useState<PilotDatasetReadinessReport | null>(null);
   const [datasetName, setDatasetName] = useState('');
   const [problemType, setProblemType] = useState<DatasetProblemType>('detection');
   const [withdrawReason, setWithdrawReason] = useState('Consent revoked by custodian');
@@ -229,12 +236,14 @@ export function DatasetsCurationPanel({
 
   const loadProjectData = useCallback(async () => {
     try {
-      const [authList, dsList] = await Promise.all([
+      const [authList, dsList, readiness] = await Promise.all([
         listProjectTrainingAuthorizations(projectId),
-        listProjectDatasets(projectId)
+        listProjectDatasets(projectId),
+        getProjectPilotReadiness(projectId).catch(() => null)
       ]);
       setAuthorizations(authList);
       setDatasets(dsList);
+      setPilotReadiness(readiness);
       setSelectedDatasetId((prev) => {
         if (initialDatasetId && dsList.some((d) => d.id === initialDatasetId)) {
           return initialDatasetId;
@@ -256,9 +265,15 @@ export function DatasetsCurationPanel({
       return;
     }
     try {
-      const info = await getAssetTrainingStatus(assetId);
+      const [info, pilotMeta] = await Promise.all([
+        getAssetTrainingStatus(assetId),
+        getAssetPilotMetadata(assetId).catch(() => null)
+      ]);
       setAssetStatus(info);
       setSpecimenId(info.acquisition_group.specimen_id ?? '');
+      setPilotBatchId(pilotMeta?.batch_id ?? '');
+      setPilotProtocolId(pilotMeta?.acquisition_protocol_id ?? 'p33.particle_tray.v1');
+      setPilotReuseBasis(pilotMeta?.reuse_basis ?? '');
       const hydrated = hydrateSpatialShapes(info.annotations);
       setBoxes(hydrated.boxes);
       setPolygons(hydrated.polygons);
@@ -360,15 +375,20 @@ export function DatasetsCurationPanel({
         payload: { label: annotationLabel.trim() }
       });
       await verifyAssetAnnotation(created.id, 'approved');
-      if (specimenId.trim()) {
-        await upsertAssetAcquisitionGroup(selectedAssetId, {
-          specimen_id: specimenId.trim()
+      if (specimenId.trim() || pilotBatchId.trim() || pilotReuseBasis.trim()) {
+        await updateAssetPilotMetadata(selectedAssetId, {
+          ...(specimenId.trim() ? { specimen_id: specimenId.trim() } : {}),
+          ...(pilotBatchId.trim() ? { batch_id: pilotBatchId.trim() } : {}),
+          ...(pilotProtocolId.trim() ? { acquisition_protocol_id: pilotProtocolId.trim() } : {}),
+          ...(pilotReuseBasis.trim() ? { reuse_basis: pilotReuseBasis.trim() } : {}),
+          data_source: 'local_camera_capture'
         });
       }
       setNotice(
         `Saved & approved classification "${annotationLabel.trim()}" (v${created.current_version})`
       );
       await loadAssetTraining(selectedAssetId);
+      await loadProjectData();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed saving annotation');
     } finally {
@@ -429,15 +449,20 @@ export function DatasetsCurationPanel({
         });
         savedTypes.push(`landmark(${points.length})`);
       }
-      if (specimenId.trim()) {
-        await upsertAssetAcquisitionGroup(selectedAssetId, {
-          specimen_id: specimenId.trim()
+      if (specimenId.trim() || pilotBatchId.trim() || pilotReuseBasis.trim()) {
+        await updateAssetPilotMetadata(selectedAssetId, {
+          ...(specimenId.trim() ? { specimen_id: specimenId.trim() } : {}),
+          ...(pilotBatchId.trim() ? { batch_id: pilotBatchId.trim() } : {}),
+          ...(pilotProtocolId.trim() ? { acquisition_protocol_id: pilotProtocolId.trim() } : {}),
+          ...(pilotReuseBasis.trim() ? { reuse_basis: pilotReuseBasis.trim() } : {}),
+          data_source: 'local_camera_capture'
         });
       }
       setNotice(
         `Staged spatial draft annotation(s): ${savedTypes.join(', ')} (status: draft — human approval required)`
       );
       await loadAssetTraining(selectedAssetId);
+      await loadProjectData();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed saving spatial annotation drafts');
     } finally {
@@ -847,6 +872,38 @@ export function DatasetsCurationPanel({
               source media · reviewed annotations
             </p>
           </Card>
+
+          {pilotReadiness && (
+            <Card padding="compact" data-testid="p33-pilot-readiness-card">
+              <div className="row-between" style={{ marginBottom: 8 }}>
+                <SectionHeading title="P33 Particle Pilot Real-Data Readiness" />
+                <StatusPill
+                  tone={pilotReadiness.status === 'ready_for_validation' ? 'success' : 'warning'}
+                  dot
+                >
+                  {pilotReadiness.status === 'ready_for_validation'
+                    ? 'Ready for P34'
+                    : 'Pending Physical Data'}
+                </StatusPill>
+              </div>
+              <p className="small muted" style={{ margin: '0 0 8px 0' }}>
+                {pilotReadiness.external_dependency_note} Real physical assets:{' '}
+                <strong>{pilotReadiness.summary.real_physical_assets}</strong> ·
+                Synthetic/unclassified:{' '}
+                <strong>{pilotReadiness.summary.synthetic_or_unclassified_assets}</strong> ·
+                Untouched test holdout:{' '}
+                <strong>{pilotReadiness.summary.untouched_test_holdout_real_assets}</strong>
+              </p>
+              <ul className="ml-list small" style={{ margin: 0 }}>
+                {pilotReadiness.checklist.map((item) => (
+                  <li key={item.id}>
+                    <strong>[{item.status.toUpperCase()}]</strong> {item.label} —{' '}
+                    <span className="muted">{item.detail}</span>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
         </div>
       )}
 
@@ -999,6 +1056,38 @@ export function DatasetsCurationPanel({
               source media · reviewed annotations
             </p>
           </Card>
+
+          {pilotReadiness && (
+            <Card padding="compact" data-testid="p33-pilot-readiness-card">
+              <div className="row-between" style={{ marginBottom: 8 }}>
+                <SectionHeading title="P33 Particle Pilot Real-Data Readiness" />
+                <StatusPill
+                  tone={pilotReadiness.status === 'ready_for_validation' ? 'success' : 'warning'}
+                  dot
+                >
+                  {pilotReadiness.status === 'ready_for_validation'
+                    ? 'Ready for P34'
+                    : 'Pending Physical Data'}
+                </StatusPill>
+              </div>
+              <p className="small muted" style={{ margin: '0 0 8px 0' }}>
+                {pilotReadiness.external_dependency_note} Real physical assets:{' '}
+                <strong>{pilotReadiness.summary.real_physical_assets}</strong> ·
+                Synthetic/unclassified:{' '}
+                <strong>{pilotReadiness.summary.synthetic_or_unclassified_assets}</strong> ·
+                Untouched test holdout:{' '}
+                <strong>{pilotReadiness.summary.untouched_test_holdout_real_assets}</strong>
+              </p>
+              <ul className="ml-list small" style={{ margin: 0 }}>
+                {pilotReadiness.checklist.map((item) => (
+                  <li key={item.id}>
+                    <strong>[{item.status.toUpperCase()}]</strong> {item.label} —{' '}
+                    <span className="muted">{item.detail}</span>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
         </div>
       )}
 
@@ -1124,6 +1213,34 @@ export function DatasetsCurationPanel({
                       type="text"
                       value={specimenId}
                       onChange={(e) => setSpecimenId(e.target.value)}
+                    />
+                  </div>
+                  <div className="ml-field">
+                    <label htmlFor={`${uid}-batch`}>Batch ID (optional)</label>
+                    <input
+                      id={`${uid}-batch`}
+                      type="text"
+                      value={pilotBatchId}
+                      onChange={(e) => setPilotBatchId(e.target.value)}
+                    />
+                  </div>
+                  <div className="ml-field">
+                    <label htmlFor={`${uid}-protocol`}>Acquisition Protocol ID</label>
+                    <input
+                      id={`${uid}-protocol`}
+                      type="text"
+                      value={pilotProtocolId}
+                      onChange={(e) => setPilotProtocolId(e.target.value)}
+                    />
+                  </div>
+                  <div className="ml-field">
+                    <label htmlFor={`${uid}-reuse`}>Reuse Basis</label>
+                    <input
+                      id={`${uid}-reuse`}
+                      type="text"
+                      placeholder="internal_qc_consent"
+                      value={pilotReuseBasis}
+                      onChange={(e) => setPilotReuseBasis(e.target.value)}
                     />
                   </div>
                 </div>

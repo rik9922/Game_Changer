@@ -77,6 +77,7 @@ import {
   OpenCvGrabCutAssistResponseSchema,
   PairingSessionResponseSchema,
   PatchAnnotationRequestSchema,
+  PilotDatasetReadinessReportSchema,
   QualityAssessmentSchema,
   QualityProfileSchema,
   RegisterModelArtifactRequestSchema,
@@ -111,6 +112,7 @@ import {
   TrainingJobSchema,
   TrainingRunSchema,
   TransferProgressEventSchema,
+  UpdateAssetPilotMetadataRequestSchema,
   UpdateRetentionRequestSchema,
   UpdateTaskPackStatusRequestSchema,
   UpdateWorkspaceMemberRoleRequestSchema,
@@ -1965,6 +1967,56 @@ describe('api-contracts TypeBox schemas', () => {
         source_origin: 'model_prediction',
         verification_status: 'draft',
         disclaimer: 'GrabCut suggestion requires human verification.'
+      })
+    ).toBe(true);
+  });
+
+  it('validates P33 pilot metadata and real-data readiness schemas', () => {
+    expect(
+      Value.Check(UpdateAssetPilotMetadataRequestSchema, {
+        specimen_id: 'SPEC-001',
+        batch_id: 'BATCH-2026-01',
+        acquisition_protocol_id: 'p33.particle_tray.v1',
+        data_source: 'local_camera_capture',
+        reuse_basis: 'owner_qc_consent',
+        is_synthetic_debug: false,
+        physical_reference_record: {
+          reference_method: 'manual_physical_tally',
+          expected_particle_count: 50,
+          expected_foreign_count: 1
+        }
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(PilotDatasetReadinessReportSchema, {
+        project_id: 'prj_1',
+        pilot_domain: 'particle_granular_visual_inspection',
+        protocol_id: 'p33.particle_tray.v1',
+        status: 'incomplete_pending_physical_captures',
+        summary: {
+          total_verified_assets: 0,
+          real_physical_assets: 0,
+          synthetic_or_unclassified_assets: 0,
+          distinct_physical_groups: 0,
+          assets_with_complete_metadata: 0,
+          assets_with_reference_counts: 0,
+          assets_with_quality_pass_or_warn: 0,
+          assets_with_approved_annotations: 0,
+          authorized_assets: 0,
+          published_versions_count: 0,
+          untouched_test_holdout_real_assets: 0
+        },
+        checklist: [
+          {
+            id: 'real_physical_captures',
+            label: 'Real physical tray captures',
+            status: 'blocked_external_input',
+            detail: 'Pending physical acquisition'
+          }
+        ],
+        incomplete_asset_ids: [],
+        external_dependency_note: 'BLOCKED_BY_EXTERNAL_INPUT'
       })
     ).toBe(true);
   });

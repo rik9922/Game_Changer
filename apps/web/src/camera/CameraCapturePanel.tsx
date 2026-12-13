@@ -106,6 +106,14 @@ export function CameraCapturePanel({
   const [selectedResolution, setSelectedResolution] = useState<string>('');
   const [torchOn, setTorchOn] = useState(false);
   const [retentionMode, setRetentionMode] = useState<RetentionMode>('standard');
+  const [pilotSpecimenId, setPilotSpecimenId] = useState<string>('');
+  const [pilotBatchId, setPilotBatchId] = useState<string>('');
+  const [pilotSceneId, setPilotSceneId] = useState<string>('');
+  const [pilotProtocolId, setPilotProtocolId] = useState<string>('p33.particle_tray.v1');
+  const [pilotMaterial, setPilotMaterial] = useState<string>('');
+  const [pilotExpectedParticles, setPilotExpectedParticles] = useState<string>('');
+  const [pilotExpectedForeign, setPilotExpectedForeign] = useState<string>('');
+  const [pilotReuseBasis, setPilotReuseBasis] = useState<string>('');
   const [streamDimensions, setStreamDimensions] = useState<{
     width: number;
     height: number;
@@ -611,13 +619,48 @@ export function CameraCapturePanel({
     const captureFile = new File([pendingCapture.blob], filename, {
       type: pendingCapture.mimeType
     });
+    const buildPilotMetadataFields = (): Record<string, unknown> => {
+      const refParticleNum = Number.parseInt(pilotExpectedParticles, 10);
+      const refForeignNum = Number.parseInt(pilotExpectedForeign, 10);
+      const hasRef =
+        pilotMaterial.trim() ||
+        (!Number.isNaN(refParticleNum) && refParticleNum >= 0) ||
+        (!Number.isNaN(refForeignNum) && refForeignNum >= 0);
+      return {
+        data_source: deviceToken ? 'mobile_paired_capture' : 'local_camera_capture',
+        ...(pilotSpecimenId.trim() ? { specimen_id: pilotSpecimenId.trim() } : {}),
+        ...(pilotBatchId.trim() ? { batch_id: pilotBatchId.trim() } : {}),
+        ...(pilotSceneId.trim() ? { scene_id: pilotSceneId.trim() } : {}),
+        ...(pilotProtocolId.trim() ? { acquisition_protocol_id: pilotProtocolId.trim() } : {}),
+        ...(pilotReuseBasis.trim() ? { reuse_basis: pilotReuseBasis.trim() } : {}),
+        ...(hasRef
+          ? {
+              physical_reference_record: {
+                reference_method:
+                  !Number.isNaN(refForeignNum) && refForeignNum >= 0 && Number.isNaN(refParticleNum)
+                    ? 'seeded_contaminant_count'
+                    : 'manual_physical_tally',
+                ...(pilotMaterial.trim() ? { sample_material: pilotMaterial.trim() } : {}),
+                ...(!Number.isNaN(refParticleNum) && refParticleNum >= 0
+                  ? { expected_particle_count: refParticleNum }
+                  : {}),
+                ...(!Number.isNaN(refForeignNum) && refForeignNum >= 0
+                  ? { expected_foreign_count: refForeignNum }
+                  : {})
+              }
+            }
+          : {})
+      };
+    };
+
     const captureMeta: Record<string, unknown> = {
       source: deviceToken ? 'paired_device_camera' : 'web_camera',
       capture_kind: pendingCapture.kind,
       device_label: activeDeviceLabel || 'unknown',
       facing_mode: facingMode,
       ...(pendingCapture.qualityReport ? { quality_report: pendingCapture.qualityReport } : {}),
-      user_agent: typeof navigator !== 'undefined' ? navigator.userAgent : ''
+      user_agent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
+      ...buildPilotMetadataFields()
     };
 
     try {
@@ -823,9 +866,35 @@ export function CameraCapturePanel({
     let createdUploadId: string | undefined;
     let sessionId: string | undefined;
     const fallbackAt = new Date().toISOString();
-    const fallbackMeta = {
+    const refParticleNum = Number.parseInt(pilotExpectedParticles, 10);
+    const refForeignNum = Number.parseInt(pilotExpectedForeign, 10);
+    const hasRef =
+      pilotMaterial.trim() ||
+      (!Number.isNaN(refParticleNum) && refParticleNum >= 0) ||
+      (!Number.isNaN(refForeignNum) && refForeignNum >= 0);
+    const fallbackMeta: Record<string, unknown> = {
       source: deviceToken ? 'paired_device_file_fallback' : 'file_capture_fallback',
-      user_agent: typeof navigator !== 'undefined' ? navigator.userAgent : ''
+      data_source: deviceToken ? 'mobile_paired_capture' : 'local_file_import',
+      user_agent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
+      ...(pilotSpecimenId.trim() ? { specimen_id: pilotSpecimenId.trim() } : {}),
+      ...(pilotBatchId.trim() ? { batch_id: pilotBatchId.trim() } : {}),
+      ...(pilotSceneId.trim() ? { scene_id: pilotSceneId.trim() } : {}),
+      ...(pilotProtocolId.trim() ? { acquisition_protocol_id: pilotProtocolId.trim() } : {}),
+      ...(pilotReuseBasis.trim() ? { reuse_basis: pilotReuseBasis.trim() } : {}),
+      ...(hasRef
+        ? {
+            physical_reference_record: {
+              reference_method: 'manual_physical_tally',
+              ...(pilotMaterial.trim() ? { sample_material: pilotMaterial.trim() } : {}),
+              ...(!Number.isNaN(refParticleNum) && refParticleNum >= 0
+                ? { expected_particle_count: refParticleNum }
+                : {}),
+              ...(!Number.isNaN(refForeignNum) && refForeignNum >= 0
+                ? { expected_foreign_count: refForeignNum }
+                : {})
+            }
+          }
+        : {})
     };
 
     try {
@@ -1378,6 +1447,105 @@ export function CameraCapturePanel({
                 Blur, exposure clipping, and resolution checks run automatically on capture.
               </p>
             )}
+
+            <details style={{ marginTop: 4 }} data-testid="p33-capture-metadata-details">
+              <summary className="small" style={{ cursor: 'pointer', fontWeight: 600 }}>
+                Pilot Acquisition Metadata (P33)
+              </summary>
+              <div className="stack" style={{ marginTop: 8, gap: 8 }}>
+                <div className="camera-select-group">
+                  <label htmlFor={`${deviceSelectId}-specimen`}>Specimen ID</label>
+                  <input
+                    id={`${deviceSelectId}-specimen`}
+                    type="text"
+                    placeholder="e.g. SPEC-001"
+                    value={pilotSpecimenId}
+                    onChange={(e) => setPilotSpecimenId(e.target.value)}
+                    disabled={saving}
+                  />
+                </div>
+                <div className="camera-select-group">
+                  <label htmlFor={`${deviceSelectId}-batch`}>Batch ID</label>
+                  <input
+                    id={`${deviceSelectId}-batch`}
+                    type="text"
+                    placeholder="e.g. BATCH-QUARTZ-01"
+                    value={pilotBatchId}
+                    onChange={(e) => setPilotBatchId(e.target.value)}
+                    disabled={saving}
+                  />
+                </div>
+                <div className="camera-select-group">
+                  <label htmlFor={`${deviceSelectId}-scene`}>Scene / Rig ID</label>
+                  <input
+                    id={`${deviceSelectId}-scene`}
+                    type="text"
+                    placeholder="e.g. BENCH-A-DIFFUSED"
+                    value={pilotSceneId}
+                    onChange={(e) => setPilotSceneId(e.target.value)}
+                    disabled={saving}
+                  />
+                </div>
+                <div className="camera-select-group">
+                  <label htmlFor={`${deviceSelectId}-protocol`}>Acquisition Protocol</label>
+                  <input
+                    id={`${deviceSelectId}-protocol`}
+                    type="text"
+                    value={pilotProtocolId}
+                    onChange={(e) => setPilotProtocolId(e.target.value)}
+                    disabled={saving}
+                  />
+                </div>
+                <div className="camera-select-group">
+                  <label htmlFor={`${deviceSelectId}-material`}>Sample Material (optional)</label>
+                  <input
+                    id={`${deviceSelectId}-material`}
+                    type="text"
+                    placeholder="e.g. washed coarse quartz sand"
+                    value={pilotMaterial}
+                    onChange={(e) => setPilotMaterial(e.target.value)}
+                    disabled={saving}
+                  />
+                </div>
+                <div className="row-between" style={{ gap: 8 }}>
+                  <div className="camera-select-group" style={{ flex: 1 }}>
+                    <label htmlFor={`${deviceSelectId}-ref-particles`}>Ref particles</label>
+                    <input
+                      id={`${deviceSelectId}-ref-particles`}
+                      type="number"
+                      min={0}
+                      placeholder="count"
+                      value={pilotExpectedParticles}
+                      onChange={(e) => setPilotExpectedParticles(e.target.value)}
+                      disabled={saving}
+                    />
+                  </div>
+                  <div className="camera-select-group" style={{ flex: 1 }}>
+                    <label htmlFor={`${deviceSelectId}-ref-foreign`}>Ref foreign</label>
+                    <input
+                      id={`${deviceSelectId}-ref-foreign`}
+                      type="number"
+                      min={0}
+                      placeholder="count"
+                      value={pilotExpectedForeign}
+                      onChange={(e) => setPilotExpectedForeign(e.target.value)}
+                      disabled={saving}
+                    />
+                  </div>
+                </div>
+                <div className="camera-select-group">
+                  <label htmlFor={`${deviceSelectId}-reuse`}>Permission / Reuse Basis</label>
+                  <input
+                    id={`${deviceSelectId}-reuse`}
+                    type="text"
+                    placeholder="e.g. internal_qc_consent"
+                    value={pilotReuseBasis}
+                    onChange={(e) => setPilotReuseBasis(e.target.value)}
+                    disabled={saving}
+                  />
+                </div>
+              </div>
+            </details>
 
             <div className={emphasizeFallback ? 'fallback-box emphasized' : 'fallback-box'}>
               <label htmlFor={fallbackInputId}>Fallback Native Camera / Media File Picker</label>

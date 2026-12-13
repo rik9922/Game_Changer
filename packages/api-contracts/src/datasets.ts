@@ -182,6 +182,7 @@ export type MediaAcquisitionGroup = Static<typeof MediaAcquisitionGroupSchema>;
 
 export const UpsertAcquisitionGroupRequestSchema = Type.Object({
   specimen_id: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+  batch_id: Type.Optional(Type.Union([Type.String(), Type.Null()])),
   scene_id: Type.Optional(Type.Union([Type.String(), Type.Null()])),
   site_id: Type.Optional(Type.Union([Type.String(), Type.Null()])),
   acquisition_group_key: Type.Optional(Type.String({ minLength: 1 })),
@@ -464,3 +465,107 @@ export const OpenCvGrabCutAssistResponseSchema = Type.Object({
   disclaimer: Type.String()
 });
 export type OpenCvGrabCutAssistResponse = Static<typeof OpenCvGrabCutAssistResponseSchema>;
+
+export const PilotDataSourceSchema = Type.Union([
+  Type.Literal('local_camera_capture'),
+  Type.Literal('mobile_paired_capture'),
+  Type.Literal('local_file_import'),
+  Type.Literal('verified_external_dataset')
+]);
+export type PilotDataSource = Static<typeof PilotDataSourceSchema>;
+
+export const PhysicalReferenceRecordSchema = Type.Object({
+  reference_method: Type.Union([
+    Type.Literal('manual_physical_tally'),
+    Type.Literal('seeded_contaminant_count'),
+    Type.Literal('calibrated_reference_instrument'),
+    Type.Literal('unrecorded')
+  ]),
+  expected_particle_count: Type.Optional(Type.Union([Type.Integer({ minimum: 0 }), Type.Null()])),
+  expected_foreign_count: Type.Optional(Type.Union([Type.Integer({ minimum: 0 }), Type.Null()])),
+  sample_material: Type.Optional(Type.String({ maxLength: 200 })),
+  foreign_object_class: Type.Optional(Type.String({ maxLength: 200 })),
+  reference_notes: Type.Optional(Type.String({ maxLength: 1000 }))
+});
+export type PhysicalReferenceRecord = Static<typeof PhysicalReferenceRecordSchema>;
+
+export const UpdateAssetPilotMetadataRequestSchema = Type.Object({
+  specimen_id: Type.Optional(
+    Type.Union([Type.String({ minLength: 1, maxLength: 160 }), Type.Null()])
+  ),
+  batch_id: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 160 }), Type.Null()])),
+  scene_id: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 160 }), Type.Null()])),
+  acquisition_protocol_id: Type.Optional(
+    Type.Union([Type.String({ minLength: 1, maxLength: 160 }), Type.Null()])
+  ),
+  physical_reference_record: Type.Optional(
+    Type.Union([PhysicalReferenceRecordSchema, Type.Null()])
+  ),
+  data_source: Type.Optional(Type.Union([PilotDataSourceSchema, Type.Null()])),
+  reuse_basis: Type.Optional(
+    Type.Union([Type.String({ minLength: 1, maxLength: 300 }), Type.Null()])
+  ),
+  is_synthetic_debug: Type.Optional(Type.Boolean())
+});
+export type UpdateAssetPilotMetadataRequest = Static<typeof UpdateAssetPilotMetadataRequestSchema>;
+
+export const AssetPilotMetadataResponseSchema = Type.Object({
+  asset_id: Type.String(),
+  specimen_id: Type.Union([Type.String(), Type.Null()]),
+  batch_id: Type.Union([Type.String(), Type.Null()]),
+  scene_id: Type.Union([Type.String(), Type.Null()]),
+  capture_session_id: Type.Union([Type.String(), Type.Null()]),
+  device_id: Type.Union([Type.String(), Type.Null()]),
+  acquisition_protocol_id: Type.Union([Type.String(), Type.Null()]),
+  physical_reference_record: Type.Union([PhysicalReferenceRecordSchema, Type.Null()]),
+  data_source: Type.Union([PilotDataSourceSchema, Type.Null()]),
+  reuse_basis: Type.Union([Type.String(), Type.Null()]),
+  is_synthetic_debug: Type.Boolean(),
+  capture_quality_status: Type.Union([
+    Type.Literal('pass'),
+    Type.Literal('warn'),
+    Type.Literal('fail'),
+    Type.Literal('unassessed')
+  ]),
+  acquisition_group: MediaAcquisitionGroupSchema
+});
+export type AssetPilotMetadataResponse = Static<typeof AssetPilotMetadataResponseSchema>;
+
+export const PilotReadinessChecklistItemSchema = Type.Object({
+  id: Type.String(),
+  label: Type.String(),
+  status: Type.Union([
+    Type.Literal('pass'),
+    Type.Literal('fail'),
+    Type.Literal('blocked_external_input')
+  ]),
+  detail: Type.String()
+});
+export type PilotReadinessChecklistItem = Static<typeof PilotReadinessChecklistItemSchema>;
+
+export const PilotDatasetReadinessReportSchema = Type.Object({
+  project_id: Type.String(),
+  pilot_domain: Type.Literal('particle_granular_visual_inspection'),
+  protocol_id: Type.Literal('p33.particle_tray.v1'),
+  status: Type.Union([
+    Type.Literal('incomplete_pending_physical_captures'),
+    Type.Literal('ready_for_validation')
+  ]),
+  summary: Type.Object({
+    total_verified_assets: Type.Integer({ minimum: 0 }),
+    real_physical_assets: Type.Integer({ minimum: 0 }),
+    synthetic_or_unclassified_assets: Type.Integer({ minimum: 0 }),
+    distinct_physical_groups: Type.Integer({ minimum: 0 }),
+    assets_with_complete_metadata: Type.Integer({ minimum: 0 }),
+    assets_with_reference_counts: Type.Integer({ minimum: 0 }),
+    assets_with_quality_pass_or_warn: Type.Integer({ minimum: 0 }),
+    assets_with_approved_annotations: Type.Integer({ minimum: 0 }),
+    authorized_assets: Type.Integer({ minimum: 0 }),
+    published_versions_count: Type.Integer({ minimum: 0 }),
+    untouched_test_holdout_real_assets: Type.Integer({ minimum: 0 })
+  }),
+  checklist: Type.Array(PilotReadinessChecklistItemSchema),
+  incomplete_asset_ids: Type.Array(Type.String()),
+  external_dependency_note: Type.String()
+});
+export type PilotDatasetReadinessReport = Static<typeof PilotDatasetReadinessReportSchema>;

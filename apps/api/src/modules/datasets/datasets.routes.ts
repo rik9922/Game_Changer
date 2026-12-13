@@ -1,5 +1,6 @@
 import {
   AssetAnnotationSchema,
+  AssetPilotMetadataResponseSchema,
   CocoDatasetBundleSchema,
   CocoImportRequestSchema,
   CocoImportResponseSchema,
@@ -12,6 +13,7 @@ import {
   MediaAcquisitionGroupSchema,
   OpenCvGrabCutAssistRequestSchema,
   OpenCvGrabCutAssistResponseSchema,
+  PilotDatasetReadinessReportSchema,
   ResolveNearDuplicateRequestSchema,
   SnapshotIntegrityVerificationSchema,
   TrainingAuthorizationResolutionSchema,
@@ -20,6 +22,7 @@ import {
   TrainingDatasetVersionSchema,
   TrainingEligibilityRecordSchema,
   UpdateAnnotationVerificationRequestSchema,
+  UpdateAssetPilotMetadataRequestSchema,
   UpsertAcquisitionGroupRequestSchema,
   WithdrawTrainingAuthorizationRequestSchema,
   type WorkspaceRole
@@ -348,6 +351,81 @@ export const datasetsRoutes: FastifyPluginAsync<DatasetsRoutesOptions> = async (
         throw new AppError(403, 'FORBIDDEN', 'Viewers cannot update acquisition groups');
       }
       return opts.datasetsService.upsertAcquisitionGroup(asset, request.body, auth.user.id);
+    }
+  );
+
+  app.get(
+    '/api/v1/assets/:assetId/pilot-metadata',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        params: Type.Object({ assetId: Type.String({ minLength: 1 }) }),
+        response: {
+          200: AssetPilotMetadataResponseSchema,
+          401: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { asset } = await requireAssetAccess(opts.db, request.params.assetId, auth.user.id);
+      return opts.datasetsService.getAssetPilotMetadata(asset);
+    }
+  );
+
+  app.put(
+    '/api/v1/assets/:assetId/pilot-metadata',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        params: Type.Object({ assetId: Type.String({ minLength: 1 }) }),
+        body: UpdateAssetPilotMetadataRequestSchema,
+        response: {
+          200: AssetPilotMetadataResponseSchema,
+          400: ErrorEnvelopeSchema,
+          401: ErrorEnvelopeSchema,
+          403: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema,
+          409: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { asset, role } = await requireAssetAccess(
+        opts.db,
+        request.params.assetId,
+        auth.user.id
+      );
+      if (!canCreateProject(role)) {
+        throw new AppError(403, 'FORBIDDEN', 'Viewers cannot update pilot acquisition metadata');
+      }
+      return opts.datasetsService.upsertAssetPilotMetadata(asset, request.body, auth.user.id);
+    }
+  );
+
+  app.get(
+    '/api/v1/projects/:projectId/pilot-readiness',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        params: Type.Object({ projectId: Type.String({ minLength: 1 }) }),
+        response: {
+          200: PilotDatasetReadinessReportSchema,
+          401: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { project } = await requireProjectAccess(
+        opts.db,
+        request.params.projectId,
+        auth.user.id
+      );
+      return opts.datasetsService.evaluatePilotDatasetReadiness(project.workspaceId, project.id);
     }
   );
 

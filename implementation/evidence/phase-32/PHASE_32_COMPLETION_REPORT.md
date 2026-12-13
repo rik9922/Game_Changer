@@ -44,4 +44,5 @@
 ## 4. Known Limitations & Next Phase Dependency
 
 - **Additive & Backward-Compatible:** Zero DB schema regressions (`17` existing migrations unchanged); clean git rollback on `P32` commit(s).
+- **Remote CI Gate (`PASS`):** GitHub Actions CI run [`49085922568`](https://github.com/rik9922/Game_Changer/actions/runs/49085922568) at commit `d757826` passed both `python-and-security` (`38s`) and `node-and-postgres` (`2m43s`).
 - **Scoped Exclusions (`P33`–`P35`):** Physical pilot domain capture/SOP/metadata workflows (`P33`), physical ChArUco/caliper validation (`P34`), and `transfer_mobilenet_onnx` architecture split / bounded runtime budgets (`P35`) remain scoped to their respective upcoming phases.

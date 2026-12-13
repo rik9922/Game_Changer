@@ -7,6 +7,7 @@ import type {
   AnnotationListResponse,
   AnnotationRecord,
   AssetAnnotation,
+  AssetPilotMetadataResponse,
   AssignableWorkspaceRole,
   AuditEvent,
   AuditEventListResponse,
@@ -77,6 +78,7 @@ import type {
   OpenCvGrabCutAssistResponse,
   PairingSessionResponse,
   PatchAnnotationRequest,
+  PilotDatasetReadinessReport,
   Project,
   ProjectListResponse,
   QualityAssessment,
@@ -127,6 +129,8 @@ import type {
   TrainingJob,
   TrainingJobDetailResponse,
   TrustedSigningKey,
+  UpdateAnnotationVerificationRequest,
+  UpdateAssetPilotMetadataRequest,
   UpdateRetentionRequest,
   UpsertAcquisitionGroupRequest,
   UpsertAnnotationDraftRequest,
@@ -1235,6 +1239,36 @@ export async function upsertAssetAcquisitionGroup(
       method: 'PUT',
       body: JSON.stringify(body)
     }
+  );
+  return res.data;
+}
+
+export async function getAssetPilotMetadata(assetId: string): Promise<AssetPilotMetadataResponse> {
+  const res = await requestJson<AssetPilotMetadataResponse>(
+    `/api/v1/assets/${encodeURIComponent(assetId)}/pilot-metadata`
+  );
+  return res.data;
+}
+
+export async function updateAssetPilotMetadata(
+  assetId: string,
+  body: UpdateAssetPilotMetadataRequest
+): Promise<AssetPilotMetadataResponse> {
+  const res = await requestJson<AssetPilotMetadataResponse>(
+    `/api/v1/assets/${encodeURIComponent(assetId)}/pilot-metadata`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(body)
+    }
+  );
+  return res.data;
+}
+
+export async function getProjectPilotReadiness(
+  projectId: string
+): Promise<PilotDatasetReadinessReport> {
+  const res = await requestJson<PilotDatasetReadinessReport>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/pilot-readiness`
   );
   return res.data;
 }

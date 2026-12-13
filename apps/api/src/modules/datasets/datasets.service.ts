@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import type {
   AssetAnnotation,
+  AssetPilotMetadataResponse,
   CocoAnnotation,
   CocoCategory,
   CocoDatasetBundle,
@@ -21,6 +22,10 @@ import type {
   NearDuplicateReview,
   OpenCvGrabCutAssistRequest,
   OpenCvGrabCutAssistResponse,
+  PhysicalReferenceRecord,
+  PilotDataSource,
+  PilotDatasetReadinessReport,
+  PilotReadinessChecklistItem,
   ResolveNearDuplicateRequest,
   SnapshotIntegrityVerification,
   SplitConfig,
@@ -31,6 +36,7 @@ import type {
   TrainingDatasetVersion,
   TrainingEligibilityRecord,
   TrainingEligibilityStatus,
+  UpdateAssetPilotMetadataRequest,
   UpsertAcquisitionGroupRequest,
   WorkspaceRole
 } from '@camera-intel/api-contracts';
@@ -1255,6 +1261,13 @@ export class DatasetsService {
     const existing = await this.getOrInitializeAcquisitionGroup(asset);
 
     const specimenId = input.specimen_id !== undefined ? input.specimen_id : existing.specimen_id;
+    const meta = (asset.metadataJson ?? {}) as Record<string, unknown>;
+    const batchId =
+      input.batch_id !== undefined
+        ? input.batch_id
+        : typeof meta.batch_id === 'string' && meta.batch_id.trim()
+          ? meta.batch_id.trim()
+          : null;
     const sceneId = input.scene_id !== undefined ? input.scene_id : existing.scene_id;
     const siteId = input.site_id !== undefined ? input.site_id : existing.site_id;
 
@@ -1263,6 +1276,9 @@ export class DatasetsService {
     if (!input.acquisition_group_key) {
       if (specimenId) {
         key = `specimen:${specimenId}`;
+        source = input.grouping_source ?? 'specimen';
+      } else if (batchId) {
+        key = `batch:${batchId}`;
         source = input.grouping_source ?? 'specimen';
       } else if (sceneId || siteId) {
         key = `scene:${sceneId ?? siteId}`;
@@ -2804,6 +2820,457 @@ export class DatasetsService {
           await this.recomputeComplianceStatus(tx, ref.dataset_version_id, ref.workspace_id);
         }
       }
+    };
+  }
+
+  private extractPilotMetadataFields(asset: typeof mediaAssets.$inferSelect): {
+    specimenId: string | null;
+    batchId: string | null;
+    sceneId: string | null;
+    protocolId: string | null;
+    physicalReference: PhysicalReferenceRecord | null;
+    dataSource: PilotDataSource | null;
+    reuseBasis: string | null;
+    isSyntheticDebug: boolean;
+    deviceLabel: string | null;
+  } {
+    const meta = (asset.metadataJson ?? {}) as Record<string, unknown>;
+    const strOrNull = (val: unknown): string | null =>
+      typeof val === 'string' && val.trim() ? val.trim() : null;
+
+    const rawRef = meta.physical_reference_record;
+    let physicalReference: PhysicalReferenceRecord | null = null;
+    if (rawRef && typeof rawRef === 'object' && !Array.isArray(rawRef)) {
+      const r = rawRef as Record<string, unknown>;
+      const methodRaw = strOrNull(r.reference_method);
+      const validMethod =
+        methodRaw === 'manual_physical_tally' ||
+        methodRaw === 'seeded_contaminant_count' ||
+        methodRaw === 'calibrated_reference_instrument' ||
+        methodRaw === 'unrecorded'
+          ? methodRaw
+          : 'unrecorded';
+      physicalReference = {
+        reference_method: validMethod,
+        ...(typeof r.expected_particle_count === 'number'
+          ? { expected_particle_count: Math.max(0, Math.floor(r.expected_particle_count)) }
+          : r.expected_particle_count === null
+            ? { expected_particle_count: null }
+            : {}),
+        ...(typeof r.expected_foreign_count === 'number'
+          ? { expected_foreign_count: Math.max(0, Math.floor(r.expected_foreign_count)) }
+          : r.expected_foreign_count === null
+            ? { expected_foreign_count: null }
+            : {}),
+        ...(strOrNull(r.sample_material) ? { sample_material: strOrNull(r.sample_material)! } : {}),
+        ...(strOrNull(r.foreign_object_class)
+          ? { foreign_object_class: strOrNull(r.foreign_object_class)! }
+          : {}),
+        ...(strOrNull(r.reference_notes) ? { reference_notes: strOrNull(r.reference_notes)! } : {})
+      };
+    }
+
+    const dsRaw = strOrNull(meta.data_source);
+    const dataSource: PilotDataSource | null =
+      dsRaw === 'local_camera_capture' ||
+      dsRaw === 'mobile_paired_capture' ||
+      dsRaw === 'local_file_import' ||
+      dsRaw === 'verified_external_dataset'
+        ? dsRaw
+        : null;
+
+    return {
+      specimenId: strOrNull(meta.specimen_id),
+      batchId: strOrNull(meta.batch_id),
+      sceneId: strOrNull(meta.scene_id),
+      protocolId: strOrNull(meta.acquisition_protocol_id),
+      physicalReference,
+      dataSource,
+      reuseBasis: strOrNull(meta.reuse_basis),
+      isSyntheticDebug: Boolean(meta.is_synthetic_debug),
+      deviceLabel: strOrNull(meta.device_label)
+    };
+  }
+
+  async getAssetPilotMetadata(
+    asset: typeof mediaAssets.$inferSelect
+  ): Promise<AssetPilotMetadataResponse> {
+    const group = await this.getOrInitializeAcquisitionGroup(asset);
+    const extracted = this.extractPilotMetadataFields(asset);
+
+    let deviceId: string | null = extracted.deviceLabel;
+    if (asset.captureSessionId) {
+      const capRows = await this.db
+        .select({ deviceId: captureSessions.deviceId })
+        .from(captureSessions)
+        .where(eq(captureSessions.id, asset.captureSessionId))
+        .limit(1);
+      deviceId = capRows[0]?.deviceId ?? deviceId;
+    }
+
+    const qaRows = await this.db
+      .select({ verdict: qualityAssessments.verdict })
+      .from(qualityAssessments)
+      .where(eq(qualityAssessments.assetId, asset.id))
+      .orderBy(desc(qualityAssessments.createdAt))
+      .limit(1);
+    const verdictRaw = qaRows[0]?.verdict;
+    const qualityStatus: AssetPilotMetadataResponse['capture_quality_status'] =
+      verdictRaw === 'pass' || verdictRaw === 'warn' || verdictRaw === 'fail'
+        ? verdictRaw
+        : 'unassessed';
+
+    return {
+      asset_id: asset.id,
+      specimen_id: extracted.specimenId ?? group.specimen_id,
+      batch_id: extracted.batchId,
+      scene_id: extracted.sceneId ?? group.scene_id,
+      capture_session_id: asset.captureSessionId,
+      device_id: deviceId,
+      acquisition_protocol_id: extracted.protocolId,
+      physical_reference_record: extracted.physicalReference,
+      data_source: extracted.dataSource,
+      reuse_basis: extracted.reuseBasis,
+      is_synthetic_debug: extracted.isSyntheticDebug,
+      capture_quality_status: qualityStatus,
+      acquisition_group: group
+    };
+  }
+
+  async upsertAssetPilotMetadata(
+    asset: typeof mediaAssets.$inferSelect,
+    input: UpdateAssetPilotMetadataRequest,
+    actorUserId: string
+  ): Promise<AssetPilotMetadataResponse> {
+    this.assertVerifiedOriginalReady(asset);
+    const draftMeta: Record<string, unknown> = { ...(asset.metadataJson ?? {}) };
+
+    const assignOrClear = (key: string, value: string | null | undefined) => {
+      if (value === undefined) return;
+      if (value === null || !value.trim()) {
+        draftMeta[key] = undefined;
+      } else {
+        draftMeta[key] = value.trim();
+      }
+    };
+
+    assignOrClear('specimen_id', input.specimen_id);
+    assignOrClear('batch_id', input.batch_id);
+    assignOrClear('scene_id', input.scene_id);
+    assignOrClear('acquisition_protocol_id', input.acquisition_protocol_id);
+    assignOrClear('reuse_basis', input.reuse_basis);
+
+    if (input.data_source !== undefined) {
+      draftMeta.data_source = input.data_source === null ? undefined : input.data_source;
+    }
+    if (input.physical_reference_record !== undefined) {
+      draftMeta.physical_reference_record =
+        input.physical_reference_record === null ? undefined : input.physical_reference_record;
+    }
+    if (input.is_synthetic_debug !== undefined) {
+      draftMeta.is_synthetic_debug = input.is_synthetic_debug;
+    }
+    const nextMeta = Object.fromEntries(
+      Object.entries(draftMeta).filter(([, value]) => value !== undefined)
+    );
+
+    const updatedAsset = await this.db.transaction(async (tx) => {
+      const [saved] = await tx
+        .update(mediaAssets)
+        .set({ metadataJson: nextMeta })
+        .where(eq(mediaAssets.id, asset.id))
+        .returning();
+
+      await tx.insert(auditEvents).values({
+        id: `aud_${crypto.randomUUID()}`,
+        workspaceId: asset.workspaceId,
+        actorUserId,
+        action: 'media.asset.pilot_metadata_updated',
+        resourceType: 'media_asset',
+        resourceId: asset.id,
+        detailsJson: {
+          specimen_id: nextMeta.specimen_id ?? null,
+          batch_id: nextMeta.batch_id ?? null,
+          acquisition_protocol_id: nextMeta.acquisition_protocol_id ?? null,
+          data_source: nextMeta.data_source ?? null,
+          is_synthetic_debug: Boolean(nextMeta.is_synthetic_debug)
+        }
+      });
+
+      return saved!;
+    });
+
+    await this.upsertAcquisitionGroup(
+      updatedAsset,
+      {
+        ...(input.specimen_id !== undefined ? { specimen_id: input.specimen_id } : {}),
+        ...(input.batch_id !== undefined ? { batch_id: input.batch_id } : {}),
+        ...(input.scene_id !== undefined ? { scene_id: input.scene_id } : {})
+      },
+      actorUserId
+    );
+
+    return this.getAssetPilotMetadata(updatedAsset);
+  }
+
+  async evaluatePilotDatasetReadiness(
+    workspaceId: string,
+    projectId: string
+  ): Promise<PilotDatasetReadinessReport> {
+    const assets = await this.db
+      .select()
+      .from(mediaAssets)
+      .where(
+        and(
+          eq(mediaAssets.workspaceId, workspaceId),
+          eq(mediaAssets.projectId, projectId),
+          eq(mediaAssets.assetKind, 'image'),
+          eq(mediaAssets.state, 'ready')
+        )
+      );
+
+    const verifiedAssets = assets.filter(
+      (a) =>
+        classifyAssetVerification(a) === 'verified' &&
+        a.softDeletedAt === null &&
+        a.purgedAt === null
+    );
+
+    const assetIds = verifiedAssets.map((a) => a.id);
+    const qaRows =
+      assetIds.length > 0
+        ? await this.db
+            .select({ assetId: qualityAssessments.assetId, verdict: qualityAssessments.verdict })
+            .from(qualityAssessments)
+            .where(inArray(qualityAssessments.assetId, assetIds))
+            .orderBy(desc(qualityAssessments.createdAt))
+        : [];
+    const latestQaByAsset = new Map<string, string>();
+    for (const q of qaRows) {
+      if (!latestQaByAsset.has(q.assetId)) latestQaByAsset.set(q.assetId, q.verdict);
+    }
+
+    const annRows =
+      assetIds.length > 0
+        ? await this.db
+            .select({
+              assetId: assetAnnotations.assetId,
+              verificationStatus: assetAnnotations.verificationStatus
+            })
+            .from(assetAnnotations)
+            .where(inArray(assetAnnotations.assetId, assetIds))
+        : [];
+    const approvedAnnAssets = new Set(
+      annRows
+        .filter((a) => a.verificationStatus === 'approved' || a.verificationStatus === 'verified')
+        .map((a) => a.assetId)
+    );
+
+    let realPhysicalAssets = 0;
+    let syntheticOrUnclassified = 0;
+    let completeMetadataCount = 0;
+    let referenceCountAssets = 0;
+    let qualityPassOrWarnCount = 0;
+    let approvedAnnCount = 0;
+    let authorizedCount = 0;
+
+    const realAssetIdSet = new Set<string>();
+    const distinctPhysicalGroups = new Set<string>();
+    const incompleteAssetIds: string[] = [];
+
+    for (const asset of verifiedAssets) {
+      const meta = this.extractPilotMetadataFields(asset);
+      const isRealSource =
+        meta.dataSource === 'local_camera_capture' ||
+        meta.dataSource === 'mobile_paired_capture' ||
+        meta.dataSource === 'local_file_import' ||
+        meta.dataSource === 'verified_external_dataset';
+      const isRealPhysical = !meta.isSyntheticDebug && isRealSource;
+
+      if (!isRealPhysical) {
+        syntheticOrUnclassified += 1;
+        continue;
+      }
+
+      realPhysicalAssets += 1;
+      realAssetIdSet.add(asset.id);
+      const grp = await this.getOrInitializeAcquisitionGroup(asset);
+      distinctPhysicalGroups.add(grp.acquisition_group_key);
+
+      const hasCoreMeta = Boolean(
+        (meta.specimenId || meta.batchId) && meta.protocolId && meta.reuseBasis
+      );
+      if (hasCoreMeta) {
+        completeMetadataCount += 1;
+      } else {
+        incompleteAssetIds.push(asset.id);
+      }
+
+      const hasRefCount =
+        meta.physicalReference !== null &&
+        meta.physicalReference.reference_method !== 'unrecorded' &&
+        (meta.physicalReference.expected_particle_count !== undefined ||
+          meta.physicalReference.expected_foreign_count !== undefined);
+      if (hasRefCount) {
+        referenceCountAssets += 1;
+      }
+
+      const qaVerdict = latestQaByAsset.get(asset.id);
+      if (qaVerdict === 'pass' || qaVerdict === 'warn') {
+        qualityPassOrWarnCount += 1;
+      }
+
+      if (approvedAnnAssets.has(asset.id)) {
+        approvedAnnCount += 1;
+      }
+
+      const authRes = await this.resolveAssetTrainingAuthorization(this.db, asset);
+      if (authRes.authorized && asset.retentionMode !== 'ephemeral') {
+        authorizedCount += 1;
+      }
+    }
+
+    const publishedVersions = await this.db
+      .select({
+        id: trainingDatasetVersions.id
+      })
+      .from(trainingDatasetVersions)
+      .innerJoin(trainingDatasets, eq(trainingDatasets.id, trainingDatasetVersions.datasetId))
+      .where(
+        and(
+          eq(trainingDatasets.workspaceId, workspaceId),
+          eq(trainingDatasets.projectId, projectId),
+          eq(trainingDatasetVersions.status, 'published')
+        )
+      );
+
+    let untouchedTestHoldoutReal = 0;
+    if (publishedVersions.length > 0 && realAssetIdSet.size > 0) {
+      const sampleRows = await this.db
+        .select({
+          assetId: trainingDatasetSamples.assetId,
+          split: trainingDatasetSamples.split
+        })
+        .from(trainingDatasetSamples)
+        .where(
+          and(
+            inArray(
+              trainingDatasetSamples.datasetVersionId,
+              publishedVersions.map((v) => v.id)
+            ),
+            eq(trainingDatasetSamples.split, 'test')
+          )
+        );
+      untouchedTestHoldoutReal = new Set(
+        sampleRows.map((s) => s.assetId).filter((id) => realAssetIdSet.has(id))
+      ).size;
+    }
+
+    const minRealSpecimens = 15;
+    const minHoldoutReal = 3;
+
+    const checklist: PilotReadinessChecklistItem[] = [
+      {
+        id: 'real_physical_captures',
+        label: 'Real physical tray captures (>= 15 distinct physical specimen/batch groups)',
+        status:
+          realPhysicalAssets === 0
+            ? 'blocked_external_input'
+            : distinctPhysicalGroups.size >= minRealSpecimens
+              ? 'pass'
+              : 'fail',
+        detail:
+          realPhysicalAssets === 0
+            ? '0 real physical captures ingested; physical owner sample acquisition required per CAPTURE_SOP.md.'
+            : `${realPhysicalAssets} real captures across ${distinctPhysicalGroups.size}/${minRealSpecimens} distinct groups (${syntheticOrUnclassified} synthetic/unclassified excluded).`
+      },
+      {
+        id: 'acquisition_metadata',
+        label: 'Complete pilot acquisition metadata (specimen/batch ID, protocol ID, reuse basis)',
+        status:
+          realPhysicalAssets === 0
+            ? 'blocked_external_input'
+            : completeMetadataCount === realPhysicalAssets
+              ? 'pass'
+              : 'fail',
+        detail: `${completeMetadataCount}/${realPhysicalAssets} real captures have complete acquisition metadata.`
+      },
+      {
+        id: 'physical_reference_counts',
+        label: 'Physical reference counts recorded (manual tally / seeded count / reference)',
+        status:
+          realPhysicalAssets === 0
+            ? 'blocked_external_input'
+            : referenceCountAssets === realPhysicalAssets
+              ? 'pass'
+              : 'fail',
+        detail: `${referenceCountAssets}/${realPhysicalAssets} real captures carry physical_reference_record ground truth.`
+      },
+      {
+        id: 'quality_and_annotations',
+        label: 'Quality assessed & annotations human-verified/approved',
+        status:
+          realPhysicalAssets === 0
+            ? 'blocked_external_input'
+            : qualityPassOrWarnCount === realPhysicalAssets &&
+                approvedAnnCount === realPhysicalAssets
+              ? 'pass'
+              : 'fail',
+        detail: `Quality pass/warn: ${qualityPassOrWarnCount}/${realPhysicalAssets}; Approved annotations: ${approvedAnnCount}/${realPhysicalAssets}.`
+      },
+      {
+        id: 'training_authorizations',
+        label: 'Explicit training authorizations granted & non-ephemeral',
+        status:
+          realPhysicalAssets === 0
+            ? 'blocked_external_input'
+            : authorizedCount === realPhysicalAssets
+              ? 'pass'
+              : 'fail',
+        detail: `${authorizedCount}/${realPhysicalAssets} real captures carry active training authorization.`
+      },
+      {
+        id: 'published_holdout_snapshot',
+        label:
+          'Published immutable snapshot with untouched physical test holdout (>= 3 real assets)',
+        status:
+          realPhysicalAssets === 0
+            ? 'blocked_external_input'
+            : publishedVersions.length > 0 && untouchedTestHoldoutReal >= minHoldoutReal
+              ? 'pass'
+              : 'fail',
+        detail: `Published versions: ${publishedVersions.length}; untouched test-split real assets: ${untouchedTestHoldoutReal}/${minHoldoutReal}.`
+      }
+    ];
+
+    const allPassed = checklist.every((c) => c.status === 'pass');
+
+    return {
+      project_id: projectId,
+      pilot_domain: 'particle_granular_visual_inspection',
+      protocol_id: 'p33.particle_tray.v1',
+      status: allPassed ? 'ready_for_validation' : 'incomplete_pending_physical_captures',
+      summary: {
+        total_verified_assets: verifiedAssets.length,
+        real_physical_assets: realPhysicalAssets,
+        synthetic_or_unclassified_assets: syntheticOrUnclassified,
+        distinct_physical_groups: distinctPhysicalGroups.size,
+        assets_with_complete_metadata: completeMetadataCount,
+        assets_with_reference_counts: referenceCountAssets,
+        assets_with_quality_pass_or_warn: qualityPassOrWarnCount,
+        assets_with_approved_annotations: approvedAnnCount,
+        authorized_assets: authorizedCount,
+        published_versions_count: publishedVersions.length,
+        untouched_test_holdout_real_assets: untouchedTestHoldoutReal
+      },
+      checklist,
+      incomplete_asset_ids: incompleteAssetIds,
+      external_dependency_note:
+        realPhysicalAssets === 0
+          ? 'BLOCKED_BY_EXTERNAL_INPUT: Owner physical sample selection, tray capture, and reference counting have not yet been performed.'
+          : allPassed
+            ? 'All P33 physical acquisition readiness gates satisfied; proceed to P34 calibration & physical validation.'
+            : 'Real captures present, but one or more P33 readiness criteria are incomplete before P34 validation.'
     };
   }
 }
