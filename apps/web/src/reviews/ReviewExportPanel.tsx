@@ -5,13 +5,29 @@ import type {
   AnnotationRecord,
   ExportArtifact,
   ExportFormat,
+  MediaAsset,
   ResultComparisonResponse,
   ResultProvenanceManifest,
   ReviewDecision,
   ReviewListResponse
 } from '@camera-intel/api-contracts';
+import { Link } from '@tanstack/react-router';
 import { type FormEvent, useCallback, useEffect, useId, useMemo, useState } from 'react';
-import { type CanvasOverlayBox, VisualCanvasViewer } from '../components/VisualCanvasViewer.js';
+import {
+  type CanvasOverlayBox,
+  VisualCanvasViewer,
+  extractResultOverlayBoxes
+} from '../components/VisualCanvasViewer.js';
+import {
+  Button,
+  Card,
+  EmptyState,
+  ErrorAlert,
+  PageHeader,
+  SectionHeading,
+  StatusPill,
+  type StatusTone
+} from '../components/ui/index.js';
 import {
   ApiClientError,
   compareProjectResults,
@@ -30,14 +46,40 @@ import {
 
 export interface ReviewExportPanelProps {
   projectId: string;
+  workspaceName?: string;
   initialResultId?: string;
   canAnnotate: boolean;
   canApprove: boolean;
+  assets: MediaAsset[];
 }
 
 interface SucceededJobOption {
   job: AnalysisJob;
   result: AnalysisResult;
+}
+
+interface QueuePriority {
+  label: 'HIGH' | 'MEDIUM' | 'LOW';
+  tone: StatusTone;
+}
+
+function getQueuePriority(result: AnalysisResult): QueuePriority {
+  if (result.status !== 'complete') {
+    return { label: 'HIGH', tone: 'warning' };
+  }
+  const payload = result.payload as Record<string, unknown>;
+  if (payload.abstained === true) {
+    return { label: 'HIGH', tone: 'warning' };
+  }
+  if (typeof payload.foreign_object_count === 'number' && payload.foreign_object_count > 0) {
+    return { label: 'MEDIUM', tone: 'info' };
+  }
+  return { label: 'LOW', tone: 'neutral' };
+}
+
+function getResultParticleCount(result: AnalysisResult): number | null {
+  const value = (result.payload as Record<string, unknown>).visible_particle_count;
+  return typeof value === 'number' ? value : null;
 }
 
 function getErrorText(err: unknown): string {
@@ -54,62 +96,7 @@ export function extractReviewOverlayBoxes(
   resultPayload: Record<string, unknown> | undefined,
   annotations: AnnotationRecord[]
 ): CanvasOverlayBox[] {
-  const boxes: CanvasOverlayBox[] = [];
-  const items = Array.isArray(resultPayload?.items) ? resultPayload.items : [];
-  for (const item of items) {
-    if (!item || typeof item !== 'object') continue;
-    const itemRec = item as Record<string, unknown>;
-    const regions = Array.isArray(itemRec.regions) ? itemRec.regions : [];
-    regions.forEach((reg, idx) => {
-      if (!reg || typeof reg !== 'object') return;
-      const r = reg as Record<string, unknown>;
-      const bbox = r.bbox_px as Record<string, unknown> | undefined;
-      if (!bbox || typeof bbox.x !== 'number' || typeof bbox.y !== 'number') return;
-      const centroid = r.centroid_px as Record<string, unknown> | undefined;
-      boxes.push({
-        id: `reg_${idx + 1}`,
-        bbox: {
-          x: Number(bbox.x),
-          y: Number(bbox.y),
-          width: Number(bbox.width ?? 10),
-          height: Number(bbox.height ?? 10)
-        },
-        ...(centroid && typeof centroid.x === 'number' && typeof centroid.y === 'number'
-          ? { centroid: { x: Number(centroid.x), y: Number(centroid.y) } }
-          : {}),
-        label:
-          typeof r.area_px === 'number'
-            ? `R${idx + 1} (${Math.round(r.area_px)}px)`
-            : `R${idx + 1}`,
-        tone: 'region'
-      });
-    });
-
-    const instances = Array.isArray(itemRec.instances) ? itemRec.instances : [];
-    for (const inst of instances) {
-      if (!inst || typeof inst !== 'object') continue;
-      const i = inst as Record<string, unknown>;
-      const bbox = i.bbox_px as Record<string, unknown> | undefined;
-      if (!bbox || typeof bbox.x !== 'number' || typeof bbox.y !== 'number') continue;
-      const centroid = i.centroid_px as Record<string, unknown> | undefined;
-      const classLabel = typeof i.class_label === 'string' ? i.class_label : 'granular_particle';
-      const instId = typeof i.instance_id === 'string' ? i.instance_id : `pt_${boxes.length + 1}`;
-      boxes.push({
-        id: instId,
-        bbox: {
-          x: Number(bbox.x),
-          y: Number(bbox.y),
-          width: Number(bbox.width ?? 10),
-          height: Number(bbox.height ?? 10)
-        },
-        ...(centroid && typeof centroid.x === 'number' && typeof centroid.y === 'number'
-          ? { centroid: { x: Number(centroid.x), y: Number(centroid.y) } }
-          : {}),
-        label: `${instId} · ${classLabel}`,
-        tone: classLabel === 'foreign_object' ? 'foreign' : 'particle'
-      });
-    }
-  }
+  const boxes = extractResultOverlayBoxes(resultPayload);
 
   for (const ann of annotations) {
     const geom = ann.geometry as Record<string, unknown>;
@@ -137,13 +124,15 @@ export function extractReviewOverlayBoxes(
 
 export function ReviewExportPanel({
   projectId,
+  workspaceName,
   initialResultId,
   canAnnotate,
-  canApprove
+  canApprove,
+  assets
 }: ReviewExportPanelProps) {
-  const resultSelectId = useId();
   const annKindId = useId();
   const annBodyId = useId();
+  const reviewNoteId = useId();
   const reviewDecisionId = useId();
   const reviewRationaleId = useId();
   const exportFormatId = useId();
@@ -264,12 +253,24 @@ export function ReviewExportPanel({
   const primaryImageUrl = useMemo(() => {
     const src = provenance?.source_media[0];
     if (!src || !src.mime_type.startsWith('image/')) return null;
+    if (src.verification_status && src.verification_status !== 'verified') return null;
     const derivId = activeOption?.job.input_manifest[0]?.input_derivative_id;
     if (typeof derivId === 'string' && derivId.length > 0) {
       return `/api/v1/assets/${encodeURIComponent(src.media_asset_id)}/derivatives/${encodeURIComponent(derivId)}/content`;
     }
     return `/api/v1/assets/${encodeURIComponent(src.media_asset_id)}/content`;
   }, [provenance, activeOption]);
+
+  const activeAssetId = activeOption?.job.input_manifest[0]?.asset_id;
+  const activeAsset = assets.find((asset) => asset.id === activeAssetId) ?? null;
+  const activeFilename =
+    provenance?.source_media[0]?.original_filename ??
+    activeAsset?.original_filename ??
+    activeOption?.job.id ??
+    'Selected result';
+  const activePriority = activeOption ? getQueuePriority(activeOption.result) : null;
+  const officialStatus = reviewsData?.official_status ?? 'pending_review';
+  const modelPayload = (activeOption?.result.payload ?? {}) as Record<string, unknown>;
 
   async function handleCreateAnnotation(e: FormEvent) {
     e.preventDefault();
@@ -325,6 +326,28 @@ export function ReviewExportPanel({
         rationale: reviewRationale.trim(),
         evidence_refs: [{ result_id: selectedResultId }]
       });
+      setReviewRationale('');
+      setStatusMessage(`Official review #${created.revision} recorded: ${created.decision}.`);
+      await loadSelectedDetails(selectedResultId, redactSensitive);
+    } catch (err) {
+      setError(getErrorText(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleQuickReview(decision: ReviewDecision) {
+    if (!selectedResultId || reviewRationale.trim().length < 3) return;
+    setBusy(true);
+    setError(null);
+    setStatusMessage(null);
+    try {
+      const created = await createResultReview(selectedResultId, {
+        decision,
+        rationale: reviewRationale.trim(),
+        evidence_refs: [{ result_id: selectedResultId }]
+      });
+      setReviewDecision(decision);
       setReviewRationale('');
       setStatusMessage(`Official review #${created.revision} recorded: ${created.decision}.`);
       await loadSelectedDetails(selectedResultId, redactSensitive);
@@ -399,63 +422,226 @@ export function ReviewExportPanel({
   }
 
   return (
-    <section
-      className="card"
+    <div
+      className="cip-page-stack"
       aria-label="Review, Provenance and Export"
       data-testid="review-export-panel"
     >
-      <div className="project-item">
-        <h2>Review, Provenance &amp; Export</h2>
-        <button
-          type="button"
-          className="btn-secondary"
-          disabled={loadingResults}
-          onClick={() => void refreshProjectResults()}
-        >
-          {loadingResults ? 'Refreshing...' : 'Refresh Completed Results'}
-        </button>
-      </div>
+      <PageHeader
+        context={workspaceName ?? 'WORKSPACE'}
+        title="Review queue"
+        subtitle="Human sign-off separates model predictions from approved findings."
+        actions={
+          <div className="row">
+            {activeOption && (
+              <Link
+                to="/projects/$projectId/results/$resultId"
+                params={{ projectId, resultId: activeOption.result.id }}
+                className="cip-btn cip-btn-secondary cip-btn-md"
+              >
+                Result lineage →
+              </Link>
+            )}
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={loadingResults}
+              onClick={() => void refreshProjectResults()}
+            >
+              {loadingResults ? 'Refreshing...' : 'Refresh completed results'}
+            </Button>
+          </div>
+        }
+      />
 
       {error && (
-        <div className="alert error" role="alert" data-testid="review-error">
-          {error}
+        <div data-testid="review-error">
+          <ErrorAlert message={error} />
         </div>
       )}
       {statusMessage && (
-        <p className="muted small" data-testid="review-status-message">
+        <p className="alert success" data-testid="review-status-message">
           {statusMessage}
         </p>
       )}
 
       {options.length === 0 ? (
-        <p className="muted">
-          No completed analysis results in this project yet. Run an analysis job first, then click
-          Refresh Completed Results.
-        </p>
+        <Card>
+          <EmptyState
+            title="No completed results"
+            description="Run an analysis job first, then refresh the queue."
+          />
+        </Card>
       ) : (
         <>
-          <div className="inline-form">
-            <label htmlFor={resultSelectId}>
-              Active Result{' '}
-              <select
-                id={resultSelectId}
-                data-testid="review-result-select"
-                value={selectedResultId}
-                onChange={(e) => setSelectedResultId(e.target.value)}
-              >
-                {options.map((opt) => (
-                  <option key={opt.result.id} value={opt.result.id}>
-                    {opt.job.task_pack_id}@{opt.job.task_pack_version} · {opt.result.id} ·{' '}
-                    {opt.job.id}
-                  </option>
-                ))}
-              </select>
-            </label>
+          <div className="rv-layout">
+            <Card>
+              <SectionHeading
+                title="Items awaiting review"
+                action={<StatusPill tone="warning">{options.length} RESULTS</StatusPill>}
+              />
+              <div className="rv-queue-list" aria-label="Completed analysis results">
+                {options.map((opt) => {
+                  const asset = assets.find(
+                    (item) => item.id === opt.job.input_manifest[0]?.asset_id
+                  );
+                  const priority = getQueuePriority(opt.result);
+                  const count = getResultParticleCount(opt.result);
+                  const isActive = opt.result.id === selectedResultId;
+                  return (
+                    <button
+                      key={opt.result.id}
+                      type="button"
+                      aria-pressed={isActive}
+                      className={`rv-queue-item${isActive ? ' active' : ''}`}
+                      onClick={() => setSelectedResultId(opt.result.id)}
+                    >
+                      <span className="rv-queue-thumb" aria-hidden="true">
+                        {asset &&
+                        asset.state === 'ready' &&
+                        asset.verification_status === 'verified' &&
+                        asset.mime_type.startsWith('image/') ? (
+                          <img
+                            src={`/api/v1/assets/${encodeURIComponent(asset.id)}/content`}
+                            alt=""
+                            loading="lazy"
+                          />
+                        ) : (
+                          <span>{count ?? '—'}</span>
+                        )}
+                      </span>
+                      <span className="rv-queue-main">
+                        <strong>{asset?.original_filename ?? opt.job.task_pack_id}</strong>
+                        <span className="small muted">
+                          {opt.job.task_pack_id} · {opt.result.status} ·{' '}
+                          {count !== null ? `${count} particles` : 'result ready'}
+                        </span>
+                      </span>
+                      <StatusPill tone={priority.tone}>{priority.label}</StatusPill>
+                    </button>
+                  );
+                })}
+              </div>
+            </Card>
+
+            <Card className="rv-focus">
+              {activeOption ? (
+                <>
+                  <div className="rv-focus-head">
+                    <div>
+                      <p className="cip-eyebrow">ACTIVE RESULT</p>
+                      <h2 className="cip-h2">{activeFilename}</h2>
+                      <p className="small muted">
+                        {activeOption.job.task_pack_id}@{activeOption.job.task_pack_version} ·{' '}
+                        <code>{activeOption.result.id}</code>
+                      </p>
+                    </div>
+                    {activePriority && (
+                      <StatusPill tone={activePriority.tone}>{activePriority.label}</StatusPill>
+                    )}
+                  </div>
+
+                  <VisualCanvasViewer
+                    title="Visual Overlay & Inspection Review"
+                    imageUrl={primaryImageUrl}
+                    emptyMessage="Source image preview unavailable for this result."
+                    overlays={canvasOverlays}
+                    pickMode="none"
+                    footerNote={
+                      activeOption
+                        ? `Showing ${canvasOverlays.length} overlay(s) from ${activeOption.job.task_pack_id} (${String(activeOption.result.payload.coordinate_space ?? 'pixel')}).`
+                        : undefined
+                    }
+                  />
+
+                  <div className="rv-model-block">
+                    <p className="cip-eyebrow">MODEL OUTPUT</p>
+                    <div className="rv-model-facts">
+                      <div>
+                        <span className="small muted">Visible particles</span>
+                        <strong>
+                          {getResultParticleCount(activeOption.result) ?? 'Not reported'}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="small muted">Foreign objects</span>
+                        <strong>
+                          {typeof modelPayload.foreign_object_count === 'number'
+                            ? modelPayload.foreign_object_count
+                            : 'Not reported'}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="small muted">Coordinate space</span>
+                        <strong>{String(modelPayload.coordinate_space ?? 'pixel')}</strong>
+                      </div>
+                      <div>
+                        <span className="small muted">Result status</span>
+                        <strong>{activeOption.result.status}</strong>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="rv-human-decision">
+                    <p className="cip-eyebrow">HUMAN-APPROVED RESULT</p>
+                    <div className="rv-human-status">
+                      <strong data-testid="official-review-status">
+                        {officialStatus.replaceAll('_', ' ').toUpperCase()}
+                      </strong>
+                      <span className="small muted">
+                        {reviewsData?.reviews.length ?? 0} recorded decision(s)
+                      </span>
+                    </div>
+                    <label className="rv-note-field" htmlFor={reviewNoteId}>
+                      <span className="small">Reviewer note</span>
+                      <input
+                        id={reviewNoteId}
+                        type="text"
+                        value={reviewRationale}
+                        onChange={(e) => setReviewRationale(e.target.value)}
+                        placeholder="Add the evidence basis for this decision"
+                        data-testid="review-quick-note"
+                      />
+                    </label>
+                    <div className="rv-actions">
+                      {canApprove && (
+                        <Button
+                          type="button"
+                          disabled={busy || reviewRationale.trim().length < 3}
+                          onClick={() => void handleQuickReview('approved')}
+                        >
+                          Approve result
+                        </Button>
+                      )}
+                      {canAnnotate && (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          disabled={busy || reviewRationale.trim().length < 3}
+                          onClick={() => void handleQuickReview('reanalysis_requested')}
+                        >
+                          Request correction
+                        </Button>
+                      )}
+                    </div>
+                    <p className="small muted">
+                      A note of at least 3 characters is required. Decision, actor and timestamp are
+                      recorded and cannot be overwritten.
+                    </p>
+                  </div>
+                </>
+              ) : (
+                <EmptyState
+                  title="Select a result"
+                  description="Choose an item from the review queue to inspect its evidence."
+                />
+              )}
+            </Card>
           </div>
 
           {provenance && (
-            <div className="card" data-testid="provenance-summary">
-              <h3>Cryptographic Provenance</h3>
+            <Card data-testid="provenance-summary">
+              <SectionHeading title="Cryptographic provenance" />
               <p className="small">
                 <strong data-testid="provenance-media-badge">
                   {provenance.all_source_media_verified
@@ -463,10 +649,8 @@ export function ReviewExportPanel({
                     : 'SOURCE MEDIA INTEGRITY WARNING'}
                 </strong>{' '}
                 · Official status:{' '}
-                <strong data-testid="official-review-status">
-                  {reviewsData?.official_status ?? 'pending_review'}
-                </strong>{' '}
-                · Measurements: {provenance.measurement_summary.count} (validated:{' '}
+                <strong>{reviewsData?.official_status ?? 'pending_review'}</strong> · Measurements:{' '}
+                {provenance.measurement_summary.count} (validated:{' '}
                 {provenance.measurement_summary.validated_count})
               </p>
               <p className="muted small">
@@ -487,25 +671,10 @@ export function ReviewExportPanel({
                   </li>
                 ))}
               </ul>
-            </div>
+            </Card>
           )}
 
-          <div style={{ marginTop: '0.75rem' }}>
-            <VisualCanvasViewer
-              title="Visual Overlay & Inspection Review"
-              imageUrl={primaryImageUrl}
-              emptyMessage="Source image preview unavailable for this result."
-              overlays={canvasOverlays}
-              pickMode="none"
-              footerNote={
-                activeOption
-                  ? `Showing ${canvasOverlays.length} overlay(s) from ${activeOption.job.task_pack_id} (${String(activeOption.result.payload.coordinate_space ?? 'pixel')}).`
-                  : undefined
-              }
-            />
-          </div>
-
-          <div className="card" data-testid="annotations-section">
+          <div className="cip-card cip-card-pad-default" data-testid="annotations-section">
             <h3>Annotations ({annotationsList.length})</h3>
             {canAnnotate && (
               <form className="inline-form" onSubmit={(e) => void handleCreateAnnotation(e)}>
@@ -532,7 +701,11 @@ export function ReviewExportPanel({
                     required
                   />
                 </label>
-                <button type="submit" disabled={busy || !annBody.trim()}>
+                <button
+                  type="submit"
+                  className="cip-btn cip-btn-primary cip-btn-sm"
+                  disabled={busy || !annBody.trim()}
+                >
                   Add Annotation
                 </button>
               </form>
@@ -552,7 +725,7 @@ export function ReviewExportPanel({
                     {canAnnotate && (
                       <button
                         type="button"
-                        className="btn-secondary"
+                        className="cip-btn cip-btn-secondary cip-btn-sm"
                         disabled={busy}
                         onClick={() => void handleToggleAnnotationStatus(ann)}
                       >
@@ -565,7 +738,7 @@ export function ReviewExportPanel({
             )}
           </div>
 
-          <div className="card" data-testid="official-reviews-section">
+          <div className="cip-card cip-card-pad-default" data-testid="official-reviews-section">
             <h3>Official Review Decisions ({reviewsData?.reviews.length ?? 0})</h3>
             {canApprove ? (
               <form className="inline-form" onSubmit={(e) => void handleSubmitReview(e)}>
@@ -592,7 +765,11 @@ export function ReviewExportPanel({
                     required
                   />
                 </label>
-                <button type="submit" disabled={busy || reviewRationale.trim().length < 3}>
+                <button
+                  type="submit"
+                  className="cip-btn cip-btn-primary cip-btn-sm"
+                  disabled={busy || reviewRationale.trim().length < 3}
+                >
                   Submit Official Review
                 </button>
               </form>
@@ -619,7 +796,7 @@ export function ReviewExportPanel({
           </div>
 
           {options.length >= 2 && (
-            <div className="card" data-testid="comparison-section">
+            <div className="cip-card cip-card-pad-default" data-testid="comparison-section">
               <h3>Compare Results</h3>
               <div className="inline-form">
                 <label htmlFor={compareRightId}>
@@ -638,7 +815,7 @@ export function ReviewExportPanel({
                 </label>
                 <button
                   type="button"
-                  className="btn-secondary"
+                  className="cip-btn cip-btn-secondary cip-btn-sm"
                   disabled={busy}
                   onClick={() => void handleCompare()}
                 >
@@ -658,7 +835,7 @@ export function ReviewExportPanel({
             </div>
           )}
 
-          <div className="card" data-testid="exports-section">
+          <div className="cip-card cip-card-pad-default" data-testid="exports-section">
             <h3>Verifiable Exports ({exportsList.length})</h3>
             {canAnnotate && (
               <form className="inline-form" onSubmit={(e) => void handleGenerateExport(e)}>
@@ -686,7 +863,11 @@ export function ReviewExportPanel({
                   />{' '}
                   Redact GPS/EXIF &amp; PII
                 </label>
-                <button type="submit" disabled={busy}>
+                <button
+                  type="submit"
+                  className="cip-btn cip-btn-primary cip-btn-sm"
+                  disabled={busy}
+                >
                   Generate Export
                 </button>
               </form>
@@ -704,7 +885,7 @@ export function ReviewExportPanel({
                     </div>
                     <button
                       type="button"
-                      className="btn-secondary"
+                      className="cip-btn cip-btn-secondary cip-btn-sm"
                       data-testid={`download-export-${exp.id}`}
                       disabled={busy}
                       onClick={() => void handleDownload(exp)}
@@ -718,6 +899,6 @@ export function ReviewExportPanel({
           </div>
         </>
       )}
-    </section>
+    </div>
   );
 }

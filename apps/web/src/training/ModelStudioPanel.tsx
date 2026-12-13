@@ -10,6 +10,13 @@ import type {
 } from '@camera-intel/api-contracts';
 import { type FormEvent, useCallback, useEffect, useId, useState } from 'react';
 import {
+  Card,
+  DarkHighlightCard,
+  MetricCard,
+  SectionHeading,
+  StatusPill
+} from '../components/ui/index.js';
+import {
   cancelTrainingJob,
   getTrainedModelDetail,
   listDatasetVersions,
@@ -30,6 +37,7 @@ import {
 interface ModelStudioPanelProps {
   projectId: string;
   userRole: WorkspaceRole;
+  view?: 'all' | 'training' | 'registry';
 }
 
 interface PublishedDatasetOption {
@@ -37,7 +45,7 @@ interface PublishedDatasetOption {
   version: TrainingDatasetVersion;
 }
 
-export function ModelStudioPanel({ projectId, userRole }: ModelStudioPanelProps) {
+export function ModelStudioPanel({ projectId, userRole, view = 'all' }: ModelStudioPanelProps) {
   const uid = useId();
   const canWrite = userRole !== 'viewer';
 
@@ -183,26 +191,46 @@ export function ModelStudioPanel({ projectId, userRole }: ModelStudioPanelProps)
       .join(' | ');
   }
 
+  const spotlightJob = jobs[0] ?? null;
+  const inspectedDetail = inspectedModelId ? modelDetails[inspectedModelId] : null;
+  const spotlightRun =
+    inspectedDetail?.training_run ??
+    Object.values(modelDetails).find((d) => d.training_run)?.training_run ??
+    null;
+  const latestEpoch =
+    spotlightRun && spotlightRun.epoch_metrics.length > 0
+      ? spotlightRun.epoch_metrics[spotlightRun.epoch_metrics.length - 1]
+      : null;
+  const activeEval =
+    inspectedDetail?.evaluations.find((e) => e.evaluated_split === 'test') ??
+    inspectedDetail?.evaluations[0] ??
+    null;
+
   return (
-    <section className="card media-library-panel" aria-label="Model Studio Training Workbench">
-      <div className="row-between">
-        <div>
-          <h2>Model Studio (Reproducible Training, Evaluation &amp; Weight Integrity)</h2>
-          <p className="ml-muted small">
-            Trains deterministically from published P17 snapshots under PostgreSQL{' '}
-            <code>heavy_compute_slot_0</code> coordination, evaluates val/test splits independently,
-            and verifies SHA-256 + Ed25519 signatures.
-          </p>
+    <section
+      className="cip-page-stack media-library-panel"
+      aria-label="Model Studio Training Workbench"
+    >
+      {view === 'all' && (
+        <div className="row-between">
+          <div>
+            <h2>Model Studio (Reproducible Training, Evaluation &amp; Weight Integrity)</h2>
+            <p className="ml-muted small">
+              Trains deterministically from published P17 snapshots under PostgreSQL{' '}
+              <code>heavy_compute_slot_0</code> coordination, evaluates val/test splits
+              independently, and verifies SHA-256 + Ed25519 signatures.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="ml-btn-secondary"
+            onClick={() => void loadWorkspaceTraining()}
+            disabled={busy}
+          >
+            Refresh Studio
+          </button>
         </div>
-        <button
-          type="button"
-          className="ml-btn-secondary"
-          onClick={() => void loadWorkspaceTraining()}
-          disabled={busy}
-        >
-          Refresh Studio
-        </button>
-      </div>
+      )}
 
       {error && (
         <div className="ml-alert ml-alert-error" role="alert">
@@ -211,8 +239,254 @@ export function ModelStudioPanel({ projectId, userRole }: ModelStudioPanelProps)
       )}
       {notice && <p className="ml-notice">{notice}</p>}
 
-      <div className="ml-layout">
-        {canWrite && (
+      {view === 'training' && (
+        <div className="cip-page-stack">
+          <div className="cip-kpi-grid">
+            <MetricCard
+              label="Training runs"
+              value={jobs.length}
+              detail={spotlightJob ? `Latest: ${spotlightJob.state}` : 'No runs queued'}
+              detailTone={spotlightJob?.state === 'succeeded' ? 'success' : 'muted'}
+            />
+            <MetricCard
+              label="Epochs recorded"
+              value={spotlightRun ? `${spotlightRun.epoch_metrics.length}` : '0'}
+              detail={
+                latestEpoch && typeof latestEpoch.loss === 'number'
+                  ? `Final loss ${Number(latestEpoch.loss).toFixed(3)}`
+                  : 'Classical CPU runner'
+              }
+              detailTone="success"
+            />
+            <MetricCard
+              label="Validation F1"
+              value={
+                activeEval && typeof activeEval.metrics.macro_f1 === 'number'
+                  ? Number(activeEval.metrics.macro_f1).toFixed(3)
+                  : '—'
+              }
+              detail={
+                activeEval && typeof activeEval.metrics.accuracy === 'number'
+                  ? `Acc ${Number(activeEval.metrics.accuracy).toFixed(3)}`
+                  : 'Awaiting evaluation'
+              }
+              detailTone="success"
+            />
+            <MetricCard
+              label="Feature pipeline"
+              value="CPU"
+              detail={architecture.replaceAll('_', ' ')}
+              detailTone="muted"
+            />
+          </div>
+
+          <div className="cip-detail-two-col">
+            <Card>
+              <SectionHeading
+                title="Loss and validation trend"
+                action={<StatusPill tone="info">CLASSICAL CPU PIPELINE</StatusPill>}
+              />
+              <TrainingCurvesChart run={spotlightRun} />
+            </Card>
+
+            <div className="cip-page-stack">
+              <Card>
+                <SectionHeading title="Run configuration" />
+                <div className="stack" style={{ gap: 8 }}>
+                  <div className="row-between small">
+                    <span className="muted">Dataset snapshot</span>
+                    <strong className="mono">
+                      {spotlightJob?.dataset_version_id.slice(0, 12) ??
+                        selectedDatasetVersionId.slice(0, 12) ??
+                        'None'}
+                    </strong>
+                  </div>
+                  <div className="row-between small">
+                    <span className="muted">Architecture</span>
+                    <strong>{spotlightJob?.architecture ?? architecture}</strong>
+                  </div>
+                  <div className="row-between small">
+                    <span className="muted">Epochs / Seed</span>
+                    <strong className="mono">
+                      {epochsInput} epochs · seed {spotlightRun?.seed ?? seedInput}
+                    </strong>
+                  </div>
+                  <div className="row-between small">
+                    <span className="muted">Peak RSS</span>
+                    <strong className="mono">
+                      {spotlightRun?.peak_rss_mb
+                        ? `${spotlightRun.peak_rss_mb} MB`
+                        : 'Measured on run'}
+                    </strong>
+                  </div>
+                </div>
+              </Card>
+
+              <DarkHighlightCard>
+                <div className="cip-eyebrow" style={{ color: 'var(--cip-brand-300)' }}>
+                  LIVE LOG
+                </div>
+                {spotlightJob ? (
+                  <div className="stack mono small" style={{ color: '#FFFFFF', marginTop: 8 }}>
+                    <div>
+                      [{spotlightJob.state}] stage={spotlightJob.progress_stage} (
+                      {spotlightJob.progress_percent}%)
+                    </div>
+                    {spotlightRun && (
+                      <div>
+                        [checkpoint] backend={spotlightRun.backend_used} sha256:
+                        {spotlightRun.artifact_sha256?.slice(0, 12) ?? 'pending'}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <p className="small" style={{ color: 'var(--cip-ink-100)', margin: '8px 0 0 0' }}>
+                    Queue a reproducible training job below to stream stage and checkpoint
+                    telemetry.
+                  </p>
+                )}
+              </DarkHighlightCard>
+            </div>
+          </div>
+
+          <Card padding="compact">
+            <div className="cip-eyebrow" style={{ marginBottom: 4 }}>
+              DATASET GOVERNANCE
+            </div>
+            <p className="small muted" style={{ margin: 0 }}>
+              Every experiment binds to an immutable dataset snapshot hash and PostgreSQL{' '}
+              <code>heavy_compute_slot_0</code> resource lease. Source withdrawal flags affected
+              runs for review without rewriting historical artifacts.
+            </p>
+          </Card>
+        </div>
+      )}
+
+      {view === 'registry' && (
+        <div className="cip-detail-two-col">
+          <Card>
+            <SectionHeading
+              title="Registered models"
+              action={<StatusPill tone="info">{models.length} VERSIONS</StatusPill>}
+            />
+            {models.length === 0 ? (
+              <p className="small muted" style={{ margin: 0 }}>
+                No trained model artifacts registered yet.
+              </p>
+            ) : (
+              <div className="stack">
+                {models.map((m) => {
+                  const selected = m.id === inspectedModelId;
+                  const detail = modelDetails[m.id];
+                  const eval0 =
+                    detail?.evaluations.find((e) => e.evaluated_split === 'test') ??
+                    detail?.evaluations[0];
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      className={`cip-dataset-row-btn cip-dataset-row ${selected ? 'active' : ''}`.trim()}
+                      onClick={() => setInspectedModelId(m.id)}
+                    >
+                      <div className="row-between" style={{ width: '100%' }}>
+                        <strong>
+                          {m.name} v{m.version}
+                        </strong>
+                        <StatusPill
+                          tone={
+                            m.lifecycle_status === 'approved' || m.lifecycle_status === 'deployed'
+                              ? 'success'
+                              : 'warning'
+                          }
+                        >
+                          {m.lifecycle_status.toUpperCase()}
+                        </StatusPill>
+                      </div>
+                      <span className="small muted">
+                        {m.framework} ·{' '}
+                        {eval0 && typeof eval0.metrics.macro_f1 === 'number'
+                          ? `F1 ${Number(eval0.metrics.macro_f1).toFixed(3)}`
+                          : 'Evaluated on local CPU'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </Card>
+
+          <div className="cip-page-stack">
+            <DarkHighlightCard>
+              <div className="cip-eyebrow" style={{ color: 'var(--cip-brand-300)' }}>
+                SELECTED MODEL
+              </div>
+              {inspectedDetail ? (
+                <>
+                  <h2 className="cip-h2" style={{ color: '#FFFFFF', margin: '8px 0 4px 0' }}>
+                    {inspectedDetail.model.name}
+                  </h2>
+                  <div className="row" style={{ marginBottom: 10 }}>
+                    <StatusPill tone="forest">
+                      v{inspectedDetail.model.version} ·{' '}
+                      {inspectedDetail.model.lifecycle_status.toUpperCase()}
+                    </StatusPill>
+                    <StatusPill
+                      tone={
+                        inspectedDetail.model.signature_status === 'verified_signature'
+                          ? 'success'
+                          : 'warning'
+                      }
+                    >
+                      {inspectedDetail.model.signature_status}
+                    </StatusPill>
+                  </div>
+                  <p className="small mono" style={{ color: 'var(--cip-ink-100)', margin: 0 }}>
+                    sha256:{inspectedDetail.model.sha256.slice(0, 16)}… ·{' '}
+                    {inspectedDetail.model.checksum_intact ? 'checksum intact' : 'mismatch'}
+                  </p>
+                </>
+              ) : (
+                <p className="small" style={{ color: 'var(--cip-ink-100)', margin: '8px 0 0 0' }}>
+                  Select a registered model on the left to inspect weights and holdout metrics.
+                </p>
+              )}
+            </DarkHighlightCard>
+
+            <Card>
+              <SectionHeading title="Independent holdout evaluation" />
+              {activeEval ? (
+                <div className="stack" style={{ gap: 8 }}>
+                  <div className="row-between small">
+                    <span className="muted">Evaluated split</span>
+                    <strong className="mono">{activeEval.evaluated_split}</strong>
+                  </div>
+                  <div className="row-between small">
+                    <span className="muted">Accuracy</span>
+                    <strong className="mono">{String(activeEval.metrics.accuracy ?? '—')}</strong>
+                  </div>
+                  <div className="row-between small">
+                    <span className="muted">Macro F1</span>
+                    <strong className="mono">{String(activeEval.metrics.macro_f1 ?? '—')}</strong>
+                  </div>
+                  <div className="row-between small">
+                    <span className="muted">p50 Latency</span>
+                    <strong className="mono">
+                      {String(activeEval.latency_benchmark.p50_ms ?? '—')} ms
+                    </strong>
+                  </div>
+                </div>
+              ) : (
+                <p className="small muted" style={{ margin: 0 }}>
+                  Select a model with holdout evaluation metrics to review scores.
+                </p>
+              )}
+            </Card>
+          </div>
+        </div>
+      )}
+
+      <div className="cip-page-stack">
+        {canWrite && view !== 'registry' && (
           <div className="ml-subcard">
             <h4>1. Launch Reproducible Training Run</h4>
             {publishedOptions.length === 0 ? (
@@ -287,142 +561,149 @@ export function ModelStudioPanel({ projectId, userRole }: ModelStudioPanelProps)
           </div>
         )}
 
-        <div className="ml-subcard">
-          <h4>2. Training Jobs Queue</h4>
-          {jobs.length === 0 ? (
-            <p className="ml-muted small">No training jobs queued yet for this project.</p>
-          ) : (
-            <ul className="ml-list">
-              {jobs.map((job) => (
-                <li
-                  key={job.id}
-                  className="ml-list-row small"
-                  data-testid={`training-job-${job.id}`}
-                >
-                  <span>
-                    <code>{job.architecture}</code> · State:{' '}
-                    <strong data-testid="training-job-state">{job.state}</strong> (
-                    {job.progress_percent}% · {job.progress_stage})
-                    {job.error_message ? ` — ${job.error_message}` : ''}
-                  </span>
-                  {canWrite && job.state === 'queued' && (
-                    <div className="row-actions">
-                      <button
-                        type="button"
-                        className="ml-btn-primary"
-                        onClick={() => void handleRunJob(job.id)}
-                        disabled={busy}
-                      >
-                        Run Training Job
-                      </button>
-                      <button
-                        type="button"
-                        className="ml-btn-secondary"
-                        onClick={() => void handleCancelJob(job.id)}
-                        disabled={busy}
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-
-        <div className="ml-subcard">
-          <h4>3. Trained Model Artifacts &amp; Evaluations</h4>
-          {models.length === 0 ? (
-            <p className="ml-muted small">No trained model weights produced yet.</p>
-          ) : (
-            <ul className="ml-list">
-              {models.map((m) => {
-                const detail = modelDetails[m.id];
-                return (
-                  <li key={m.id} className="ml-subcard small" data-testid="trained-model-card">
-                    <div className="row-between">
-                      <strong>
-                        {m.name} {m.version}
-                      </strong>
-                      <span>
-                        <code>{m.artifact_kind}</code> ·{' '}
-                        <span className="ml-pill ml-pill-warn">{m.lifecycle_status}</span> ·{' '}
-                        <span
-                          className={`ml-pill ${m.signature_status === 'verified_signature' ? 'ml-pill-ok' : 'ml-pill-neutral'}`}
+        {view !== 'registry' && (
+          <div className="ml-subcard">
+            <h4>2. Training Jobs Queue</h4>
+            {jobs.length === 0 ? (
+              <p className="ml-muted small">No training jobs queued yet for this project.</p>
+            ) : (
+              <ul className="ml-list">
+                {jobs.map((job) => (
+                  <li
+                    key={job.id}
+                    className="ml-list-row small"
+                    data-testid={`training-job-${job.id}`}
+                  >
+                    <span>
+                      <code>{job.architecture}</code> · State:{' '}
+                      <strong data-testid="training-job-state">{job.state}</strong> (
+                      {job.progress_percent}% · {job.progress_stage})
+                      {job.error_message ? ` — ${job.error_message}` : ''}
+                    </span>
+                    {canWrite && job.state === 'queued' && (
+                      <div className="row-actions">
+                        <button
+                          type="button"
+                          className="ml-btn-primary"
+                          onClick={() => void handleRunJob(job.id)}
+                          disabled={busy}
                         >
-                          {m.signature_status}
-                        </span>{' '}
+                          Run Training Job
+                        </button>
                         <button
                           type="button"
                           className="ml-btn-secondary"
-                          onClick={() => setInspectedModelId(m.id)}
+                          onClick={() => void handleCancelJob(job.id)}
+                          disabled={busy}
                         >
-                          {inspectedModelId === m.id ? 'Inspecting' : 'Inspect Charts'}
+                          Cancel
                         </button>
-                      </span>
-                    </div>
-                    <p className="ml-muted small">
-                      SHA-256: <code data-testid="trained-model-sha256">{m.sha256}</code> ·
-                      Integrity: <strong>{m.checksum_intact ? 'INTACT' : 'TAMPERED'}</strong> · Peak
-                      RSS: {String(detail?.training_run?.peak_rss_mb ?? '-')} MB
-                    </p>
-                    <p className="ml-muted small">
-                      Evaluations: {detail ? renderEvalSummary(detail.evaluations) : 'Loading...'}
-                    </p>
+                      </div>
+                    )}
                   </li>
-                );
-              })}
-            </ul>
-          )}
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
 
-          {inspectedModelId && modelDetails[inspectedModelId] && (
-            <div className="p28-diagnostics-block" data-testid="model-diagnostics-viewer">
-              <h4>
-                Diagnostics: {modelDetails[inspectedModelId]!.model.name}{' '}
-                {modelDetails[inspectedModelId]!.model.version}
-              </h4>
-              <div className="svg-chart-grid">
-                <TrainingCurvesChart run={modelDetails[inspectedModelId]!.training_run} />
-                <CalibrationChart
-                  evaluation={
-                    modelDetails[inspectedModelId]!.evaluations.find(
-                      (e) => e.evaluated_split === 'test'
-                    ) ?? modelDetails[inspectedModelId]!.evaluations[0]
-                  }
-                />
-              </div>
-              <div className="svg-chart-grid">
-                <ConfusionMatrixView
-                  evaluation={
-                    modelDetails[inspectedModelId]!.evaluations.find(
-                      (e) => e.evaluated_split === 'test'
-                    ) ?? modelDetails[inspectedModelId]!.evaluations[0]
-                  }
-                />
-                <PerClassMetricsTable
-                  evaluation={
-                    modelDetails[inspectedModelId]!.evaluations.find(
-                      (e) => e.evaluated_split === 'test'
-                    ) ?? modelDetails[inspectedModelId]!.evaluations[0]
-                  }
-                />
-              </div>
+        {view !== 'training' && (
+          <>
+            <div className="ml-subcard">
+              <h4>3. Trained Model Artifacts &amp; Evaluations</h4>
+              {models.length === 0 ? (
+                <p className="ml-muted small">No trained model weights produced yet.</p>
+              ) : (
+                <ul className="ml-list">
+                  {models.map((m) => {
+                    const detail = modelDetails[m.id];
+                    return (
+                      <li key={m.id} className="ml-subcard small" data-testid="trained-model-card">
+                        <div className="row-between">
+                          <strong>
+                            {m.name} {m.version}
+                          </strong>
+                          <span>
+                            <code>{m.artifact_kind}</code> ·{' '}
+                            <span className="ml-pill ml-pill-warn">{m.lifecycle_status}</span> ·{' '}
+                            <span
+                              className={`ml-pill ${m.signature_status === 'verified_signature' ? 'ml-pill-ok' : 'ml-pill-neutral'}`}
+                            >
+                              {m.signature_status}
+                            </span>{' '}
+                            <button
+                              type="button"
+                              className="ml-btn-secondary"
+                              onClick={() => setInspectedModelId(m.id)}
+                            >
+                              {inspectedModelId === m.id ? 'Inspecting' : 'Inspect Charts'}
+                            </button>
+                          </span>
+                        </div>
+                        <p className="ml-muted small">
+                          SHA-256: <code data-testid="trained-model-sha256">{m.sha256}</code> ·
+                          Integrity: <strong>{m.checksum_intact ? 'INTACT' : 'TAMPERED'}</strong> ·
+                          Peak RSS: {String(detail?.training_run?.peak_rss_mb ?? '-')} MB
+                        </p>
+                        <p className="ml-muted small">
+                          Evaluations:{' '}
+                          {detail ? renderEvalSummary(detail.evaluations) : 'Loading...'}
+                        </p>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+
+              {inspectedModelId && modelDetails[inspectedModelId] && (
+                <div className="p28-diagnostics-block" data-testid="model-diagnostics-viewer">
+                  <h4>
+                    Diagnostics: {modelDetails[inspectedModelId]!.model.name}{' '}
+                    {modelDetails[inspectedModelId]!.model.version}
+                  </h4>
+                  <div className="svg-chart-grid">
+                    <TrainingCurvesChart run={modelDetails[inspectedModelId]!.training_run} />
+                    <CalibrationChart
+                      evaluation={
+                        modelDetails[inspectedModelId]!.evaluations.find(
+                          (e) => e.evaluated_split === 'test'
+                        ) ?? modelDetails[inspectedModelId]!.evaluations[0]
+                      }
+                    />
+                  </div>
+                  <div className="svg-chart-grid">
+                    <ConfusionMatrixView
+                      evaluation={
+                        modelDetails[inspectedModelId]!.evaluations.find(
+                          (e) => e.evaluated_split === 'test'
+                        ) ?? modelDetails[inspectedModelId]!.evaluations[0]
+                      }
+                    />
+                    <PerClassMetricsTable
+                      evaluation={
+                        modelDetails[inspectedModelId]!.evaluations.find(
+                          (e) => e.evaluated_split === 'test'
+                        ) ?? modelDetails[inspectedModelId]!.evaluations[0]
+                      }
+                    />
+                  </div>
+                </div>
+              )}
             </div>
-          )}
-        </div>
 
-        <ModelComparisonConsole
-          modelOptions={models.map((m) => ({
-            id: m.id,
-            label: `${m.name} ${m.version} (${m.architecture ?? m.artifact_kind})`
-          }))}
-          details={modelDetails}
-          compareAId={compareAId}
-          compareBId={compareBId}
-          onChangeA={setCompareAId}
-          onChangeB={setCompareBId}
-        />
+            <ModelComparisonConsole
+              modelOptions={models.map((m) => ({
+                id: m.id,
+                label: `${m.name} ${m.version} (${m.architecture ?? m.artifact_kind})`
+              }))}
+              details={modelDetails}
+              compareAId={compareAId}
+              compareBId={compareBId}
+              onChangeA={setCompareAId}
+              onChangeB={setCompareBId}
+            />
+          </>
+        )}
       </div>
     </section>
   );

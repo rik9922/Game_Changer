@@ -31,6 +31,101 @@ const TONE_STROKE: Record<NonNullable<CanvasOverlayBox['tone']>, string> = {
   annotation: '#A96F2B'
 };
 
+function parseBox(raw: unknown): CanvasOverlayBox['bbox'] | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const b = raw as Record<string, unknown>;
+  if (typeof b.x !== 'number' || typeof b.y !== 'number') return null;
+  return {
+    x: Number(b.x),
+    y: Number(b.y),
+    width: Number(b.width ?? 10),
+    height: Number(b.height ?? 10)
+  };
+}
+
+function parsePoint(raw: unknown): Point2D | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const p = raw as Record<string, unknown>;
+  if (typeof p.x === 'number' && typeof p.y === 'number') {
+    return { x: Number(p.x), y: Number(p.y) };
+  }
+  return undefined;
+}
+
+/** Extracts normalized bounding-box overlays from worker items[] or flat result arrays. */
+export function extractResultOverlayBoxes(
+  resultPayload: Record<string, unknown> | undefined
+): CanvasOverlayBox[] {
+  if (!resultPayload) return [];
+  const boxes: CanvasOverlayBox[] = [];
+
+  const items = Array.isArray(resultPayload.items) ? resultPayload.items : [];
+  for (const item of items) {
+    if (!item || typeof item !== 'object') continue;
+    const itemRec = item as Record<string, unknown>;
+    const regions = Array.isArray(itemRec.regions) ? itemRec.regions : [];
+    regions.forEach((reg, idx) => {
+      if (!reg || typeof reg !== 'object') return;
+      const r = reg as Record<string, unknown>;
+      const bbox = parseBox(r.bbox_px ?? r.bbox);
+      if (!bbox) return;
+      boxes.push({
+        id: `reg_${idx + 1}`,
+        bbox,
+        centroid: parsePoint(r.centroid_px ?? r.centroid),
+        label:
+          typeof r.area_px === 'number'
+            ? `R${idx + 1} (${Math.round(r.area_px)}px)`
+            : `R${idx + 1}`,
+        tone: 'region'
+      });
+    });
+
+    const instances = Array.isArray(itemRec.instances) ? itemRec.instances : [];
+    for (const inst of instances) {
+      if (!inst || typeof inst !== 'object') continue;
+      const i = inst as Record<string, unknown>;
+      const bbox = parseBox(i.bbox_px ?? i.bbox);
+      if (!bbox) continue;
+      const classLabel = typeof i.class_label === 'string' ? i.class_label : 'granular_particle';
+      const instId = typeof i.instance_id === 'string' ? i.instance_id : `pt_${boxes.length + 1}`;
+      boxes.push({
+        id: instId,
+        bbox,
+        centroid: parsePoint(i.centroid_px ?? i.centroid),
+        label: `${instId} · ${classLabel}`,
+        tone: classLabel === 'foreign_object' ? 'foreign' : 'particle'
+      });
+    }
+  }
+
+  const candidateArrays: Array<{ items: unknown; tone: CanvasOverlayBox['tone'] }> = [
+    { items: resultPayload.detections, tone: 'particle' },
+    { items: resultPayload.particles, tone: 'particle' },
+    { items: resultPayload.regions, tone: 'region' },
+    { items: resultPayload.foreign_objects, tone: 'foreign' }
+  ];
+  for (const { items: flatList, tone } of candidateArrays) {
+    if (!Array.isArray(flatList)) continue;
+    for (let i = 0; i < flatList.length; i++) {
+      const entry = flatList[i];
+      if (!entry || typeof entry !== 'object') continue;
+      const obj = entry as Record<string, unknown>;
+      const bbox = parseBox(obj.bbox ?? obj.bbox_px);
+      if (!bbox) continue;
+      boxes.push({
+        id: String(obj.id ?? `${tone}-${i}`),
+        bbox,
+        centroid: parsePoint(obj.centroid ?? obj.centroid_px),
+        label: typeof obj.label === 'string' ? obj.label : undefined,
+        tone
+      });
+    }
+  }
+
+  return boxes;
+}
+
 /** Interactive HTML5 <canvas> + pixel-locked SVG overlay viewer with zoom, pan, and point picking. */
 export function VisualCanvasViewer({
   imageUrl,
@@ -409,15 +504,15 @@ export function VisualCanvasViewer({
                 (measurementLineKind === 'area' && pickedPoints.length >= 3 ? (
                   <polygon
                     points={pointsAttr}
-                    fill="rgba(37, 99, 235, 0.14)"
-                    stroke="#2563eb"
+                    fill="rgba(76, 120, 146, 0.14)"
+                    stroke="#4C7892"
                     strokeWidth={strokeWidth}
                   />
                 ) : (
                   <polyline
                     points={pointsAttr}
                     fill="none"
-                    stroke="#2563eb"
+                    stroke="#4C7892"
                     strokeWidth={strokeWidth}
                   />
                 ))}
@@ -428,14 +523,14 @@ export function VisualCanvasViewer({
                     cx={pt.x}
                     cy={pt.y}
                     r={markerRadius}
-                    fill="#2563eb"
-                    stroke="#ffffff"
+                    fill="#4C7892"
+                    stroke="#FFFFFF"
                     strokeWidth={1.5}
                   />
                   <text
                     x={pt.x + markerRadius + 3}
                     y={pt.y - 3}
-                    fill="#1d4ed8"
+                    fill="#21483C"
                     fontSize={Math.max(12, markerRadius * 2)}
                     fontWeight="700"
                   >

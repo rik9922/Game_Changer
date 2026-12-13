@@ -151,7 +151,13 @@ export function CalibrationPanel({
   const [creatingMeasurement, setCreatingMeasurement] = useState(false);
 
   const readyImageAssets = useMemo(
-    () => assets.filter((a) => a.mime_type.startsWith('image/') && a.state === 'ready'),
+    () =>
+      assets.filter(
+        (a) =>
+          a.mime_type.startsWith('image/') &&
+          a.state === 'ready' &&
+          a.verification_status === 'verified'
+      ),
     [assets]
   );
   const pickedPoints = useMemo(() => parsePointsSafe(pointsText), [pointsText]);
@@ -461,11 +467,17 @@ export function CalibrationPanel({
                 : 'Reference target viewport'
             }
             imageUrl={
-              selectedAssetId
-                ? `/api/v1/assets/${encodeURIComponent(selectedAssetId)}/content`
+              selectedAsset &&
+              selectedAsset.state === 'ready' &&
+              selectedAsset.verification_status === 'verified'
+                ? `/api/v1/assets/${encodeURIComponent(selectedAsset.id)}/content`
                 : null
             }
-            emptyMessage="Select an evidence asset below to pick calibration or measurement points directly on the image."
+            emptyMessage={
+              selectedAsset && selectedAsset.verification_status !== 'verified'
+                ? 'Selected evidence asset requires structural verification before pixels can be rendered.'
+                : 'Select a verified evidence asset below to pick calibration or measurement points directly on the image.'
+            }
             pickMode={canManage ? 'points' : 'none'}
             measurementLineKind={measurementKind}
             pickedPoints={usingPresetPoints ? [] : pickedPoints}

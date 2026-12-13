@@ -65,15 +65,15 @@ function shapeStroke(
   status?: AnnotationVerificationStatus
 ): string {
   if (origin === 'model_prediction' || status === 'draft') {
-    return '#d97706';
+    return '#A96F2B';
   }
   if (status === 'approved' || status === 'verified') {
-    return '#059669';
+    return '#347A58';
   }
   if (status === 'rejected') {
-    return '#dc2626';
+    return '#B64D46';
   }
-  return '#0284c7';
+  return '#4C7892';
 }
 
 function isInputFocused(target: EventTarget | null): boolean {
@@ -578,8 +578,8 @@ export function SpatialAnnotationCanvas({
                   y={draftBox.y}
                   width={draftBox.width}
                   height={draftBox.height}
-                  fill="rgba(2, 132, 199, 0.14)"
-                  stroke="#0284c7"
+                  fill="rgba(76, 120, 146, 0.14)"
+                  stroke="#4C7892"
                   strokeWidth={strokeWidth}
                   strokeDasharray="4 3"
                 />
@@ -592,7 +592,7 @@ export function SpatialAnnotationCanvas({
                   <g key={poly.id}>
                     <polygon
                       points={ptsStr}
-                      fill="rgba(16, 185, 129, 0.14)"
+                      fill="rgba(52, 122, 88, 0.14)"
                       stroke={stroke}
                       strokeWidth={strokeWidth}
                       strokeDasharray={
@@ -622,7 +622,7 @@ export function SpatialAnnotationCanvas({
                 <polyline
                   points={draftPolyPoints.map((pt) => `${pt.x},${pt.y}`).join(' ')}
                   fill="none"
-                  stroke="#1d4ed8"
+                  stroke="#21483C"
                   strokeWidth={strokeWidth}
                   strokeDasharray="4 2"
                 />

@@ -15,19 +15,27 @@ import { useStudio } from './studio/StudioContext.js';
 import {
   AdminDiagnosticsPage,
   AnalyzeJobsPage,
+  AnnotationStudioPage,
   AssetDetailPage,
   AssetQualityPage,
   CalibrateMeasurePage,
   CaptureDevicesPage,
   DatasetsPage,
   DevicesPage,
+  LocalNodeOpsPage,
   MediaQualityPage,
+  ModelDeploymentPage,
   ModelsDeploymentsPage,
   OverviewPage,
   ProjectDetailPage,
   ProjectsPage,
+  ReportsExportPage,
+  ResultLineagePage,
   ReviewResultsPage,
-  TaskPacksPage
+  SecurityAuditPage,
+  TaskPacksPage,
+  TrainingExperimentPage,
+  WorkspaceTeamPage
 } from './studio/StudioPages.js';
 import { StudioShell } from './studio/StudioShell.js';
 
@@ -227,7 +235,7 @@ const projectReviewRoute = createRoute({
 const projectResultRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/projects/$projectId/results/$resultId',
-  component: ReviewResultsPage
+  component: ResultLineagePage
 });
 
 const projectDatasetsRoute = createRoute({
@@ -236,10 +244,70 @@ const projectDatasetsRoute = createRoute({
   component: DatasetsPage
 });
 
+const projectDatasetAnnotateRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects/$projectId/datasets/$datasetId/annotate',
+  component: AnnotationStudioPage
+});
+
+const projectAnnotateRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects/$projectId/annotate',
+  component: AnnotationStudioPage
+});
+
+const projectTrainingRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects/$projectId/training',
+  component: TrainingExperimentPage
+});
+
 const projectModelsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/projects/$projectId/models',
   component: ModelsDeploymentsPage
+});
+
+const projectDeploymentsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects/$projectId/deployments',
+  component: ModelDeploymentPage
+});
+
+const reportsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/reports',
+  component: ReportsExportPage
+});
+
+const projectReportsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects/$projectId/reports',
+  component: ReportsExportPage
+});
+
+const settingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/settings',
+  component: WorkspaceTeamPage
+});
+
+const settingsTeamRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/settings/team',
+  component: WorkspaceTeamPage
+});
+
+const settingsSecurityRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/settings/security',
+  component: SecurityAuditPage
+});
+
+const settingsNodeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/settings/node',
+  component: LocalNodeOpsPage
 });
 
 const routeTree = rootRoute.addChildren([
@@ -265,7 +333,17 @@ const routeTree = rootRoute.addChildren([
   projectReviewRoute,
   projectResultRoute,
   projectDatasetsRoute,
-  projectModelsRoute
+  projectDatasetAnnotateRoute,
+  projectAnnotateRoute,
+  projectTrainingRoute,
+  projectModelsRoute,
+  projectDeploymentsRoute,
+  reportsRoute,
+  projectReportsRoute,
+  settingsRoute,
+  settingsTeamRoute,
+  settingsSecurityRoute,
+  settingsNodeRoute
 ]);
 
 export const router = createRouter({

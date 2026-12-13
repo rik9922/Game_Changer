@@ -21,8 +21,17 @@ function resolveBreadcrumb(pathname: string): BreadcrumbMeta {
   if (pathname === '/devices') {
     return { section: 'Workspace', title: 'Device pairing' };
   }
-  if (pathname === '/admin') {
+  if (pathname === '/reports' || pathname.includes('/reports')) {
+    return { section: 'Workspace', title: 'Reports & export' };
+  }
+  if (pathname === '/settings/security') {
+    return { section: 'Workspace', title: 'Security, retention & audit' };
+  }
+  if (pathname === '/settings/node' || pathname === '/admin') {
     return { section: 'Workspace', title: 'Local node operations' };
+  }
+  if (pathname === '/settings' || pathname === '/settings/team') {
+    return { section: 'Workspace', title: 'Workspace & team' };
   }
   if (/^\/projects\/[^/]+$/.test(pathname)) {
     return { section: 'Workspace', title: 'Project detail' };
@@ -51,8 +60,17 @@ function resolveBreadcrumb(pathname: string): BreadcrumbMeta {
   if (pathname.includes('/review')) {
     return { section: 'Workspace', title: 'Review queue' };
   }
+  if (pathname.includes('/annotate')) {
+    return { section: 'Workspace', title: 'Annotation studio' };
+  }
   if (pathname.includes('/datasets')) {
     return { section: 'Workspace', title: 'Dataset studio' };
+  }
+  if (pathname.includes('/training')) {
+    return { section: 'Workspace', title: 'Training experiment' };
+  }
+  if (pathname.includes('/deployments')) {
+    return { section: 'Workspace', title: 'Model deployment' };
   }
   if (pathname.includes('/models')) {
     return { section: 'Workspace', title: 'Model registry' };
@@ -176,7 +194,7 @@ export function StudioShell({ children }: { children: ReactNode }) {
           id: `prj-${p.id}`,
           label: p.name,
           category: 'Project',
-          to: `/projects/${p.id}/media`
+          to: `/projects/${p.id}`
         });
       }
     }
@@ -187,7 +205,7 @@ export function StudioShell({ children }: { children: ReactNode }) {
             id: `ast-${a.id}`,
             label: a.original_filename,
             category: 'Asset',
-            to: `/projects/${projectIdForNav}/media`
+            to: `/projects/${projectIdForNav}/media/${a.id}`
           });
         }
       }
@@ -413,6 +431,18 @@ export function StudioShell({ children }: { children: ReactNode }) {
                       </span>
                       <span>Datasets</span>
                     </Link>
+                    <div className="cip-nav-sublinks">
+                      <Link
+                        to="/projects/$projectId/annotate"
+                        params={{ projectId: projectIdForNav }}
+                        className="cip-nav-sublink"
+                        activeProps={{ 'data-status': 'active' }}
+                        onClick={() => setMobileNavOpen(false)}
+                        data-testid="nav-annotate"
+                      >
+                        Annotation studio
+                      </Link>
+                    </div>
                     <Link
                       to="/projects/$projectId/models"
                       params={{ projectId: projectIdForNav }}
@@ -426,27 +456,82 @@ export function StudioShell({ children }: { children: ReactNode }) {
                       </span>
                       <span>Models</span>
                     </Link>
+                    <div className="cip-nav-sublinks">
+                      <Link
+                        to="/projects/$projectId/training"
+                        params={{ projectId: projectIdForNav }}
+                        className="cip-nav-sublink"
+                        activeProps={{ 'data-status': 'active' }}
+                        onClick={() => setMobileNavOpen(false)}
+                        data-testid="nav-training"
+                      >
+                        Training
+                      </Link>
+                      <Link
+                        to="/projects/$projectId/deployments"
+                        params={{ projectId: projectIdForNav }}
+                        className="cip-nav-sublink"
+                        activeProps={{ 'data-status': 'active' }}
+                        onClick={() => setMobileNavOpen(false)}
+                        data-testid="nav-deployments"
+                      >
+                        Deployments
+                      </Link>
+                    </div>
                   </div>
                 </>
               )}
 
-              {isAdminOrOwner && (
-                <div className="cip-nav-group">
-                  <div className="cip-nav-group-label">MANAGE</div>
-                  <Link
-                    to="/admin"
-                    className="cip-nav-link"
-                    activeProps={{ 'data-status': 'active' }}
-                    onClick={() => setMobileNavOpen(false)}
-                    data-testid="nav-admin"
-                  >
-                    <span className="cip-nav-dot-icon">
-                      <NavIcon kind="grid" />
-                    </span>
-                    <span>Settings &amp; Node</span>
-                  </Link>
-                </div>
-              )}
+              <div className="cip-nav-group">
+                <div className="cip-nav-group-label">MANAGE</div>
+                <Link
+                  to="/reports"
+                  className="cip-nav-link"
+                  activeProps={{ 'data-status': 'active' }}
+                  onClick={() => setMobileNavOpen(false)}
+                  data-testid="nav-reports"
+                >
+                  <span className="cip-nav-dot-icon">
+                    <NavIcon kind="grid" />
+                  </span>
+                  <span>Reports</span>
+                </Link>
+                <Link
+                  to="/settings"
+                  activeOptions={{ exact: true }}
+                  className="cip-nav-link"
+                  activeProps={{ 'data-status': 'active' }}
+                  onClick={() => setMobileNavOpen(false)}
+                  data-testid="nav-settings"
+                >
+                  <span className="cip-nav-dot-icon">
+                    <NavIcon kind="circle" />
+                  </span>
+                  <span>Settings</span>
+                </Link>
+                {isAdminOrOwner && (
+                  <div className="cip-nav-sublinks">
+                    <Link
+                      to="/settings/security"
+                      className="cip-nav-sublink"
+                      activeProps={{ 'data-status': 'active' }}
+                      onClick={() => setMobileNavOpen(false)}
+                      data-testid="nav-security"
+                    >
+                      Security &amp; audit
+                    </Link>
+                    <Link
+                      to="/settings/node"
+                      className="cip-nav-sublink"
+                      activeProps={{ 'data-status': 'active' }}
+                      onClick={() => setMobileNavOpen(false)}
+                      data-testid="nav-admin"
+                    >
+                      Local node
+                    </Link>
+                  </div>
+                )}
+              </div>
             </nav>
           )}
         </div>

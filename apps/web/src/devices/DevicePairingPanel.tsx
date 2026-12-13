@@ -236,7 +236,7 @@ export function DevicePairingPanel({
   return (
     <div className="cip-page-stack" aria-label="Device Pairing and Wireless Transfer">
       <div className="cip-pairing-grid">
-        <section className="card" aria-label="Pair Mobile Device">
+        <section className="cip-card cip-card-pad-default" aria-label="Pair Mobile Device">
           <div className="cip-eyebrow">PAIR A MOBILE DEVICE</div>
           <h2 style={{ fontSize: 24, lineHeight: '30px', marginTop: 10 }}>
             Bring your phone into the capture workflow.
@@ -276,6 +276,7 @@ export function DevicePairingPanel({
                   {canManageDevices && (
                     <button
                       type="button"
+                      className="cip-btn cip-btn-primary cip-btn-sm"
                       onClick={() => void handleGenerateQr()}
                       disabled={generatingQr}
                     >
@@ -284,14 +285,14 @@ export function DevicePairingPanel({
                   )}
                   <button
                     type="button"
-                    className="btn-secondary"
+                    className="cip-btn cip-btn-secondary cip-btn-sm"
                     onClick={() => void handleCopyUrl()}
                   >
                     {copiedLink ? 'Copied' : 'Copy Link'}
                   </button>
                   <button
                     type="button"
-                    className="btn-secondary"
+                    className="cip-btn cip-btn-secondary cip-btn-sm"
                     onClick={() => setPairingSession(null)}
                   >
                     Dismiss QR
@@ -304,6 +305,7 @@ export function DevicePairingPanel({
               {canManageDevices ? (
                 <button
                   type="button"
+                  className="cip-btn cip-btn-primary cip-btn-sm"
                   onClick={() => void handleGenerateQr()}
                   disabled={generatingQr}
                 >
@@ -319,7 +321,7 @@ export function DevicePairingPanel({
           )}
         </section>
 
-        <section className="card" aria-label="Connected Devices">
+        <section className="cip-card cip-card-pad-default" aria-label="Connected Devices">
           <div className="row-between" style={{ marginBottom: 12 }}>
             <h2 style={{ margin: 0 }}>Connected devices</h2>
             <span className="pill indicator-live">{activeDevicesCount} ONLINE</span>
@@ -353,7 +355,7 @@ export function DevicePairingPanel({
                     {canManageDevices && device.status === 'active' && (
                       <button
                         type="button"
-                        className="btn-secondary"
+                        className="cip-btn cip-btn-secondary cip-btn-sm"
                         onClick={() => void handleRevokeDevice(device.id)}
                       >
                         Revoke
@@ -367,7 +369,7 @@ export function DevicePairingPanel({
         </section>
       </div>
 
-      <section className="card" aria-label="Recent Wireless Transfers">
+      <section className="cip-card cip-card-pad-default" aria-label="Recent Wireless Transfers">
         <div className="row-between">
           <div>
             <h2 style={{ margin: 0 }}>Recent transfers</h2>

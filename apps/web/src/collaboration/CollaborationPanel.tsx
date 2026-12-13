@@ -467,7 +467,7 @@ export function CollaborationPanel({ workspaceId, projectId, canEdit }: Collabor
 
   return (
     <section
-      className="card"
+      className="cip-card cip-card-pad-default"
       aria-label="Collaboration and Offline Synchronisation"
       data-testid="collaboration-panel"
     >
@@ -488,7 +488,7 @@ export function CollaborationPanel({ workspaceId, projectId, canEdit }: Collabor
           </span>
           <button
             type="button"
-            className="btn-secondary"
+            className="cip-btn cip-btn-secondary cip-btn-sm"
             data-testid="toggle-offline-btn"
             onClick={() => setManualOffline((prev) => !prev)}
           >
@@ -508,7 +508,7 @@ export function CollaborationPanel({ workspaceId, projectId, canEdit }: Collabor
         </p>
       )}
 
-      <div className="card" data-testid="presence-section">
+      <div className="cip-card cip-card-pad-default" data-testid="presence-section">
         <h3>Active Collaborators ({participants.length})</h3>
         {participants.length === 0 ? (
           <p className="muted small" data-testid="presence-list">
@@ -549,7 +549,7 @@ export function CollaborationPanel({ workspaceId, projectId, canEdit }: Collabor
             </label>
           </div>
 
-          <div className="card" data-testid="shared-draft-section">
+          <div className="cip-card cip-card-pad-default" data-testid="shared-draft-section">
             <div className="project-item">
               <h3>Shared Collaborative Draft</h3>
               <span className="pill" data-testid="shared-draft-revision">
@@ -575,7 +575,11 @@ export function CollaborationPanel({ workspaceId, projectId, canEdit }: Collabor
               </label>
               {canEdit && (
                 <div className="inline-actions" style={{ marginTop: '8px' }}>
-                  <button type="submit" disabled={busy}>
+                  <button
+                    type="submit"
+                    className="cip-btn cip-btn-primary cip-btn-sm"
+                    disabled={busy}
+                  >
                     Save Shared Draft
                   </button>
                 </div>
@@ -583,7 +587,7 @@ export function CollaborationPanel({ workspaceId, projectId, canEdit }: Collabor
             </form>
           </div>
 
-          <div className="card" data-testid="offline-queue-section">
+          <div className="cip-card cip-card-pad-default" data-testid="offline-queue-section">
             <div className="project-item">
               <h3>
                 Offline Queue (<span data-testid="pending-ops-count">{pendingOps.length}</span>)
@@ -591,7 +595,7 @@ export function CollaborationPanel({ workspaceId, projectId, canEdit }: Collabor
               {canEdit && (
                 <button
                   type="button"
-                  className="btn-secondary"
+                  className="cip-btn cip-btn-secondary cip-btn-sm"
                   data-testid="sync-now-btn"
                   disabled={effectiveOffline || busy || pendingOps.length === 0}
                   onClick={() => void runSyncBatch()}
@@ -613,7 +617,11 @@ export function CollaborationPanel({ workspaceId, projectId, canEdit }: Collabor
                     required
                   />
                 </label>
-                <button type="submit" disabled={busy || !offlineNoteBody.trim()}>
+                <button
+                  type="submit"
+                  className="cip-btn cip-btn-primary cip-btn-sm"
+                  disabled={busy || !offlineNoteBody.trim()}
+                >
                   {effectiveOffline ? 'Queue Offline Annotation' : 'Send Annotation'}
                 </button>
               </form>
@@ -630,7 +638,10 @@ export function CollaborationPanel({ workspaceId, projectId, canEdit }: Collabor
           </div>
 
           {conflicts.length > 0 && (
-            <div className="card alert error" data-testid="conflict-resolution-section">
+            <div
+              className="cip-card cip-card-pad-default alert error"
+              data-testid="conflict-resolution-section"
+            >
               <h3>Sync Conflicts Requiring Explicit Decision ({conflicts.length})</h3>
               {conflicts.map((conflict) => (
                 <div key={conflict.queueId} className="small" style={{ marginTop: '8px' }}>
@@ -647,7 +658,7 @@ export function CollaborationPanel({ workspaceId, projectId, canEdit }: Collabor
                   <div className="inline-actions">
                     <button
                       type="button"
-                      className="btn-secondary"
+                      className="cip-btn cip-btn-secondary cip-btn-sm"
                       data-testid="conflict-keep-server"
                       disabled={busy}
                       onClick={() => void handleResolveKeepServer(conflict)}
@@ -656,6 +667,7 @@ export function CollaborationPanel({ workspaceId, projectId, canEdit }: Collabor
                     </button>
                     <button
                       type="button"
+                      className="cip-btn cip-btn-primary cip-btn-sm"
                       data-testid="conflict-overwrite"
                       disabled={busy}
                       onClick={() => void handleResolveOverwrite(conflict)}
@@ -669,7 +681,7 @@ export function CollaborationPanel({ workspaceId, projectId, canEdit }: Collabor
           )}
 
           {activityFeed.length > 0 && (
-            <div className="card" data-testid="collab-event-feed">
+            <div className="cip-card cip-card-pad-default" data-testid="collab-event-feed">
               <h3>Live Collaboration Activity</h3>
               <ul className="list">
                 {activityFeed.map((evt) => (

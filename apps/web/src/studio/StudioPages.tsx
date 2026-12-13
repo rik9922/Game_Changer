@@ -1,13 +1,6 @@
-import type {
-  AdminDiagnosticsTracesResponse,
-  AssignableWorkspaceRole,
-  AuditEvent,
-  NodeDiagnosticsResponse,
-  RetentionMode,
-  WorkspaceMember
-} from '@camera-intel/api-contracts';
+import type { RetentionMode } from '@camera-intel/api-contracts';
 import { Link, useParams } from '@tanstack/react-router';
-import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { type FormEvent, useState } from 'react';
 import { CalibrationPanel } from '../calibration/CalibrationPanel.js';
 import { CameraCapturePanel } from '../camera/CameraCapturePanel.js';
 import { CollaborationPanel } from '../collaboration/CollaborationPanel.js';
@@ -23,15 +16,8 @@ import {
 import { DatasetsCurationPanel } from '../datasets/DatasetsCurationPanel.js';
 import { DeploymentsLineagePanel } from '../deployments/DeploymentsLineagePanel.js';
 import { DevicePairingPanel } from '../devices/DevicePairingPanel.js';
+import { LocalNodeOpsPage } from '../governance/LocalNodeOpsPage.js';
 import { JobsQueuePanel } from '../jobs/JobsQueuePanel.js';
-import {
-  addWorkspaceMember,
-  getAdminDiagnosticsTraces,
-  getNodeDiagnostics,
-  listAuditEvents,
-  listWorkspaceMembers,
-  revokeWorkspaceMember
-} from '../lib/api.js';
 import { MediaLibraryPanel } from '../media/MediaLibraryPanel.js';
 import { CreateWorkspacePage } from '../public/CreateWorkspacePage.js';
 import { SignInPage } from '../public/SignInPage.js';
@@ -40,18 +26,15 @@ import { ReviewExportPanel } from '../reviews/ReviewExportPanel.js';
 import { TaskPacksPanel } from '../task-packs/TaskPacksPanel.js';
 import { ModelStudioPanel } from '../training/ModelStudioPanel.js';
 import { getStudioErrorMessage, useStudio } from './StudioContext.js';
+export { LocalNodeOpsPage } from '../governance/LocalNodeOpsPage.js';
+export { ReportsExportPage } from '../governance/ReportsExportPage.js';
+export { SecurityAuditPage } from '../governance/SecurityAuditPage.js';
+export { WorkspaceTeamPage } from '../governance/WorkspaceTeamPage.js';
 export { AssetDetailPage } from '../media/AssetDetailPage.js';
+export { ResultLineagePage } from '../reviews/ResultLineagePage.js';
 export { ProjectDetailPage } from './ProjectDetailPage.js';
 export { ProjectsPage } from './ProjectsPage.js';
 export { WorkspaceOverviewPage as OverviewPage } from './WorkspaceOverviewPage.js';
-
-function formatBytes(bytes: number): string {
-  if (bytes <= 0) return '0 B';
-  const gib = bytes / (1024 * 1024 * 1024);
-  if (gib >= 1) return `${gib.toFixed(1)} GiB`;
-  const mib = bytes / (1024 * 1024);
-  return `${mib.toFixed(0)} MiB`;
-}
 
 export function AuthOrSetupGate() {
   const { setupStatus } = useStudio();
@@ -498,19 +481,21 @@ export function CalibrateMeasurePage() {
 }
 
 export function ReviewResultsPage() {
-  const { selectedWorkspaceId, selectedWorkspace, selectedProjectId } = useStudio();
+  const { selectedWorkspaceId, selectedWorkspace, selectedProjectId, assets } = useStudio();
   const routeParams = useParams({ strict: false }) as { resultId?: string };
   if (!selectedWorkspaceId || !selectedProjectId) {
     return (
-      <section className="card">
-        <h2>Review &amp; Exports</h2>
-        <p className="muted">Select a project first.</p>
-      </section>
+      <EmptyState
+        title="No active project"
+        description="Select a project before opening the Review queue."
+      />
     );
   }
   return (
-    <div className="stack">
+    <div className="cip-page-stack">
       <ReviewExportPanel
+        assets={assets}
+        workspaceName={selectedWorkspace?.name}
         projectId={selectedProjectId}
         initialResultId={routeParams.resultId}
         canAnnotate={selectedWorkspace?.role !== 'viewer'}
@@ -526,21 +511,135 @@ export function ReviewResultsPage() {
 }
 
 export function DatasetsPage() {
-  const { selectedWorkspace, selectedProjectId, assets } = useStudio();
+  const { selectedWorkspace, selectedProjectId, selectedProject, assets } = useStudio();
   if (!selectedWorkspace || !selectedProjectId) {
     return (
-      <section className="card">
-        <h2>Dataset Studio</h2>
-        <p className="muted">Select a project first.</p>
-      </section>
+      <EmptyState
+        title="No active project"
+        description="Select a project before opening Dataset studio."
+      />
     );
   }
   return (
-    <DatasetsCurationPanel
-      projectId={selectedProjectId}
-      userRole={selectedWorkspace.role}
-      assets={assets}
-    />
+    <div className="cip-page-stack">
+      <PageHeader
+        context={selectedWorkspace.name}
+        title="Dataset studio"
+        subtitle={
+          selectedProject
+            ? `Project: ${selectedProject.name} · Traceable, versioned snapshots and leakage checks`
+            : 'Create traceable, versioned datasets from authorised verified media'
+        }
+        actions={
+          <Link
+            to="/projects/$projectId/annotate"
+            params={{ projectId: selectedProjectId }}
+            className="cip-btn cip-btn-primary cip-btn-md"
+          >
+            Annotation studio →
+          </Link>
+        }
+      />
+
+      <DatasetsCurationPanel
+        projectId={selectedProjectId}
+        userRole={selectedWorkspace.role}
+        assets={assets}
+        view="datasets"
+      />
+    </div>
+  );
+}
+
+export function AnnotationStudioPage() {
+  const { selectedWorkspace, selectedProjectId, selectedProject, assets } = useStudio();
+  const routeParams = useParams({ strict: false }) as { projectId?: string; datasetId?: string };
+  const resolvedProjectId = routeParams.projectId ?? selectedProjectId;
+
+  if (!selectedWorkspace || !resolvedProjectId) {
+    return (
+      <EmptyState
+        title="No active project"
+        description="Select a project before opening Annotation studio."
+      />
+    );
+  }
+
+  return (
+    <div className="cip-page-stack" data-testid="annotation-studio-page">
+      <PageHeader
+        context={selectedWorkspace.name}
+        title="Annotation studio"
+        subtitle={`Annotate verified originals in ${selectedProject?.name ?? resolvedProjectId} before publishing dataset snapshots.`}
+        badges={
+          routeParams.datasetId ? (
+            <StatusPill tone="info">DATASET {routeParams.datasetId.slice(0, 12)}</StatusPill>
+          ) : undefined
+        }
+        actions={
+          <Link
+            to="/projects/$projectId/datasets"
+            params={{ projectId: resolvedProjectId }}
+            className="cip-btn cip-btn-secondary cip-btn-md"
+          >
+            ← Dataset studio
+          </Link>
+        }
+      />
+
+      <DatasetsCurationPanel
+        projectId={resolvedProjectId}
+        userRole={selectedWorkspace.role}
+        assets={assets}
+        initialDatasetId={routeParams.datasetId}
+        view="annotation"
+      />
+    </div>
+  );
+}
+
+export function TrainingExperimentPage() {
+  const { selectedWorkspace, selectedProjectId, selectedProject } = useStudio();
+  if (!selectedWorkspace || !selectedProjectId) {
+    return (
+      <EmptyState
+        title="No active project"
+        description="Select a project before opening Training experiment."
+      />
+    );
+  }
+  return (
+    <div className="cip-page-stack" data-testid="training-experiment-page">
+      <PageHeader
+        context={selectedWorkspace.name}
+        title="Training experiment"
+        subtitle={`Local CPU compute training and holdout evaluation for ${selectedProject?.name ?? 'project'}.`}
+        actions={
+          <div className="row">
+            <Link
+              to="/projects/$projectId/models"
+              params={{ projectId: selectedProjectId }}
+              className="cip-btn cip-btn-secondary cip-btn-md"
+            >
+              Model registry →
+            </Link>
+            <Link
+              to="/projects/$projectId/deployments"
+              params={{ projectId: selectedProjectId }}
+              className="cip-btn cip-btn-secondary cip-btn-md"
+            >
+              Model deployment →
+            </Link>
+          </div>
+        }
+      />
+
+      <ModelStudioPanel
+        projectId={selectedProjectId}
+        userRole={selectedWorkspace.role}
+        view="training"
+      />
+    </div>
   );
 }
 
@@ -549,404 +648,104 @@ export function ModelsDeploymentsPage() {
     useStudio();
   if (!selectedWorkspaceId || !selectedWorkspace || !selectedProjectId) {
     return (
-      <section className="card">
-        <h2>Models &amp; Deployments</h2>
-        <p className="muted">Select a project first.</p>
-      </section>
+      <EmptyState
+        title="No active project"
+        description="Select a project before opening Model registry."
+      />
     );
   }
   return (
-    <div className="stack">
-      <ModelStudioPanel projectId={selectedProjectId} userRole={selectedWorkspace.role} />
+    <div className="cip-page-stack">
+      <PageHeader
+        context={selectedWorkspace.name}
+        title="Model registry"
+        subtitle="Versioned model weights, holdout evaluation evidence, Ed25519 signatures and approvals."
+        actions={
+          <div className="row">
+            <Link
+              to="/projects/$projectId/training"
+              params={{ projectId: selectedProjectId }}
+              className="cip-btn cip-btn-secondary cip-btn-md"
+            >
+              Training experiment
+            </Link>
+            <Link
+              to="/projects/$projectId/deployments"
+              params={{ projectId: selectedProjectId }}
+              className="cip-btn cip-btn-primary cip-btn-md"
+            >
+              Model deployment →
+            </Link>
+          </div>
+        }
+      />
+
+      <ModelStudioPanel
+        projectId={selectedProjectId}
+        userRole={selectedWorkspace.role}
+        view="registry"
+      />
       <DeploymentsLineagePanel
         workspaceId={selectedWorkspaceId}
         projectId={selectedProjectId}
         userRole={selectedWorkspace.role}
         assets={assets}
         taskPacks={taskPacks}
+        view="governance"
+      />
+    </div>
+  );
+}
+
+export function ModelDeploymentPage() {
+  const { selectedWorkspaceId, selectedWorkspace, selectedProjectId, assets, taskPacks } =
+    useStudio();
+  if (!selectedWorkspaceId || !selectedWorkspace || !selectedProjectId) {
+    return (
+      <EmptyState
+        title="No active project"
+        description="Select a project before opening Model deployment."
+      />
+    );
+  }
+  return (
+    <div className="cip-page-stack" data-testid="model-deployment-page">
+      <PageHeader
+        context={selectedWorkspace.name}
+        title="Model deployment"
+        subtitle="Control approved model-to-Task-Pack bindings, local inference and rollback."
+        actions={
+          <div className="row">
+            <Link
+              to="/projects/$projectId/models"
+              params={{ projectId: selectedProjectId }}
+              className="cip-btn cip-btn-secondary cip-btn-md"
+            >
+              ← Model registry
+            </Link>
+            <Link
+              to="/projects/$projectId/training"
+              params={{ projectId: selectedProjectId }}
+              className="cip-btn cip-btn-secondary cip-btn-md"
+            >
+              Training experiment
+            </Link>
+          </div>
+        }
+      />
+
+      <DeploymentsLineagePanel
+        workspaceId={selectedWorkspaceId}
+        projectId={selectedProjectId}
+        userRole={selectedWorkspace.role}
+        assets={assets}
+        taskPacks={taskPacks}
+        view="deployment"
       />
     </div>
   );
 }
 
 export function AdminDiagnosticsPage() {
-  const {
-    selectedWorkspaceId,
-    selectedWorkspace,
-    readyState,
-    nodeInfo,
-    healthError,
-    refreshHealth
-  } = useStudio();
-
-  const [members, setMembers] = useState<WorkspaceMember[]>([]);
-  const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
-  const [auditFilter, setAuditFilter] = useState('');
-  const [nodeDiagnostics, setNodeDiagnostics] = useState<NodeDiagnosticsResponse | null>(null);
-  const [traceData, setTraceData] = useState<AdminDiagnosticsTracesResponse | null>(null);
-  const [traceQuery, setTraceQuery] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [newEmail, setNewEmail] = useState('');
-  const [newRole, setNewRole] = useState<AssignableWorkspaceRole>('member');
-  const [adding, setAdding] = useState(false);
-
-  const canManage = selectedWorkspace?.role === 'owner' || selectedWorkspace?.role === 'admin';
-
-  const loadTraces = useCallback(async (queryText: string) => {
-    const q = queryText.trim();
-    const isReq = q.startsWith('req_');
-    const resp = await getAdminDiagnosticsTraces({
-      ...(q ? (isReq ? { correlationId: q } : { jobId: q }) : {}),
-      limit: 60
-    });
-    setTraceData(resp);
-  }, []);
-
-  const loadAdminData = useCallback(async () => {
-    if (!selectedWorkspaceId || !canManage) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const [memList, auditList, diagResp] = await Promise.all([
-        listWorkspaceMembers(selectedWorkspaceId),
-        listAuditEvents(selectedWorkspaceId),
-        getNodeDiagnostics()
-      ]);
-      setMembers(memList);
-      setAuditEvents(auditList);
-      setNodeDiagnostics(diagResp);
-      await loadTraces(traceQuery);
-    } catch (err) {
-      setError(getStudioErrorMessage(err));
-    } finally {
-      setLoading(false);
-    }
-  }, [selectedWorkspaceId, canManage, loadTraces, traceQuery]);
-
-  useEffect(() => {
-    void loadAdminData();
-  }, [loadAdminData]);
-
-  if (!selectedWorkspaceId || !selectedWorkspace) {
-    return (
-      <section className="card">
-        <h2>Admin &amp; Diagnostics</h2>
-        <p className="muted">Select a workspace first.</p>
-      </section>
-    );
-  }
-
-  if (!canManage) {
-    return (
-      <section className="card" data-testid="admin-forbidden">
-        <h2>Admin &amp; Diagnostics</h2>
-        <div className="alert error" role="alert">
-          Access restricted: only workspace owners or admins can manage members or inspect audit
-          logs.
-        </div>
-      </section>
-    );
-  }
-
-  async function handleAdd(e: FormEvent) {
-    e.preventDefault();
-    if (!selectedWorkspaceId || !newEmail.trim()) return;
-    setAdding(true);
-    setError(null);
-    try {
-      await addWorkspaceMember(selectedWorkspaceId, newEmail.trim(), newRole);
-      setNewEmail('');
-      await loadAdminData();
-    } catch (err) {
-      setError(getStudioErrorMessage(err));
-    } finally {
-      setAdding(false);
-    }
-  }
-
-  async function handleRevoke(userId: string) {
-    if (!selectedWorkspaceId) return;
-    setError(null);
-    try {
-      await revokeWorkspaceMember(selectedWorkspaceId, userId);
-      await loadAdminData();
-    } catch (err) {
-      setError(getStudioErrorMessage(err));
-    }
-  }
-
-  const filteredAudit = auditEvents.filter((ev) => {
-    if (!auditFilter.trim()) return true;
-    const q = auditFilter.trim().toLowerCase();
-    return (
-      ev.action.toLowerCase().includes(q) ||
-      ev.resource_type.toLowerCase().includes(q) ||
-      ev.resource_id.toLowerCase().includes(q)
-    );
-  });
-
-  function handleDownloadDiagnosticsBundle() {
-    const bundle = {
-      exported_at: new Date().toISOString(),
-      workspace_id: selectedWorkspaceId,
-      ready_state: readyState,
-      node_summary: nodeInfo,
-      node_diagnostics: nodeDiagnostics,
-      trace_retention: traceData?.retention_policy ?? null,
-      recent_traces: traceData?.spans ?? [],
-      recent_audit_events: auditEvents.slice(0, 50)
-    };
-    const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `camera-intel-diagnostics-${Date.now()}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-  }
-
-  return (
-    <div className="stack" data-testid="admin-diagnostics-page">
-      <section className="card" aria-label="Node Diagnostics">
-        <div className="row-between">
-          <h2>Node Health &amp; Capabilities Diagnostics</h2>
-          <div className="row" style={{ gap: '0.5rem' }}>
-            <button
-              type="button"
-              className="secondary"
-              data-testid="export-diagnostics-bundle-btn"
-              onClick={handleDownloadDiagnosticsBundle}
-            >
-              Download Health Bundle
-            </button>
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => {
-                void refreshHealth();
-                void loadAdminData();
-              }}
-            >
-              Refresh Health
-            </button>
-          </div>
-        </div>
-        {healthError && (
-          <div className="alert error" role="alert">
-            {healthError}
-          </div>
-        )}
-        {readyState && nodeInfo && (
-          <div className="status-grid" style={{ marginTop: '0.6rem' }}>
-            <div className="badge">Node: {nodeInfo.node_name}</div>
-            <div className="badge">API Status: {readyState.status}</div>
-            <div className="badge">DB: {readyState.checks.database.status}</div>
-            <div className="badge">Migrations: {readyState.checks.migrations.status}</div>
-            <div className="badge">Storage: {readyState.checks.media_storage.status}</div>
-            <div className="badge">Free Disk: {formatBytes(nodeInfo.storage.free_bytes)}</div>
-            <div className="badge">
-              Vision Worker:{' '}
-              {nodeInfo.capabilities.vision_worker_connected ? 'Online' : 'Offline/Idle'}
-            </div>
-            <div className="badge" data-testid="admin-signed-policy-badge">
-              Signed Deployments:{' '}
-              {nodeDiagnostics?.security_policy?.require_signed_model_deployments
-                ? 'Strict Ed25519'
-                : 'Optional (Dev)'}
-            </div>
-          </div>
-        )}
-      </section>
-
-      <section className="card" aria-label="Trace Explorer" data-testid="admin-trace-explorer">
-        <div className="row-between">
-          <div>
-            <h2>End-to-End Trace Explorer (OpenTelemetry Ring Buffer)</h2>
-            <p className="muted small">
-              Correlates API requests and Python worker execution via <code>job_id</code> and{' '}
-              <code>correlation_id</code> (
-              {traceData
-                ? `${traceData.retention_policy.span_count} spans · ${formatBytes(traceData.retention_policy.current_bytes)} / ${formatBytes(traceData.retention_policy.max_bytes)} max · ${traceData.retention_policy.max_days}d retention`
-                : 'loading...'}
-              ).
-            </p>
-          </div>
-          <button type="button" className="secondary" onClick={() => void loadTraces(traceQuery)}>
-            Refresh Traces
-          </button>
-        </div>
-        <form
-          className="inline-form"
-          style={{ margin: '0.5rem 0' }}
-          onSubmit={(e) => {
-            e.preventDefault();
-            void loadTraces(traceQuery);
-          }}
-        >
-          <input
-            type="search"
-            placeholder="Filter by job_id (job_...) or correlation_id (req_...)"
-            value={traceQuery}
-            onChange={(e) => setTraceQuery(e.target.value)}
-            style={{ minWidth: '280px' }}
-            data-testid="trace-search-input"
-          />
-          <button type="submit" className="btn-secondary">
-            Search Traces
-          </button>
-        </form>
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Timestamp</th>
-                <th>Service</th>
-                <th>Span</th>
-                <th>Job / Correlation</th>
-                <th>Duration</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(traceData?.spans ?? []).slice(0, 30).map((sp) => (
-                <tr key={`${sp.trace_id}-${sp.span_id}`}>
-                  <td className="small">{sp.timestamp}</td>
-                  <td>
-                    <code>{sp.service}</code>
-                  </td>
-                  <td className="small">
-                    <code>{sp.span_name}</code>
-                  </td>
-                  <td className="small">
-                    {sp.job_id ? <code>{sp.job_id}</code> : null}{' '}
-                    {sp.correlation_id ? <code>{sp.correlation_id.slice(0, 14)}</code> : null}
-                  </td>
-                  <td className="small">{sp.duration_ms.toFixed(1)} ms</td>
-                  <td>
-                    <span className={`badge ${sp.status === 'ok' ? 'ok' : 'warn'}`}>
-                      {sp.status}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-              {(!traceData || traceData.spans.length === 0) && (
-                <tr>
-                  <td colSpan={6} className="muted small">
-                    No matching spans found in local ring buffer.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <section className="card" aria-label="Workspace Members">
-        <h2>Workspace Members ({selectedWorkspace.name})</h2>
-        {error && (
-          <div className="alert error" role="alert">
-            {error}
-          </div>
-        )}
-        {loading ? (
-          <p className="muted">Loading members...</p>
-        ) : (
-          <ul className="list">
-            {members.map((m) => (
-              <li key={m.user_id} className="project-item">
-                <div>
-                  <strong>{m.display_name}</strong> <span className="muted small">({m.email})</span>
-                </div>
-                <div className="inline-actions">
-                  <span className="pill">{m.role}</span>
-                  {m.role !== 'owner' && (
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      onClick={() => void handleRevoke(m.user_id)}
-                    >
-                      Revoke
-                    </button>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-        <form className="inline-form" onSubmit={(e) => void handleAdd(e)}>
-          <input
-            type="email"
-            placeholder="Member email"
-            value={newEmail}
-            onChange={(e) => setNewEmail(e.target.value)}
-            required
-          />
-          <select
-            value={newRole}
-            onChange={(e) => setNewRole(e.target.value as AssignableWorkspaceRole)}
-            aria-label="Member role"
-          >
-            <option value="viewer">viewer</option>
-            <option value="member">member</option>
-            <option value="admin">admin</option>
-          </select>
-          <button type="submit" disabled={adding}>
-            {adding ? 'Adding...' : 'Add Member'}
-          </button>
-        </form>
-      </section>
-
-      <section className="card" aria-label="Workspace Audit Events">
-        <div className="row-between">
-          <h2>Workspace Audit Trail</h2>
-          <button type="button" className="secondary" onClick={() => void loadAdminData()}>
-            Refresh Audit
-          </button>
-        </div>
-        <div className="row" style={{ margin: '0.5rem 0' }}>
-          <input
-            type="search"
-            placeholder="Filter by action or resource..."
-            value={auditFilter}
-            onChange={(e) => setAuditFilter(e.target.value)}
-            style={{ minWidth: '240px' }}
-          />
-        </div>
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Timestamp</th>
-                <th>Action</th>
-                <th>Resource</th>
-                <th>Actor</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredAudit.slice(0, 50).map((ev) => (
-                <tr key={ev.id}>
-                  <td className="small">{ev.created_at}</td>
-                  <td>
-                    <code>{ev.action}</code>
-                  </td>
-                  <td className="small">
-                    <code>{ev.resource_type}</code> · {ev.resource_id}
-                  </td>
-                  <td className="small">{ev.actor_user_id ?? 'system'}</td>
-                </tr>
-              ))}
-              {filteredAudit.length === 0 && (
-                <tr>
-                  <td colSpan={4} className="muted small">
-                    No matching audit events found.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
-    </div>
-  );
+  return <LocalNodeOpsPage includeSubNav={true} />;
 }

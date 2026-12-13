@@ -12,7 +12,7 @@ import type {
 } from '@camera-intel/api-contracts';
 import { Link } from '@tanstack/react-router';
 import { type FormEvent, useCallback, useEffect, useId, useMemo, useState } from 'react';
-import { type CanvasOverlayBox, VisualCanvasViewer } from '../components/VisualCanvasViewer.js';
+import { VisualCanvasViewer, extractResultOverlayBoxes } from '../components/VisualCanvasViewer.js';
 import {
   Button,
   Card,
@@ -79,52 +79,6 @@ function jobTone(state: AnalysisJob['state']): StatusTone {
   if (state === 'cancelled') return 'neutral';
   if (state === 'running' || state === 'leased') return 'info';
   return 'warning';
-}
-
-function extractResultOverlays(result: AnalysisResult | null): CanvasOverlayBox[] {
-  if (!result) return [];
-  const boxes: CanvasOverlayBox[] = [];
-  const payload = result.payload;
-  const candidateArrays: Array<{ items: unknown; tone: CanvasOverlayBox['tone'] }> = [
-    { items: payload.detections, tone: 'particle' },
-    { items: payload.particles, tone: 'particle' },
-    { items: payload.regions, tone: 'region' },
-    { items: payload.foreign_objects, tone: 'foreign' }
-  ];
-  for (const { items, tone } of candidateArrays) {
-    if (!Array.isArray(items)) continue;
-    for (let i = 0; i < items.length; i++) {
-      const entry = items[i];
-      if (!entry || typeof entry !== 'object') continue;
-      const obj = entry as Record<string, unknown>;
-      const rawBbox = obj.bbox as Record<string, unknown> | undefined;
-      if (
-        rawBbox &&
-        typeof rawBbox.x === 'number' &&
-        typeof rawBbox.y === 'number' &&
-        typeof rawBbox.width === 'number' &&
-        typeof rawBbox.height === 'number'
-      ) {
-        const centroidObj = obj.centroid as Record<string, unknown> | undefined;
-        boxes.push({
-          id: String(obj.id ?? `${tone}-${i}`),
-          bbox: {
-            x: rawBbox.x,
-            y: rawBbox.y,
-            width: rawBbox.width,
-            height: rawBbox.height
-          },
-          centroid:
-            centroidObj && typeof centroidObj.x === 'number' && typeof centroidObj.y === 'number'
-              ? { x: centroidObj.x, y: centroidObj.y }
-              : undefined,
-          label: typeof obj.label === 'string' ? obj.label : undefined,
-          tone
-        });
-      }
-    }
-  }
-  return boxes;
 }
 
 const STUDIO_STAGES = [
@@ -301,7 +255,8 @@ export function JobsQueuePanel({
   }, [assets, selectedAssetIds, spotlightJob?.input_manifest]);
 
   const spotlightOverlays = useMemo(
-    () => extractResultOverlays(spotlightResult),
+    () =>
+      extractResultOverlayBoxes(spotlightResult?.payload as Record<string, unknown> | undefined),
     [spotlightResult]
   );
 

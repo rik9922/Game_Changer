@@ -14,6 +14,7 @@ import type {
   TrainingEligibilityRecord,
   WorkspaceRole
 } from '@camera-intel/api-contracts';
+import { Link } from '@tanstack/react-router';
 import { type FormEvent, useCallback, useEffect, useId, useMemo, useState } from 'react';
 import {
   SpatialAnnotationCanvas,
@@ -21,6 +22,7 @@ import {
   type SpatialPoint,
   type SpatialPolygon
 } from '../components/SpatialAnnotationCanvas.js';
+import { Card, DarkHighlightCard, SectionHeading, StatusPill } from '../components/ui/index.js';
 import {
   createAssetAnnotation,
   createDatasetVersion,
@@ -45,6 +47,8 @@ interface DatasetsCurationPanelProps {
   projectId: string;
   userRole: WorkspaceRole;
   assets: MediaAsset[];
+  initialDatasetId?: string;
+  view?: 'all' | 'datasets' | 'annotation';
 }
 
 function hydrateSpatialShapes(annotations: AssetAnnotation[]): {
@@ -138,11 +142,11 @@ function SvgHorizontalBarChart({
             const barW = Math.max(4, Math.round((entry.value / maxVal) * 185));
             return (
               <g key={entry.label}>
-                <text x={4} y={y + 13} fontSize="11" fill="#334155">
+                <text x={4} y={y + 13} fontSize="11" fill="#42514A">
                   {entry.label.slice(0, 14)}
                 </text>
                 <rect x={108} y={y + 2} width={barW} height={15} rx={3} fill={barColor} />
-                <text x={114 + barW} y={y + 13} fontSize="11" fontWeight="bold" fill="#0f172a">
+                <text x={114 + barW} y={y + 13} fontSize="11" fontWeight="bold" fill="#1E2A25">
                   {entry.value}
                 </text>
               </g>
@@ -154,7 +158,13 @@ function SvgHorizontalBarChart({
   );
 }
 
-export function DatasetsCurationPanel({ projectId, userRole, assets }: DatasetsCurationPanelProps) {
+export function DatasetsCurationPanel({
+  projectId,
+  userRole,
+  assets,
+  initialDatasetId,
+  view = 'all'
+}: DatasetsCurationPanelProps) {
   const uid = useId();
   const canWrite = userRole !== 'viewer';
   const canAdmin = userRole === 'owner' || userRole === 'admin';
@@ -226,13 +236,16 @@ export function DatasetsCurationPanel({ projectId, userRole, assets }: DatasetsC
       setAuthorizations(authList);
       setDatasets(dsList);
       setSelectedDatasetId((prev) => {
+        if (initialDatasetId && dsList.some((d) => d.id === initialDatasetId)) {
+          return initialDatasetId;
+        }
         if (prev && dsList.some((d) => d.id === prev)) return prev;
         return dsList[0]?.id ?? '';
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed loading dataset project metadata');
     }
-  }, [projectId]);
+  }, [initialDatasetId, projectId]);
 
   const loadAssetTraining = useCallback(async (assetId: string) => {
     if (!assetId) {
@@ -665,16 +678,18 @@ export function DatasetsCurationPanel({ projectId, userRole, assets }: DatasetsC
 
   return (
     <section className="card media-library-panel" aria-label="Dataset Curation Workbench">
-      <div className="row-between">
-        <div>
-          <h2>Dataset Curation, Spatial Annotation &amp; Leakage Prevention Studio</h2>
-          <p className="ml-muted small">
-            Authoritative training permissions (<code>retention_mode = training_enabled</code> does
-            not grant permission on its own), spatial annotations requiring human approval,
-            side-by-side duplicate triage, SVG group audits, and COCO 1.0 interchange.
-          </p>
+      {view === 'all' && (
+        <div className="row-between">
+          <div>
+            <h2>Dataset Curation, Spatial Annotation &amp; Leakage Prevention Studio</h2>
+            <p className="ml-muted small">
+              Authoritative training permissions (<code>retention_mode = training_enabled</code>{' '}
+              does not grant permission on its own), spatial annotations requiring human approval,
+              side-by-side duplicate triage, SVG group audits, and COCO 1.0 interchange.
+            </p>
+          </div>
         </div>
-      </div>
+      )}
 
       {error && (
         <div className="ml-alert ml-alert-error" role="alert">
@@ -683,574 +698,892 @@ export function DatasetsCurationPanel({ projectId, userRole, assets }: DatasetsC
       )}
       {notice && <p className="ml-notice">{notice}</p>}
 
-      <div className="ml-layout">
-        <div className="ml-subcard">
-          <h4>1. Training Authorizations &amp; Provenance</h4>
-          {canAdmin && (
-            <form className="ml-inline-form" onSubmit={(e) => void handleGrantAuthorization(e)}>
-              <div className="ml-field">
-                <label htmlFor={`${uid}-auth-scope`}>Scope</label>
-                <select
-                  id={`${uid}-auth-scope`}
-                  value={scopeType}
-                  onChange={(e) => setScopeType(e.target.value as AuthorizationScopeType)}
-                >
-                  <option value="project">project</option>
-                  <option value="asset">asset</option>
-                </select>
-              </div>
-              <div className="ml-field">
-                <label htmlFor={`${uid}-auth-basis`}>Authorized Basis</label>
-                <input
-                  id={`${uid}-auth-basis`}
-                  type="text"
-                  value={authBasis}
-                  onChange={(e) => setAuthBasis(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="ml-field">
-                <label htmlFor={`${uid}-auth-source`}>Source Reference</label>
-                <input
-                  id={`${uid}-auth-source`}
-                  type="text"
-                  value={authSourceRef}
-                  onChange={(e) => setAuthSourceRef(e.target.value)}
-                  required
-                />
-              </div>
-              <button type="submit" className="ml-btn-primary" disabled={busy}>
-                Grant Authorization
-              </button>
-            </form>
-          )}
-
-          {canAdmin && authorizations.length > 0 && (
-            <div className="ml-field">
-              <label htmlFor={`${uid}-withdraw-reason`}>Withdrawal Reason</label>
-              <input
-                id={`${uid}-withdraw-reason`}
-                type="text"
-                value={withdrawReason}
-                onChange={(e) => setWithdrawReason(e.target.value)}
+      {view !== 'annotation' && (
+        <div className="cip-page-stack" style={{ marginBottom: 16 }}>
+          <div className="cip-dataset-grid">
+            <Card>
+              <SectionHeading
+                title="Datasets"
+                action={<StatusPill tone="info">{datasets.length} ACTIVE</StatusPill>}
               />
-            </div>
-          )}
+              {datasets.length === 0 ? (
+                <p className="small muted" style={{ margin: 0 }}>
+                  No datasets created in this project yet. Use section 3 below to create your first
+                  dataset.
+                </p>
+              ) : (
+                <div className="stack">
+                  {datasets.map((ds) => {
+                    const isSelected = ds.id === selectedDatasetId;
+                    return (
+                      <div
+                        key={ds.id}
+                        className={`cip-dataset-row ${isSelected ? 'active' : ''}`.trim()}
+                      >
+                        <button
+                          type="button"
+                          className="cip-dataset-row-btn"
+                          onClick={() => setSelectedDatasetId(ds.id)}
+                          aria-pressed={isSelected}
+                        >
+                          <strong>{ds.name}</strong>
+                          <span className="small muted mono">
+                            {ds.id.slice(0, 12)} · {ds.problem_type}
+                          </span>
+                        </button>
+                        <div className="row">
+                          <StatusPill tone={isSelected ? 'success' : 'neutral'}>
+                            {ds.problem_type.toUpperCase()}
+                          </StatusPill>
+                          <Link
+                            to="/projects/$projectId/datasets/$datasetId/annotate"
+                            params={{ projectId, datasetId: ds.id }}
+                            className="cip-text-link small"
+                          >
+                            Annotate →
+                          </Link>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </Card>
 
-          <ul className="ml-list">
-            {authorizations.map((a) => (
-              <li key={a.id} className="ml-list-row small">
-                <span>
-                  <code>{a.scope_type}</code> · <strong>{a.authorized_basis}</strong> (
-                  {a.source_reference}) ·{' '}
-                  <span
-                    className={`ml-pill ${a.status === 'active' ? 'ml-pill-ok' : 'ml-pill-danger'}`}
-                  >
-                    {a.status}
-                  </span>
-                </span>
-                {canAdmin && a.status === 'active' && (
-                  <button
-                    type="button"
-                    className="ml-btn-danger"
-                    onClick={() => void handleWithdrawAuthorization(a.id)}
-                    disabled={busy}
-                  >
-                    Withdraw
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
+            <div className="cip-page-stack">
+              <DarkHighlightCard>
+                <div className="cip-eyebrow" style={{ color: 'var(--cip-sage-300)' }}>
+                  DETERMINISTIC SNAPSHOT
+                </div>
+                <div className="small muted" style={{ color: 'var(--cip-ink-100)', marginTop: 8 }}>
+                  SNAPSHOT SHA-256
+                </div>
+                <div
+                  className="mono"
+                  style={{
+                    color: '#FFFFFF',
+                    fontSize: 14,
+                    fontWeight: 600,
+                    margin: '6px 0 10px 0',
+                    wordBreak: 'break-all'
+                  }}
+                >
+                  {selectedVersionDetail?.version.snapshot_sha256
+                    ? `${selectedVersionDetail.version.snapshot_sha256.slice(0, 12)}…${selectedVersionDetail.version.snapshot_sha256.slice(-8)}`
+                    : 'Not yet published'}
+                </div>
+                <StatusPill tone="forest">
+                  {selectedVersionDetail?.version.status === 'published'
+                    ? 'IMMUTABLE SNAPSHOT'
+                    : 'DRAFT WORKING SET'}
+                </StatusPill>
+                <p className="small" style={{ color: 'var(--cip-ink-100)', margin: '10px 0 0 0' }}>
+                  Membership, split assignments, source hashes, annotation versions and training
+                  authorisation are included in the canonical snapshot. Mutable display names and
+                  timestamps are excluded.
+                </p>
+              </DarkHighlightCard>
 
-        <div className="ml-subcard">
-          <h4>2. Spatial Annotation Studio &amp; Human Verification Gate</h4>
-          {verifiedImages.length === 0 ? (
-            <p className="ml-muted small">No verified image assets in project.</p>
-          ) : (
-            <>
-              <div className="ml-filter-bar">
-                <div className="ml-field">
-                  <label htmlFor={`${uid}-asset`}>Verified Original Asset</label>
-                  <select
-                    id={`${uid}-asset`}
-                    value={selectedAssetId}
-                    onChange={(e) => setSelectedAssetId(e.target.value)}
-                  >
-                    {verifiedImages.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.original_filename} (retention: {a.retention_mode})
-                      </option>
+              <Card>
+                <SectionHeading title="Leakage-aware split" />
+                {selectedVersionDetail ? (
+                  <div className="stack" style={{ gap: 10 }}>
+                    {[
+                      {
+                        label: 'Train',
+                        pct: Math.round(
+                          selectedVersionDetail.version.split_config.train_ratio * 100
+                        ),
+                        tone: 'success'
+                      },
+                      {
+                        label: 'Validation',
+                        pct: Math.round(selectedVersionDetail.version.split_config.val_ratio * 100),
+                        tone: 'info'
+                      },
+                      {
+                        label: 'Test',
+                        pct: Math.round(
+                          selectedVersionDetail.version.split_config.test_ratio * 100
+                        ),
+                        tone: 'muted'
+                      }
+                    ].map((row) => (
+                      <div key={row.label}>
+                        <div className="row-between small" style={{ marginBottom: 4 }}>
+                          <span className="muted">{row.label}</span>
+                          <strong className="mono">{row.pct}%</strong>
+                        </div>
+                        <div className="cip-metric-bar-track">
+                          <div
+                            className={`cip-metric-bar-fill ${row.tone === 'info' ? '' : row.tone}`.trim()}
+                            style={{
+                              width: `${Math.max(4, row.pct)}%`,
+                              background:
+                                row.tone === 'info'
+                                  ? 'var(--cip-info)'
+                                  : row.tone === 'muted'
+                                    ? 'var(--cip-sage-300)'
+                                    : undefined
+                            }}
+                          />
+                        </div>
+                      </div>
                     ))}
+                  </div>
+                ) : (
+                  <p className="small muted" style={{ margin: 0 }}>
+                    Build or inspect a dataset version below to audit group-aware train/val/test
+                    splits.
+                  </p>
+                )}
+              </Card>
+            </div>
+          </div>
+
+          <Card padding="compact">
+            <p className="small muted" style={{ margin: 0 }}>
+              Eligible samples only · verified originals · active training authorisation · retained
+              source media · reviewed annotations
+            </p>
+          </Card>
+        </div>
+      )}
+
+      {view !== 'annotation' && (
+        <div className="cip-page-stack" style={{ marginBottom: 16 }}>
+          <div className="cip-dataset-grid">
+            <Card>
+              <SectionHeading
+                title="Datasets"
+                action={<StatusPill tone="info">{datasets.length} ACTIVE</StatusPill>}
+              />
+              {datasets.length === 0 ? (
+                <p className="small muted" style={{ margin: 0 }}>
+                  No datasets created in this project yet. Use section 3 below to create your first
+                  dataset.
+                </p>
+              ) : (
+                <div className="stack">
+                  {datasets.map((ds) => {
+                    const isSelected = ds.id === selectedDatasetId;
+                    return (
+                      <div
+                        key={ds.id}
+                        className={`cip-dataset-row ${isSelected ? 'active' : ''}`.trim()}
+                      >
+                        <button
+                          type="button"
+                          className="cip-dataset-row-btn"
+                          onClick={() => setSelectedDatasetId(ds.id)}
+                          aria-pressed={isSelected}
+                        >
+                          <strong>{ds.name}</strong>
+                          <span className="small muted mono">
+                            {ds.id.slice(0, 12)} · {ds.problem_type}
+                          </span>
+                        </button>
+                        <div className="row">
+                          <StatusPill tone={isSelected ? 'success' : 'neutral'}>
+                            {ds.problem_type.toUpperCase()}
+                          </StatusPill>
+                          <Link
+                            to="/projects/$projectId/datasets/$datasetId/annotate"
+                            params={{ projectId, datasetId: ds.id }}
+                            className="cip-text-link small"
+                          >
+                            Annotate →
+                          </Link>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </Card>
+
+            <div className="cip-page-stack">
+              <DarkHighlightCard>
+                <div className="cip-eyebrow" style={{ color: 'var(--cip-sage-300)' }}>
+                  DETERMINISTIC SNAPSHOT
+                </div>
+                <div className="small muted" style={{ color: 'var(--cip-ink-100)', marginTop: 8 }}>
+                  SNAPSHOT SHA-256
+                </div>
+                <div
+                  className="mono"
+                  style={{
+                    color: '#FFFFFF',
+                    fontSize: 14,
+                    fontWeight: 600,
+                    margin: '6px 0 10px 0',
+                    wordBreak: 'break-all'
+                  }}
+                >
+                  {selectedVersionDetail?.version.snapshot_sha256
+                    ? `${selectedVersionDetail.version.snapshot_sha256.slice(0, 12)}…${selectedVersionDetail.version.snapshot_sha256.slice(-8)}`
+                    : 'Not yet published'}
+                </div>
+                <StatusPill tone="forest">
+                  {selectedVersionDetail?.version.status === 'published'
+                    ? 'IMMUTABLE SNAPSHOT'
+                    : 'DRAFT WORKING SET'}
+                </StatusPill>
+                <p className="small" style={{ color: 'var(--cip-ink-100)', margin: '10px 0 0 0' }}>
+                  Membership, split assignments, source hashes, annotation versions and training
+                  authorisation are included in the canonical snapshot. Mutable display names and
+                  timestamps are excluded.
+                </p>
+              </DarkHighlightCard>
+
+              <Card>
+                <SectionHeading title="Leakage-aware split" />
+                {selectedVersionDetail ? (
+                  <div className="stack" style={{ gap: 10 }}>
+                    {[
+                      {
+                        label: 'Train',
+                        pct: Math.round(
+                          selectedVersionDetail.version.split_config.train_ratio * 100
+                        ),
+                        tone: 'success'
+                      },
+                      {
+                        label: 'Validation',
+                        pct: Math.round(selectedVersionDetail.version.split_config.val_ratio * 100),
+                        tone: 'info'
+                      },
+                      {
+                        label: 'Test',
+                        pct: Math.round(
+                          selectedVersionDetail.version.split_config.test_ratio * 100
+                        ),
+                        tone: 'muted'
+                      }
+                    ].map((row) => (
+                      <div key={row.label}>
+                        <div className="row-between small" style={{ marginBottom: 4 }}>
+                          <span className="muted">{row.label}</span>
+                          <strong className="mono">{row.pct}%</strong>
+                        </div>
+                        <div className="cip-metric-bar-track">
+                          <div
+                            className={`cip-metric-bar-fill ${row.tone === 'info' ? '' : row.tone}`.trim()}
+                            style={{
+                              width: `${Math.max(4, row.pct)}%`,
+                              background:
+                                row.tone === 'info'
+                                  ? 'var(--cip-info)'
+                                  : row.tone === 'muted'
+                                    ? 'var(--cip-sage-300)'
+                                    : undefined
+                            }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="small muted" style={{ margin: 0 }}>
+                    Build or inspect a dataset version below to audit group-aware train/val/test
+                    splits.
+                  </p>
+                )}
+              </Card>
+            </div>
+          </div>
+
+          <Card padding="compact">
+            <p className="small muted" style={{ margin: 0 }}>
+              Eligible samples only · verified originals · active training authorisation · retained
+              source media · reviewed annotations
+            </p>
+          </Card>
+        </div>
+      )}
+
+      <div className="cip-page-stack">
+        {view !== 'annotation' && (
+          <div className="ml-subcard">
+            <h4>1. Training Authorizations &amp; Provenance</h4>
+            {canAdmin && (
+              <form className="ml-inline-form" onSubmit={(e) => void handleGrantAuthorization(e)}>
+                <div className="ml-field">
+                  <label htmlFor={`${uid}-auth-scope`}>Scope</label>
+                  <select
+                    id={`${uid}-auth-scope`}
+                    value={scopeType}
+                    onChange={(e) => setScopeType(e.target.value as AuthorizationScopeType)}
+                  >
+                    <option value="project">project</option>
+                    <option value="asset">asset</option>
                   </select>
                 </div>
                 <div className="ml-field">
-                  <label htmlFor={`${uid}-ann-label`}>Active Class / Object Label</label>
+                  <label htmlFor={`${uid}-auth-basis`}>Authorized Basis</label>
                   <input
-                    id={`${uid}-ann-label`}
+                    id={`${uid}-auth-basis`}
                     type="text"
-                    value={annotationLabel}
-                    onChange={(e) => setAnnotationLabel(e.target.value)}
+                    value={authBasis}
+                    onChange={(e) => setAuthBasis(e.target.value)}
                     required
                   />
                 </div>
                 <div className="ml-field">
-                  <label htmlFor={`${uid}-specimen`}>Specimen ID (optional)</label>
+                  <label htmlFor={`${uid}-auth-source`}>Source Reference</label>
                   <input
-                    id={`${uid}-specimen`}
+                    id={`${uid}-auth-source`}
                     type="text"
-                    value={specimenId}
-                    onChange={(e) => setSpecimenId(e.target.value)}
+                    value={authSourceRef}
+                    onChange={(e) => setAuthSourceRef(e.target.value)}
+                    required
                   />
                 </div>
-              </div>
+                <button type="submit" className="ml-btn-primary" disabled={busy}>
+                  Grant Authorization
+                </button>
+              </form>
+            )}
 
-              {assetStatus && (
-                <p className="ml-muted small">
-                  Eligibility: <strong>{assetStatus.eligibility.status}</strong> (
-                  {assetStatus.eligibility.reason}) · Group:{' '}
-                  <code>{assetStatus.acquisition_group.acquisition_group_key}</code> (
-                  {assetStatus.acquisition_group.grouping_source})
-                </p>
-              )}
-
-              <SpatialAnnotationCanvas
-                imageUrl={
-                  selectedAssetId
-                    ? `/api/v1/assets/${encodeURIComponent(selectedAssetId)}/content`
-                    : null
-                }
-                activeLabel={annotationLabel}
-                readOnly={!canWrite}
-                boxes={boxes}
-                polygons={polygons}
-                points={points}
-                onBoxesChange={setBoxes}
-                onPolygonsChange={setPolygons}
-                onPointsChange={setPoints}
-                onGrabCutAssist={canWrite ? handleGrabCutAssist : undefined}
-                grabCutBusy={grabCutBusy}
-              />
-
-              {canWrite && (
-                <div className="inline-actions" style={{ marginTop: '0.6rem' }}>
-                  <button
-                    type="button"
-                    className="ml-btn-primary"
-                    data-testid="save-spatial-drafts-btn"
-                    onClick={() => void handleSaveSpatialDrafts()}
-                    disabled={busy}
-                  >
-                    Save Spatial Drafts (Awaiting Approval)
-                  </button>
-                  <button
-                    type="button"
-                    className="ml-btn-secondary"
-                    onClick={(e) => void handleSaveAnnotation(e)}
-                    disabled={busy}
-                  >
-                    Save &amp; Approve Classification
-                  </button>
-                </div>
-              )}
-
-              {assetStatus && assetStatus.annotations.length > 0 && (
-                <div style={{ marginTop: '0.75rem' }} data-testid="asset-annotations-list">
-                  <strong className="small">
-                    Persisted Annotations ({assetStatus.annotations.length}) — Human Verification
-                    Gate
-                  </strong>
-                  <ul className="ml-list">
-                    {assetStatus.annotations.map((ann) => (
-                      <li key={ann.id} className="ml-list-row small">
-                        <span>
-                          <strong>{ann.annotation_type}</strong> v{ann.current_version} · origin:{' '}
-                          <code>{ann.source_origin}</code> ·{' '}
-                          <span
-                            className={`ml-pill ${
-                              ann.verification_status === 'approved' ||
-                              ann.verification_status === 'verified'
-                                ? 'ml-pill-ok'
-                                : ann.verification_status === 'rejected'
-                                  ? 'ml-pill-danger'
-                                  : 'ml-pill-warn'
-                            }`}
-                          >
-                            {ann.verification_status}
-                          </span>
-                        </span>
-                        {canWrite && (
-                          <div className="inline-actions">
-                            {ann.verification_status !== 'approved' && (
-                              <button
-                                type="button"
-                                className="ml-btn-primary"
-                                data-testid={`approve-ann-${ann.annotation_type}`}
-                                onClick={() =>
-                                  void handleVerifyAnnotationAction(ann.id, 'approved')
-                                }
-                                disabled={busy}
-                              >
-                                Approve
-                              </button>
-                            )}
-                            {ann.verification_status !== 'rejected' && (
-                              <button
-                                type="button"
-                                className="ml-btn-danger"
-                                data-testid={`reject-ann-${ann.annotation_type}`}
-                                onClick={() =>
-                                  void handleVerifyAnnotationAction(ann.id, 'rejected')
-                                }
-                                disabled={busy}
-                              >
-                                Reject
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </>
-          )}
-        </div>
-
-        <div className="ml-subcard">
-          <h4>3. Dataset Versions, Duplicate Triage, SVG Audits &amp; COCO 1.0</h4>
-          {canWrite && (
-            <form className="ml-inline-form" onSubmit={(e) => void handleCreateDataset(e)}>
+            {canAdmin && authorizations.length > 0 && (
               <div className="ml-field">
-                <label htmlFor={`${uid}-ds-name`}>New Dataset Name</label>
+                <label htmlFor={`${uid}-withdraw-reason`}>Withdrawal Reason</label>
                 <input
-                  id={`${uid}-ds-name`}
+                  id={`${uid}-withdraw-reason`}
                   type="text"
-                  placeholder="e.g. quartz-qc-v1"
-                  value={datasetName}
-                  onChange={(e) => setDatasetName(e.target.value)}
-                  required
+                  value={withdrawReason}
+                  onChange={(e) => setWithdrawReason(e.target.value)}
                 />
               </div>
-              <div className="ml-field">
-                <label htmlFor={`${uid}-ds-type`}>Problem Type</label>
-                <select
-                  id={`${uid}-ds-type`}
-                  value={problemType}
-                  onChange={(e) => setProblemType(e.target.value as DatasetProblemType)}
-                >
-                  <option value="classification">classification</option>
-                  <option value="detection">detection</option>
-                  <option value="segmentation">segmentation</option>
-                  <option value="quality">quality</option>
-                  <option value="regression">regression</option>
-                </select>
-              </div>
-              <button type="submit" className="ml-btn-primary" disabled={busy}>
-                Create Dataset
-              </button>
-            </form>
-          )}
+            )}
 
-          {datasets.length > 0 && (
-            <div className="ml-filter-bar">
-              <div className="ml-field">
-                <label htmlFor={`${uid}-ds-select`}>Selected Dataset</label>
-                <select
-                  id={`${uid}-ds-select`}
-                  value={selectedDatasetId}
-                  onChange={(e) => setSelectedDatasetId(e.target.value)}
-                >
-                  {datasets.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name} ({d.problem_type})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              {canWrite && (
-                <button
-                  type="button"
-                  className="ml-btn-secondary"
-                  onClick={() => void handleBuildDraftVersion()}
-                  disabled={busy || !selectedDatasetId}
-                >
-                  Build Draft Version
-                </button>
-              )}
-            </div>
-          )}
-
-          {versions.length > 0 && (
             <ul className="ml-list">
-              {versions.map((v) => (
-                <li key={v.id} className="ml-list-row small">
+              {authorizations.map((a) => (
+                <li key={a.id} className="ml-list-row small">
                   <span>
-                    Version <strong>v{v.version}</strong> ({v.status})
+                    <code>{a.scope_type}</code> · <strong>{a.authorized_basis}</strong> (
+                    {a.source_reference}) ·{' '}
+                    <span
+                      className={`ml-pill ${a.status === 'active' ? 'ml-pill-ok' : 'ml-pill-danger'}`}
+                    >
+                      {a.status}
+                    </span>
                   </span>
-                  <div className="row-actions">
+                  {canAdmin && a.status === 'active' && (
                     <button
                       type="button"
-                      className="ml-btn-secondary"
-                      onClick={() =>
-                        void getDatasetVersionDetail(v.id).then(setSelectedVersionDetail)
-                      }
+                      className="ml-btn-danger"
+                      onClick={() => void handleWithdrawAuthorization(a.id)}
+                      disabled={busy}
                     >
-                      Inspect
+                      Withdraw
                     </button>
-                    {canAdmin && v.status === 'draft' && (
-                      <button
-                        type="button"
-                        className="ml-btn-primary"
-                        onClick={() => void handlePublishVersion(v.id)}
-                        disabled={busy}
-                      >
-                        Publish Snapshot
-                      </button>
-                    )}
-                  </div>
+                  )}
                 </li>
               ))}
             </ul>
-          )}
+          </div>
+        )}
 
-          {selectedVersionDetail && (
-            <div className="ml-subcard" data-testid="dataset-version-detail">
-              <p className="small">
-                <strong>
-                  {selectedVersionDetail.dataset.name} v{selectedVersionDetail.version.version}
-                </strong>{' '}
-                · Status: <code>{selectedVersionDetail.version.status}</code> · Snapshot SHA-256:{' '}
-                <code data-testid="dataset-snapshot-hash">
-                  {selectedVersionDetail.version.snapshot_sha256 ?? 'unpublished'}
-                </code>
-              </p>
-              {selectedVersionDetail.version.compliance_status && (
-                <p className="small">
-                  Compliance State:{' '}
-                  <span
-                    data-testid="dataset-compliance-state"
-                    className={`ml-pill ${
-                      selectedVersionDetail.version.compliance_status.compliance_state === 'clean'
-                        ? 'ml-pill-ok'
-                        : 'ml-pill-danger'
-                    }`}
-                  >
-                    {selectedVersionDetail.version.compliance_status.compliance_state}
-                  </span>{' '}
-                  (affected: {selectedVersionDetail.version.compliance_status.withdrawn_asset_count}
-                  )
-                </p>
-              )}
-
-              <div className="svg-chart-grid" data-testid="dataset-svg-charts">
-                <SvgHorizontalBarChart
-                  title="Class Distribution"
-                  entries={chartStats.classEntries}
-                  barColor="#2563eb"
-                  testId="svg-class-dist"
-                />
-                <SvgHorizontalBarChart
-                  title="Split & Quality Breakdown"
-                  entries={chartStats.splitQualityEntries}
-                  barColor="#059669"
-                  testId="svg-split-quality"
-                />
-                <div className="svg-chart-card" data-testid="leakage-audit-box">
-                  <h5 style={{ margin: '0 0 0.4rem 0' }}>Group Leakage Audit</h5>
-                  <ul className="ml-list small">
-                    <li>
-                      Cross-Split Group Overlap:{' '}
-                      <strong>{String(chartStats.leakage.cross_split_group_overlap ?? 0)}</strong>
-                    </li>
-                    <li>
-                      Cross-Split SHA-256 Overlap:{' '}
-                      <strong>{String(chartStats.leakage.cross_split_sha256_overlap ?? 0)}</strong>
-                    </li>
-                    <li>
-                      Exact Duplicates Blocked:{' '}
-                      <strong>{String(chartStats.leakage.exact_duplicates_blocked ?? 0)}</strong>
-                    </li>
-                    <li>
-                      Unresolved Near-Duplicates:{' '}
-                      <strong>{String(chartStats.leakage.unresolved_near_duplicates ?? 0)}</strong>
-                    </li>
-                  </ul>
-                </div>
-              </div>
-
-              {selectedVersionDetail.near_duplicate_reviews.length > 0 && (
-                <div data-testid="near-dup-comparator" style={{ marginTop: '0.75rem' }}>
-                  <h5 style={{ margin: '0 0 0.35rem 0' }}>
-                    Side-by-Side Near-Duplicate Image Triage (
-                    {selectedVersionDetail.near_duplicate_reviews.length})
-                  </h5>
-                  {canWrite && (
-                    <div className="ml-field" style={{ marginBottom: '0.45rem' }}>
-                      <label htmlFor={`${uid}-dup-rationale`}>Resolution Rationale</label>
-                      <input
-                        id={`${uid}-dup-rationale`}
-                        type="text"
-                        value={dupRationale}
-                        onChange={(e) => setDupRationale(e.target.value)}
-                      />
-                    </div>
-                  )}
-                  <div className="near-dup-grid">
-                    {selectedVersionDetail.near_duplicate_reviews.map((rev) => {
-                      const leftAsset = assetMap.get(rev.left_asset_id);
-                      const rightAsset = assetMap.get(rev.right_asset_id);
-                      return (
-                        <div key={rev.id} className="near-dup-pair-card">
-                          <div className="row-between small">
-                            <span>
-                              <strong>{rev.metric_name}</strong> dist={rev.distance_score} · dHash=
-                              {String(rev.details.dhash_hamming ?? '-')} · pHash=
-                              {String(rev.details.phash_hamming ?? '-')}
-                            </span>
-                            <span
-                              className={`ml-pill ${
-                                rev.resolution_status === 'unresolved'
-                                  ? 'ml-pill-warn'
-                                  : 'ml-pill-ok'
-                              }`}
-                            >
-                              {rev.resolution_status}
-                            </span>
-                          </div>
-                          <div className="near-dup-pair-imgs">
-                            <div>
-                              <p className="ml-muted small">
-                                Left: {leftAsset?.original_filename ?? rev.left_asset_id} (group:{' '}
-                                <code>{String(rev.details.left_group_key ?? '')}</code>)
-                              </p>
-                              <img
-                                src={`/api/v1/assets/${encodeURIComponent(rev.left_asset_id)}/content`}
-                                alt={leftAsset?.original_filename ?? rev.left_asset_id}
-                                className="camera-preview-media"
-                              />
-                            </div>
-                            <div>
-                              <p className="ml-muted small">
-                                Right: {rightAsset?.original_filename ?? rev.right_asset_id} (group:{' '}
-                                <code>{String(rev.details.right_group_key ?? '')}</code>)
-                              </p>
-                              <img
-                                src={`/api/v1/assets/${encodeURIComponent(rev.right_asset_id)}/content`}
-                                alt={rightAsset?.original_filename ?? rev.right_asset_id}
-                                className="camera-preview-media"
-                              />
-                            </div>
-                          </div>
-                          {canWrite &&
-                            selectedVersionDetail.version.status === 'draft' &&
-                            rev.resolution_status === 'unresolved' && (
-                              <div className="inline-actions" style={{ marginTop: '0.45rem' }}>
-                                <button
-                                  type="button"
-                                  className="ml-btn-secondary"
-                                  data-testid={`dup-same-group-${rev.id}`}
-                                  onClick={() =>
-                                    void handleResolveNearDup(rev.id, 'confirmed_same_group')
-                                  }
-                                  disabled={busy}
-                                >
-                                  Merge Same Group
-                                </button>
-                                <button
-                                  type="button"
-                                  className="ml-btn-primary"
-                                  data-testid={`dup-distinct-${rev.id}`}
-                                  onClick={() =>
-                                    void handleResolveNearDup(rev.id, 'confirmed_distinct')
-                                  }
-                                  disabled={busy}
-                                >
-                                  Different Specimen
-                                </button>
-                              </div>
-                            )}
-                        </div>
-                      );
-                    })}
+        {view !== 'datasets' && (
+          <div className="ml-subcard">
+            <h4>2. Spatial Annotation Studio &amp; Human Verification Gate</h4>
+            {verifiedImages.length === 0 ? (
+              <p className="ml-muted small">No verified image assets in project.</p>
+            ) : (
+              <>
+                <div className="ml-filter-bar">
+                  <div className="ml-field">
+                    <label htmlFor={`${uid}-asset`}>Verified Original Asset</label>
+                    <select
+                      id={`${uid}-asset`}
+                      value={selectedAssetId}
+                      onChange={(e) => setSelectedAssetId(e.target.value)}
+                    >
+                      {verifiedImages.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.original_filename} (retention: {a.retention_mode})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="ml-field">
+                    <label htmlFor={`${uid}-ann-label`}>Active Class / Object Label</label>
+                    <input
+                      id={`${uid}-ann-label`}
+                      type="text"
+                      value={annotationLabel}
+                      onChange={(e) => setAnnotationLabel(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="ml-field">
+                    <label htmlFor={`${uid}-specimen`}>Specimen ID (optional)</label>
+                    <input
+                      id={`${uid}-specimen`}
+                      type="text"
+                      value={specimenId}
+                      onChange={(e) => setSpecimenId(e.target.value)}
+                    />
                   </div>
                 </div>
-              )}
 
-              <div
-                className="ml-subcard"
-                data-testid="coco-interchange-panel"
-                style={{ marginTop: '0.75rem' }}
-              >
-                <div className="row-between">
-                  <h5 style={{ margin: 0 }}>COCO 1.0 JSON Interchange</h5>
-                  <div className="inline-actions">
+                {assetStatus && (
+                  <p className="ml-muted small">
+                    Eligibility: <strong>{assetStatus.eligibility.status}</strong> (
+                    {assetStatus.eligibility.reason}) · Group:{' '}
+                    <code>{assetStatus.acquisition_group.acquisition_group_key}</code> (
+                    {assetStatus.acquisition_group.grouping_source})
+                  </p>
+                )}
+
+                <SpatialAnnotationCanvas
+                  imageUrl={
+                    selectedAssetId
+                      ? `/api/v1/assets/${encodeURIComponent(selectedAssetId)}/content`
+                      : null
+                  }
+                  activeLabel={annotationLabel}
+                  readOnly={!canWrite}
+                  boxes={boxes}
+                  polygons={polygons}
+                  points={points}
+                  onBoxesChange={setBoxes}
+                  onPolygonsChange={setPolygons}
+                  onPointsChange={setPoints}
+                  onGrabCutAssist={canWrite ? handleGrabCutAssist : undefined}
+                  grabCutBusy={grabCutBusy}
+                />
+
+                {canWrite && (
+                  <div className="inline-actions" style={{ marginTop: '0.6rem' }}>
+                    <button
+                      type="button"
+                      className="ml-btn-primary"
+                      data-testid="save-spatial-drafts-btn"
+                      onClick={() => void handleSaveSpatialDrafts()}
+                      disabled={busy}
+                    >
+                      Save Spatial Drafts (Awaiting Approval)
+                    </button>
                     <button
                       type="button"
                       className="ml-btn-secondary"
-                      data-testid="export-coco-btn"
-                      onClick={() => void handleExportCoco(selectedVersionDetail.version.id)}
+                      onClick={(e) => void handleSaveAnnotation(e)}
                       disabled={busy}
                     >
-                      Export COCO 1.0 JSON
+                      Save &amp; Approve Classification
                     </button>
-                    {exportedCoco && (
-                      <button
-                        type="button"
-                        className="ml-btn-primary"
-                        onClick={handleDownloadCocoBlob}
-                      >
-                        Download JSON
-                      </button>
-                    )}
                   </div>
+                )}
+
+                {assetStatus && assetStatus.annotations.length > 0 && (
+                  <div style={{ marginTop: '0.75rem' }} data-testid="asset-annotations-list">
+                    <strong className="small">
+                      Persisted Annotations ({assetStatus.annotations.length}) — Human Verification
+                      Gate
+                    </strong>
+                    <ul className="ml-list">
+                      {assetStatus.annotations.map((ann) => (
+                        <li key={ann.id} className="ml-list-row small">
+                          <span>
+                            <strong>{ann.annotation_type}</strong> v{ann.current_version} · origin:{' '}
+                            <code>{ann.source_origin}</code> ·{' '}
+                            <span
+                              className={`ml-pill ${
+                                ann.verification_status === 'approved' ||
+                                ann.verification_status === 'verified'
+                                  ? 'ml-pill-ok'
+                                  : ann.verification_status === 'rejected'
+                                    ? 'ml-pill-danger'
+                                    : 'ml-pill-warn'
+                              }`}
+                            >
+                              {ann.verification_status}
+                            </span>
+                          </span>
+                          {canWrite && (
+                            <div className="inline-actions">
+                              {ann.verification_status !== 'approved' && (
+                                <button
+                                  type="button"
+                                  className="ml-btn-primary"
+                                  data-testid={`approve-ann-${ann.annotation_type}`}
+                                  onClick={() =>
+                                    void handleVerifyAnnotationAction(ann.id, 'approved')
+                                  }
+                                  disabled={busy}
+                                >
+                                  Approve
+                                </button>
+                              )}
+                              {ann.verification_status !== 'rejected' && (
+                                <button
+                                  type="button"
+                                  className="ml-btn-danger"
+                                  data-testid={`reject-ann-${ann.annotation_type}`}
+                                  onClick={() =>
+                                    void handleVerifyAnnotationAction(ann.id, 'rejected')
+                                  }
+                                  disabled={busy}
+                                >
+                                  Reject
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
+        {view !== 'annotation' && (
+          <div className="ml-subcard">
+            <h4>3. Dataset Versions, Duplicate Triage, SVG Audits &amp; COCO 1.0</h4>
+            {canWrite && (
+              <form className="ml-inline-form" onSubmit={(e) => void handleCreateDataset(e)}>
+                <div className="ml-field">
+                  <label htmlFor={`${uid}-ds-name`}>New Dataset Name</label>
+                  <input
+                    id={`${uid}-ds-name`}
+                    type="text"
+                    placeholder="e.g. quartz-qc-v1"
+                    value={datasetName}
+                    onChange={(e) => setDatasetName(e.target.value)}
+                    required
+                  />
                 </div>
-                {exportedCoco && (
-                  <pre className="small" data-testid="coco-export-preview">
-                    {JSON.stringify(exportedCoco, null, 2)}
-                  </pre>
-                )}
+                <div className="ml-field">
+                  <label htmlFor={`${uid}-ds-type`}>Problem Type</label>
+                  <select
+                    id={`${uid}-ds-type`}
+                    value={problemType}
+                    onChange={(e) => setProblemType(e.target.value as DatasetProblemType)}
+                  >
+                    <option value="classification">classification</option>
+                    <option value="detection">detection</option>
+                    <option value="segmentation">segmentation</option>
+                    <option value="quality">quality</option>
+                    <option value="regression">regression</option>
+                  </select>
+                </div>
+                <button type="submit" className="ml-btn-primary" disabled={busy}>
+                  Create Dataset
+                </button>
+              </form>
+            )}
 
+            {datasets.length > 0 && (
+              <div className="ml-filter-bar">
+                <div className="ml-field">
+                  <label htmlFor={`${uid}-ds-select`}>Selected Dataset</label>
+                  <select
+                    id={`${uid}-ds-select`}
+                    value={selectedDatasetId}
+                    onChange={(e) => setSelectedDatasetId(e.target.value)}
+                  >
+                    {datasets.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name} ({d.problem_type})
+                      </option>
+                    ))}
+                  </select>
+                </div>
                 {canWrite && (
-                  <form onSubmit={(e) => void handleImportCoco(e)} style={{ marginTop: '0.5rem' }}>
-                    <label htmlFor={`${uid}-coco-import`} className="small">
-                      Import COCO 1.0 JSON (stages labels as <code>draft</code> — human approval
-                      required)
-                    </label>
-                    <textarea
-                      id={`${uid}-coco-import`}
-                      data-testid="coco-import-textarea"
-                      rows={4}
-                      value={cocoImportJson}
-                      onChange={(e) => setCocoImportJson(e.target.value)}
-                      placeholder='{"categories":[{"id":1,"name":"quartz"}],"images":[...],"annotations":[...]}'
-                      style={{ width: '100%', fontFamily: 'monospace' }}
-                    />
-                    <button
-                      type="submit"
-                      className="ml-btn-secondary"
-                      data-testid="import-coco-btn"
-                      disabled={busy || !cocoImportJson.trim()}
-                    >
-                      Import COCO Drafts
-                    </button>
-                  </form>
-                )}
-
-                {cocoImportResult && (
-                  <p className="ml-muted small" data-testid="coco-import-result">
-                    Imported <strong>{cocoImportResult.imported_assets}</strong> asset(s), staged{' '}
-                    <strong>{cocoImportResult.staged_annotations}</strong> annotation(s) as{' '}
-                    <code>{cocoImportResult.verification_status}</code>. Skipped files:{' '}
-                    {cocoImportResult.skipped_filenames.length}.
-                  </p>
+                  <button
+                    type="button"
+                    className="ml-btn-secondary"
+                    onClick={() => void handleBuildDraftVersion()}
+                    disabled={busy || !selectedDatasetId}
+                  >
+                    Build Draft Version
+                  </button>
                 )}
               </div>
-            </div>
-          )}
-        </div>
+            )}
+
+            {versions.length > 0 && (
+              <ul className="ml-list">
+                {versions.map((v) => (
+                  <li key={v.id} className="ml-list-row small">
+                    <span>
+                      Version <strong>v{v.version}</strong> ({v.status})
+                    </span>
+                    <div className="row-actions">
+                      <button
+                        type="button"
+                        className="ml-btn-secondary"
+                        onClick={() =>
+                          void getDatasetVersionDetail(v.id).then(setSelectedVersionDetail)
+                        }
+                      >
+                        Inspect
+                      </button>
+                      {canAdmin && v.status === 'draft' && (
+                        <button
+                          type="button"
+                          className="ml-btn-primary"
+                          onClick={() => void handlePublishVersion(v.id)}
+                          disabled={busy}
+                        >
+                          Publish Snapshot
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {selectedVersionDetail && (
+              <div className="ml-subcard" data-testid="dataset-version-detail">
+                <p className="small">
+                  <strong>
+                    {selectedVersionDetail.dataset.name} v{selectedVersionDetail.version.version}
+                  </strong>{' '}
+                  · Status: <code>{selectedVersionDetail.version.status}</code> · Snapshot SHA-256:{' '}
+                  <code data-testid="dataset-snapshot-hash">
+                    {selectedVersionDetail.version.snapshot_sha256 ?? 'unpublished'}
+                  </code>
+                </p>
+                {selectedVersionDetail.version.compliance_status && (
+                  <p className="small">
+                    Compliance State:{' '}
+                    <span
+                      data-testid="dataset-compliance-state"
+                      className={`ml-pill ${
+                        selectedVersionDetail.version.compliance_status.compliance_state === 'clean'
+                          ? 'ml-pill-ok'
+                          : 'ml-pill-danger'
+                      }`}
+                    >
+                      {selectedVersionDetail.version.compliance_status.compliance_state}
+                    </span>{' '}
+                    (affected:{' '}
+                    {selectedVersionDetail.version.compliance_status.withdrawn_asset_count})
+                  </p>
+                )}
+
+                <div className="svg-chart-grid" data-testid="dataset-svg-charts">
+                  <SvgHorizontalBarChart
+                    title="Class Distribution"
+                    entries={chartStats.classEntries}
+                    barColor="#4C7892"
+                    testId="svg-class-dist"
+                  />
+                  <SvgHorizontalBarChart
+                    title="Split & Quality Breakdown"
+                    entries={chartStats.splitQualityEntries}
+                    barColor="#347A58"
+                    testId="svg-split-quality"
+                  />
+                  <div className="svg-chart-card" data-testid="leakage-audit-box">
+                    <h5 style={{ margin: '0 0 0.4rem 0' }}>Group Leakage Audit</h5>
+                    <ul className="ml-list small">
+                      <li>
+                        Cross-Split Group Overlap:{' '}
+                        <strong>{String(chartStats.leakage.cross_split_group_overlap ?? 0)}</strong>
+                      </li>
+                      <li>
+                        Cross-Split SHA-256 Overlap:{' '}
+                        <strong>
+                          {String(chartStats.leakage.cross_split_sha256_overlap ?? 0)}
+                        </strong>
+                      </li>
+                      <li>
+                        Exact Duplicates Blocked:{' '}
+                        <strong>{String(chartStats.leakage.exact_duplicates_blocked ?? 0)}</strong>
+                      </li>
+                      <li>
+                        Unresolved Near-Duplicates:{' '}
+                        <strong>
+                          {String(chartStats.leakage.unresolved_near_duplicates ?? 0)}
+                        </strong>
+                      </li>
+                    </ul>
+                  </div>
+                </div>
+
+                {selectedVersionDetail.near_duplicate_reviews.length > 0 && (
+                  <div data-testid="near-dup-comparator" style={{ marginTop: '0.75rem' }}>
+                    <h5 style={{ margin: '0 0 0.35rem 0' }}>
+                      Side-by-Side Near-Duplicate Image Triage (
+                      {selectedVersionDetail.near_duplicate_reviews.length})
+                    </h5>
+                    {canWrite && (
+                      <div className="ml-field" style={{ marginBottom: '0.45rem' }}>
+                        <label htmlFor={`${uid}-dup-rationale`}>Resolution Rationale</label>
+                        <input
+                          id={`${uid}-dup-rationale`}
+                          type="text"
+                          value={dupRationale}
+                          onChange={(e) => setDupRationale(e.target.value)}
+                        />
+                      </div>
+                    )}
+                    <div className="near-dup-grid">
+                      {selectedVersionDetail.near_duplicate_reviews.map((rev) => {
+                        const leftAsset = assetMap.get(rev.left_asset_id);
+                        const rightAsset = assetMap.get(rev.right_asset_id);
+                        return (
+                          <div key={rev.id} className="near-dup-pair-card">
+                            <div className="row-between small">
+                              <span>
+                                <strong>{rev.metric_name}</strong> dist={rev.distance_score} ·
+                                dHash=
+                                {String(rev.details.dhash_hamming ?? '-')} · pHash=
+                                {String(rev.details.phash_hamming ?? '-')}
+                              </span>
+                              <span
+                                className={`ml-pill ${
+                                  rev.resolution_status === 'unresolved'
+                                    ? 'ml-pill-warn'
+                                    : 'ml-pill-ok'
+                                }`}
+                              >
+                                {rev.resolution_status}
+                              </span>
+                            </div>
+                            <div className="near-dup-pair-imgs">
+                              <div>
+                                <p className="ml-muted small">
+                                  Left: {leftAsset?.original_filename ?? rev.left_asset_id} (group:{' '}
+                                  <code>{String(rev.details.left_group_key ?? '')}</code>)
+                                </p>
+                                <img
+                                  src={`/api/v1/assets/${encodeURIComponent(rev.left_asset_id)}/content`}
+                                  alt={leftAsset?.original_filename ?? rev.left_asset_id}
+                                  className="camera-preview-media"
+                                />
+                              </div>
+                              <div>
+                                <p className="ml-muted small">
+                                  Right: {rightAsset?.original_filename ?? rev.right_asset_id}{' '}
+                                  (group: <code>{String(rev.details.right_group_key ?? '')}</code>)
+                                </p>
+                                <img
+                                  src={`/api/v1/assets/${encodeURIComponent(rev.right_asset_id)}/content`}
+                                  alt={rightAsset?.original_filename ?? rev.right_asset_id}
+                                  className="camera-preview-media"
+                                />
+                              </div>
+                            </div>
+                            {canWrite &&
+                              selectedVersionDetail.version.status === 'draft' &&
+                              rev.resolution_status === 'unresolved' && (
+                                <div className="inline-actions" style={{ marginTop: '0.45rem' }}>
+                                  <button
+                                    type="button"
+                                    className="ml-btn-secondary"
+                                    data-testid={`dup-same-group-${rev.id}`}
+                                    onClick={() =>
+                                      void handleResolveNearDup(rev.id, 'confirmed_same_group')
+                                    }
+                                    disabled={busy}
+                                  >
+                                    Merge Same Group
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="ml-btn-primary"
+                                    data-testid={`dup-distinct-${rev.id}`}
+                                    onClick={() =>
+                                      void handleResolveNearDup(rev.id, 'confirmed_distinct')
+                                    }
+                                    disabled={busy}
+                                  >
+                                    Different Specimen
+                                  </button>
+                                </div>
+                              )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <div
+                  className="ml-subcard"
+                  data-testid="coco-interchange-panel"
+                  style={{ marginTop: '0.75rem' }}
+                >
+                  <div className="row-between">
+                    <h5 style={{ margin: 0 }}>COCO 1.0 JSON Interchange</h5>
+                    <div className="inline-actions">
+                      <button
+                        type="button"
+                        className="ml-btn-secondary"
+                        data-testid="export-coco-btn"
+                        onClick={() => void handleExportCoco(selectedVersionDetail.version.id)}
+                        disabled={busy}
+                      >
+                        Export COCO 1.0 JSON
+                      </button>
+                      {exportedCoco && (
+                        <button
+                          type="button"
+                          className="ml-btn-primary"
+                          onClick={handleDownloadCocoBlob}
+                        >
+                          Download JSON
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {exportedCoco && (
+                    <pre className="small" data-testid="coco-export-preview">
+                      {JSON.stringify(exportedCoco, null, 2)}
+                    </pre>
+                  )}
+
+                  {canWrite && (
+                    <form
+                      onSubmit={(e) => void handleImportCoco(e)}
+                      style={{ marginTop: '0.5rem' }}
+                    >
+                      <label htmlFor={`${uid}-coco-import`} className="small">
+                        Import COCO 1.0 JSON (stages labels as <code>draft</code> — human approval
+                        required)
+                      </label>
+                      <textarea
+                        id={`${uid}-coco-import`}
+                        data-testid="coco-import-textarea"
+                        rows={4}
+                        value={cocoImportJson}
+                        onChange={(e) => setCocoImportJson(e.target.value)}
+                        placeholder='{"categories":[{"id":1,"name":"quartz"}],"images":[...],"annotations":[...]}'
+                        style={{ width: '100%', fontFamily: 'monospace' }}
+                      />
+                      <button
+                        type="submit"
+                        className="ml-btn-secondary"
+                        data-testid="import-coco-btn"
+                        disabled={busy || !cocoImportJson.trim()}
+                      >
+                        Import COCO Drafts
+                      </button>
+                    </form>
+                  )}
+
+                  {cocoImportResult && (
+                    <p className="ml-muted small" data-testid="coco-import-result">
+                      Imported <strong>{cocoImportResult.imported_assets}</strong> asset(s), staged{' '}
+                      <strong>{cocoImportResult.staged_annotations}</strong> annotation(s) as{' '}
+                      <code>{cocoImportResult.verification_status}</code>. Skipped files:{' '}
+                      {cocoImportResult.skipped_filenames.length}.
+                    </p>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </section>
   );

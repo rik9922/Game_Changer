@@ -204,24 +204,24 @@ export function TrainingCurvesChart({ run }: { run: TrainingRun | null }) {
             role="img"
             aria-label="Training and validation loss curves"
           >
-            <line x1={padX} y1={h - padY} x2={w - padX} y2={h - padY} stroke="#cbd5e1" />
-            <line x1={padX} y1={padY} x2={padX} y2={h - padY} stroke="#cbd5e1" />
+            <line x1={padX} y1={h - padY} x2={w - padX} y2={h - padY} stroke="#E1E6DF" />
+            <line x1={padX} y1={padY} x2={padX} y2={h - padY} stroke="#E1E6DF" />
             {trainLossPts && (
-              <polyline fill="none" stroke="#2563eb" strokeWidth={2} points={trainLossPts} />
+              <polyline fill="none" stroke="#4C7892" strokeWidth={2} points={trainLossPts} />
             )}
             {valLossPts && (
               <polyline
                 fill="none"
-                stroke="#d97706"
+                stroke="#A96F2B"
                 strokeWidth={2}
                 strokeDasharray="4 3"
                 points={valLossPts}
               />
             )}
-            <text x={4} y={padY + 6} fontSize={9} fill="#64748b">
+            <text x={4} y={padY + 6} fontSize={9} fill="#68766F">
               {maxLoss.toFixed(2)}
             </text>
-            <text x={8} y={h - padY} fontSize={9} fill="#64748b">
+            <text x={8} y={h - padY} fontSize={9} fill="#68766F">
               0
             </text>
           </svg>
@@ -239,24 +239,24 @@ export function TrainingCurvesChart({ run }: { run: TrainingRun | null }) {
             role="img"
             aria-label="Training and validation accuracy curves"
           >
-            <line x1={padX} y1={h - padY} x2={w - padX} y2={h - padY} stroke="#cbd5e1" />
-            <line x1={padX} y1={padY} x2={padX} y2={h - padY} stroke="#cbd5e1" />
+            <line x1={padX} y1={h - padY} x2={w - padX} y2={h - padY} stroke="#E1E6DF" />
+            <line x1={padX} y1={padY} x2={padX} y2={h - padY} stroke="#E1E6DF" />
             {trainAccPts && (
-              <polyline fill="none" stroke="#059669" strokeWidth={2} points={trainAccPts} />
+              <polyline fill="none" stroke="#347A58" strokeWidth={2} points={trainAccPts} />
             )}
             {valAccPts && (
               <polyline
                 fill="none"
-                stroke="#7c3aed"
+                stroke="#21483C"
                 strokeWidth={2}
                 strokeDasharray="4 3"
                 points={valAccPts}
               />
             )}
-            <text x={8} y={padY + 6} fontSize={9} fill="#64748b">
+            <text x={8} y={padY + 6} fontSize={9} fill="#68766F">
               1.0
             </text>
-            <text x={8} y={h - padY} fontSize={9} fill="#64748b">
+            <text x={8} y={h - padY} fontSize={9} fill="#68766F">
               0.0
             </text>
           </svg>
@@ -303,14 +303,14 @@ export function CalibrationChart({ evaluation }: { evaluation: ModelEvaluation |
         role="img"
         aria-label="Confidence reliability calibration chart"
       >
-        <line x1={padX} y1={h - padY} x2={w - padX} y2={h - padY} stroke="#cbd5e1" />
-        <line x1={padX} y1={padY} x2={padX} y2={h - padY} stroke="#cbd5e1" />
+        <line x1={padX} y1={h - padY} x2={w - padX} y2={h - padY} stroke="#E1E6DF" />
+        <line x1={padX} y1={padY} x2={padX} y2={h - padY} stroke="#E1E6DF" />
         <line
           x1={padX}
           y1={h - padY}
           x2={w - padX}
           y2={padY}
-          stroke="#94a3b8"
+          stroke="#8B9690"
           strokeDasharray="4 3"
         />
         {rawBins.map((bin, idx) => {
@@ -325,7 +325,7 @@ export function CalibrationChart({ evaluation }: { evaluation: ModelEvaluation |
                 y={y}
                 width={Math.max(4, barW - 4)}
                 height={barH}
-                fill={bin.count > 0 ? '#2563eb' : '#e2e8f0'}
+                fill={bin.count > 0 ? '#4C7892' : '#E1E6DF'}
                 opacity={bin.count > 0 ? 0.8 : 0.35}
                 rx={2}
               >
@@ -336,13 +336,13 @@ export function CalibrationChart({ evaluation }: { evaluation: ModelEvaluation |
             </g>
           );
         })}
-        <text x={8} y={padY + 6} fontSize={9} fill="#64748b">
+        <text x={8} y={padY + 6} fontSize={9} fill="#68766F">
           1.0
         </text>
-        <text x={8} y={h - padY} fontSize={9} fill="#64748b">
+        <text x={8} y={h - padY} fontSize={9} fill="#68766F">
           0.0
         </text>
-        <text x={w - padX - 24} y={h - 4} fontSize={9} fill="#64748b">
+        <text x={w - padX - 24} y={h - 4} fontSize={9} fill="#68766F">
           conf
         </text>
       </svg>
