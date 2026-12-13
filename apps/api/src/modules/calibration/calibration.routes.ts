@@ -711,7 +711,8 @@ export const calibrationRoutes: FastifyPluginAsync<CalibrationRoutesOptions> = a
           400: ErrorEnvelopeSchema,
           401: ErrorEnvelopeSchema,
           403: ErrorEnvelopeSchema,
-          404: ErrorEnvelopeSchema
+          404: ErrorEnvelopeSchema,
+          422: ErrorEnvelopeSchema
         }
       }
     },
@@ -726,9 +727,10 @@ export const calibrationRoutes: FastifyPluginAsync<CalibrationRoutesOptions> = a
         throw new AppError(403, 'FORBIDDEN', 'Role cannot execute calibration benchmark');
       }
 
+      let benchmarkDriftAlerts: string[] = [];
       if (request.body.calibration_profile_id) {
         const rows = await opts.db
-          .select({ id: calibrationProfiles.id })
+          .select()
           .from(calibrationProfiles)
           .where(
             and(
@@ -737,12 +739,25 @@ export const calibrationRoutes: FastifyPluginAsync<CalibrationRoutesOptions> = a
             )
           )
           .limit(1);
-        if (!rows[0]) {
+        const profile = rows[0];
+        if (!profile) {
           throw new AppError(
             404,
             'RESOURCE_NOT_FOUND',
             'Calibration profile not found in workspace'
           );
+        }
+        const isExpired = profile.validUntil !== null && profile.validUntil.getTime() <= Date.now();
+        if (!request.body.synthetic_only && (profile.status !== 'active' || isExpired)) {
+          throw new AppError(
+            422,
+            'INVALID_CALIBRATION',
+            `Calibration profile '${profile.id}' is ${isExpired ? 'expired' : profile.status} and cannot qualify physical validation`
+          );
+        }
+        const drift = assessCalibrationProfileDrift(profile);
+        if (drift.drift_status !== 'healthy') {
+          benchmarkDriftAlerts = drift.alerts;
         }
       }
 
@@ -754,6 +769,9 @@ export const calibrationRoutes: FastifyPluginAsync<CalibrationRoutesOptions> = a
         tolerance_rel_pct: request.body.tolerance_rel_pct,
         samples: request.body.samples
       });
+      if (benchmarkDriftAlerts.length > 0) {
+        report.notes.push(...benchmarkDriftAlerts);
+      }
 
       await opts.db.insert(auditEvents).values({
         id: `aud_${crypto.randomUUID()}`,

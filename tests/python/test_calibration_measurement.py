@@ -350,3 +350,15 @@ def test_worker_calibration_check_and_calibrated_baseline_inspection() -> None:
     )
     assert expired_base.payload["coordinate_space"] == "pixel"
     assert "calibration_refused:calibration_expired" in expired_base.quality["flags"]
+    assert (
+        expired_base.payload["calibration_provenance"]["measurement_coordinate_system"]
+        == "pixel_space"
+    )
+    assert cal_base.payload["calibration_provenance"]["calibration_profile_id"] == "cal_10px_mm"
+
+    # Direct measure_planar_distance caller must also refuse raw dicts without profile ID
+    direct_refused = measure_planar_distance(
+        (0.0, 0.0), (100.0, 0.0), calibration={"pixels_per_mm": 10.0}
+    )
+    assert direct_refused["coordinate_space"] == "pixel"
+    assert direct_refused["validity_status"] == "missing_calibration_profile_id"

@@ -247,6 +247,23 @@ def run_baseline_inspection(
         "detected_region_count": total_regions,
         "foreground_area_px": total_area_px,
         "minimum_object_area_px": min_area_px,
+        "calibration_provenance": {
+            "measurement_coordinate_system": (
+                "calibrated_planar" if has_planar_calibration else "pixel_space"
+            ),
+            "calibration_profile_id": (
+                calibration_cfg.get("calibration_profile_id")
+                if has_planar_calibration and calibration_cfg is not None
+                else None
+            ),
+            "intrinsics_undistortion_applied": (
+                has_planar_calibration
+                and calibration_cfg is not None
+                and isinstance(calibration_cfg.get("camera_matrix"), list)
+                and isinstance(calibration_cfg.get("dist_coeffs"), list)
+            ),
+            "unsupported_coordinate_systems": ["reconstructed_3d"],
+        },
         "items": per_image_results,
     }
     if has_planar_calibration and calibration_cfg is not None:

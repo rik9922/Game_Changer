@@ -3075,6 +3075,7 @@ export class DatasetsService {
     let authorizedCount = 0;
 
     const realAssetIdSet = new Set<string>();
+    const authorizedRealAssetIds = new Set<string>();
     const distinctPhysicalGroups = new Set<string>();
     const incompleteAssetIds: string[] = [];
 
@@ -3127,6 +3128,7 @@ export class DatasetsService {
       const authRes = await this.resolveAssetTrainingAuthorization(this.db, asset);
       if (authRes.authorized && asset.retentionMode !== 'ephemeral') {
         authorizedCount += 1;
+        authorizedRealAssetIds.add(asset.id);
       }
     }
 
@@ -3144,8 +3146,26 @@ export class DatasetsService {
         )
       );
 
+    const publishedVersionIds = publishedVersions.map((v) => v.id);
+    const compRows =
+      publishedVersionIds.length > 0
+        ? await this.db
+            .select({
+              datasetVersionId: datasetComplianceStatus.datasetVersionId,
+              complianceState: datasetComplianceStatus.complianceState
+            })
+            .from(datasetComplianceStatus)
+            .where(inArray(datasetComplianceStatus.datasetVersionId, publishedVersionIds))
+        : [];
+    const compStateByVersion = new Map(
+      compRows.map((c) => [c.datasetVersionId, c.complianceState])
+    );
+    const cleanPublishedVersionIds = publishedVersionIds.filter(
+      (id) => compStateByVersion.get(id) !== 'withdrawal_affected'
+    );
+
     let untouchedTestHoldoutReal = 0;
-    if (publishedVersions.length > 0 && realAssetIdSet.size > 0) {
+    if (cleanPublishedVersionIds.length > 0 && authorizedRealAssetIds.size > 0) {
       const sampleRows = await this.db
         .select({
           assetId: trainingDatasetSamples.assetId,
@@ -3154,15 +3174,12 @@ export class DatasetsService {
         .from(trainingDatasetSamples)
         .where(
           and(
-            inArray(
-              trainingDatasetSamples.datasetVersionId,
-              publishedVersions.map((v) => v.id)
-            ),
+            inArray(trainingDatasetSamples.datasetVersionId, cleanPublishedVersionIds),
             eq(trainingDatasetSamples.split, 'test')
           )
         );
       untouchedTestHoldoutReal = new Set(
-        sampleRows.map((s) => s.assetId).filter((id) => realAssetIdSet.has(id))
+        sampleRows.map((s) => s.assetId).filter((id) => authorizedRealAssetIds.has(id))
       ).size;
     }
 
@@ -3236,10 +3253,10 @@ export class DatasetsService {
         status:
           realPhysicalAssets === 0
             ? 'blocked_external_input'
-            : publishedVersions.length > 0 && untouchedTestHoldoutReal >= minHoldoutReal
+            : cleanPublishedVersionIds.length > 0 && untouchedTestHoldoutReal >= minHoldoutReal
               ? 'pass'
               : 'fail',
-        detail: `Published versions: ${publishedVersions.length}; untouched test-split real assets: ${untouchedTestHoldoutReal}/${minHoldoutReal}.`
+        detail: `Clean published versions: ${cleanPublishedVersionIds.length}/${publishedVersions.length}; untouched authorized test-split real assets: ${untouchedTestHoldoutReal}/${minHoldoutReal}.`
       }
     ];
 

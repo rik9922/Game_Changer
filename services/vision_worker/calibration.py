@@ -358,16 +358,20 @@ def _prepare_points_mm(
     if calibration is None:
         return None, "uncalibrated_pixel_only", {}
 
-    cam = calibration.get("camera_matrix")
-    dist = calibration.get("dist_coeffs")
+    ok, refusal_reason, cal_cfg = validate_runtime_calibration_payload(calibration)
+    if not ok or cal_cfg is None:
+        return None, refusal_reason or "uncalibrated_pixel_only", {"physical_units_refused": True}
+
+    cam = cal_cfg.get("camera_matrix")
+    dist = cal_cfg.get("dist_coeffs")
     pts = (
         undistort_points_px(points_px, cam, dist)
         if isinstance(cam, list) and isinstance(dist, list)
         else points_px
     )
 
-    h = calibration.get("homography_px_to_mm")
-    ppm = calibration.get("pixels_per_mm")
+    h = cal_cfg.get("homography_px_to_mm")
+    ppm = cal_cfg.get("pixels_per_mm")
     if isinstance(h, list):
         mapped = [_apply_homography(h, p) for p in pts]
         p0 = _apply_homography(h, pts[0])
@@ -382,9 +386,9 @@ def _prepare_points_mm(
             {
                 "mm_per_px": mm_per_px,
                 "scale_relative_uncertainty": float(
-                    calibration.get("scale_relative_uncertainty", 0.005)
+                    cal_cfg.get("scale_relative_uncertainty", 0.005)
                 ),
-                "homography_rms_residual_mm": float(calibration.get("rms_residual_mm", 0.0)),
+                "homography_rms_residual_mm": float(cal_cfg.get("rms_residual_mm", 0.0)),
             },
         )
     if isinstance(ppm, (int, float)) and float(ppm) > 0:
@@ -396,7 +400,7 @@ def _prepare_points_mm(
             {
                 "mm_per_px": 1.0 / scale,
                 "scale_relative_uncertainty": float(
-                    calibration.get("scale_relative_uncertainty", 0.005)
+                    cal_cfg.get("scale_relative_uncertainty", 0.005)
                 ),
                 "homography_rms_residual_mm": 0.0,
             },

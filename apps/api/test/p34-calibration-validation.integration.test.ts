@@ -535,6 +535,28 @@ describe('P34 physical calibration & measurement validation integration tests', 
     expect(bench.within_tolerance).toBe(true);
     expect(bench.invalid_calibration_rejection_rate).toBe(1);
 
+    const expiredPhysicalBenchRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/projects/${projectId}/calibration-benchmark`,
+      headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+      payload: {
+        calibration_profile_id: expiredCalId,
+        synthetic_only: false,
+        samples: [
+          {
+            sample_id: 'phys-exp-1',
+            condition: 'center',
+            measured_mm: 25.0,
+            ground_truth_caliper_mm: 25.0
+          }
+        ]
+      }
+    });
+    expect(expiredPhysicalBenchRes.statusCode).toBe(422);
+    expect(expiredPhysicalBenchRes.json<{ error: { code: string } }>().error.code).toBe(
+      'INVALID_CALIBRATION'
+    );
+
     const viewerAuth = await loginAs(app, 'viewer-p34@local.dev', 'Password12345!');
     const viewerBenchRes = await app.inject({
       method: 'POST',

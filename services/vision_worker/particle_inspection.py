@@ -500,6 +500,11 @@ def run_particle_inspection(
             "Calibrated planar dimensions assume single-layer co-planarity with the ref plane."
         )
 
+    raw_cal_cfg = parameters.get("calibration")
+    has_planar_header, _, valid_cal_header = validate_runtime_calibration_payload(
+        raw_cal_cfg if isinstance(raw_cal_cfg, dict) else None
+    )
+
     return AnalysisResultEnvelope(
         schema_version="1.0",
         status=overall_status,  # type: ignore[arg-type]
@@ -510,6 +515,17 @@ def run_particle_inspection(
             "visible_particle_count": total_particles,
             "foreign_object_count": total_foreign,
             "size_distribution": size_distribution,
+            "calibration_provenance": {
+                "measurement_coordinate_system": (
+                    "calibrated_planar" if coord_space == "planar_mm" else "pixel_space"
+                ),
+                "calibration_profile_id": (
+                    valid_cal_header.get("calibration_profile_id")
+                    if has_planar_header and valid_cal_header is not None
+                    else None
+                ),
+                "unsupported_coordinate_systems": ["reconstructed_3d"],
+            },
             "items": items,
         },
         quality={
