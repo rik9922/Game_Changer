@@ -39,6 +39,9 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
 
+      - name: Install system media tools (ffmpeg / ffprobe)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
       - name: Provision Python worker runtime for API integration tests
         run: uv sync --locked --no-dev
 
@@ -80,6 +83,9 @@ jobs:
           python-version: "3.12"
           enable-cache: true
           cache-dependency-glob: uv.lock
+
+      - name: Install system media tools (ffmpeg / ffprobe)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
 
       - name: Sync locked Python runtime & dev dependencies
         run: uv sync --locked --dev
