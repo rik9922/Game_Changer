@@ -97,7 +97,20 @@ function createAbortError(): Error {
 
 async function parseJsonResponse<T>(response: Response, uploadId?: string): Promise<T> {
   const text = await response.text();
-  const parsed = text ? (JSON.parse(text) as unknown) : {};
+  let parsed: unknown = {};
+  if (text) {
+    try {
+      parsed = JSON.parse(text) as unknown;
+    } catch {
+      const statusCode = response.status || 502;
+      throw new ResumableUploadHttpError(
+        statusCode,
+        statusCode >= 500 ? 'API_PROXY_ERROR' : 'INVALID_API_RESPONSE',
+        `Upload endpoint returned HTTP ${statusCode} non-JSON response`,
+        uploadId
+      );
+    }
+  }
   if (!response.ok) {
     const errEnv = parsed as Partial<ErrorEnvelope>;
     const code = errEnv.error?.code ?? `HTTP_${response.status}`;

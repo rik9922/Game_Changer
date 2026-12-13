@@ -176,19 +176,51 @@ async function requestJson<T>(
     headers.set('x-csrf-token', csrfToken);
   }
 
-  const response = await fetch(path, {
-    ...fetchOpts,
-    headers,
-    credentials: deviceToken ? 'omit' : 'include'
-  });
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      ...fetchOpts,
+      headers,
+      credentials: deviceToken ? 'omit' : 'include'
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw err;
+    }
+    throw new ApiClientError(
+      0,
+      'NETWORK_UNREACHABLE',
+      'Cannot reach the local API server. Ensure the local stack/API service is running and connected.'
+    );
+  }
 
   const text = await response.text();
-  const parsed = text ? (JSON.parse(text) as unknown) : {};
+  let parsed: unknown = {};
+  if (text) {
+    try {
+      parsed = JSON.parse(text) as unknown;
+    } catch {
+      const statusCode = response.status || 502;
+      throw new ApiClientError(
+        statusCode,
+        statusCode >= 500 ? 'API_PROXY_ERROR' : 'INVALID_API_RESPONSE',
+        response.ok
+          ? 'API returned a non-JSON response. Verify Vite is proxying /api to the API server.'
+          : `API server unavailable or misconfigured (HTTP ${statusCode} non-JSON response).`
+      );
+    }
+  }
 
   if (!response.ok && (!expectedStatuses || !expectedStatuses.includes(response.status))) {
     const errEnv = parsed as Partial<ErrorEnvelope>;
-    const code = errEnv.error?.code ?? `HTTP_${response.status}`;
-    const message = errEnv.error?.message ?? `Request failed with status ${response.status}`;
+    const code =
+      errEnv.error?.code ??
+      (!text && response.status >= 500 ? 'API_PROXY_ERROR' : `HTTP_${response.status}`);
+    const message =
+      errEnv.error?.message ??
+      (!text && response.status >= 500
+        ? `Local API server unreachable via proxy (HTTP ${response.status}). Ensure the API service is running on :4000.`
+        : `Request failed with status ${response.status}`);
     throw new ApiClientError(response.status, code, message);
   }
 

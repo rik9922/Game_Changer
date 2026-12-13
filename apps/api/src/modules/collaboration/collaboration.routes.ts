@@ -577,7 +577,13 @@ export const collaborationRoutes: FastifyPluginAsync<CollaborationRoutesOptions>
     async (socket, request) => {
       const originHeader =
         typeof request.headers.origin === 'string' ? request.headers.origin : undefined;
-      if (!isOriginAllowedForWs(originHeader, opts.webOrigin, request.headers.host)) {
+      const forwardedHost =
+        typeof request.headers['x-forwarded-host'] === 'string'
+          ? request.headers['x-forwarded-host']
+          : undefined;
+      if (
+        !isOriginAllowedForWs(originHeader, opts.webOrigin, request.headers.host, forwardedHost)
+      ) {
         socket.close(1008, 'Origin rejected');
         return;
       }

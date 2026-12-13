@@ -29,7 +29,7 @@ echo "Applying migrations and ensuring dev operator seed..."
 pnpm --filter @camera-intel/api db:migrate >/dev/null
 pnpm --filter @camera-intel/api db:seed >/dev/null
 
-if [ ! -f "apps/api/dist/server.js" ]; then
+if [ ! -f "apps/api/dist/server.js" ] || [ -n "$(find packages/api-contracts/src apps/api/src -type f -newer apps/api/dist/server.js 2>/dev/null | head -n 1)" ]; then
   pnpm --filter @camera-intel/api-contracts build
   pnpm --filter @camera-intel/api build
 fi

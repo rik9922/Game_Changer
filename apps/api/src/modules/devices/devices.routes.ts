@@ -15,6 +15,7 @@ import { Type } from '@sinclair/typebox';
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { AppError } from '../../common/errors.js';
+import { isOriginAllowedForLocalApp, resolvePairingBaseOrigin } from '../../common/origin.js';
 import type { AppDb } from '../../db/client.js';
 import {
   auditEvents,
@@ -85,38 +86,10 @@ async function requireWorkspaceMembership(
 export function isOriginAllowedForWs(
   originHeader: string | undefined,
   webOrigin: string,
-  requestHost: string | undefined
+  requestHost: string | undefined,
+  forwardedHost?: string
 ): boolean {
-  if (!originHeader) {
-    return true;
-  }
-  let parsedOrigin: URL;
-  try {
-    parsedOrigin = new URL(originHeader);
-  } catch {
-    return false;
-  }
-
-  try {
-    const allowed = new URL(webOrigin);
-    if (parsedOrigin.origin === allowed.origin) {
-      return true;
-    }
-    const isLoopbackPair =
-      (parsedOrigin.hostname === 'localhost' || parsedOrigin.hostname === '127.0.0.1') &&
-      (allowed.hostname === 'localhost' || allowed.hostname === '127.0.0.1') &&
-      parsedOrigin.port === allowed.port;
-    if (isLoopbackPair) {
-      return true;
-    }
-  } catch {
-    // Ignore malformed webOrigin
-  }
-
-  if (requestHost && parsedOrigin.host === requestHost) {
-    return true;
-  }
-  return false;
+  return isOriginAllowedForLocalApp(originHeader, webOrigin, requestHost, forwardedHost);
 }
 
 export const devicesRoutes: FastifyPluginAsync<DevicesRoutesOptions> = async (fastify, opts) => {
@@ -169,7 +142,7 @@ export const devicesRoutes: FastifyPluginAsync<DevicesRoutesOptions> = async (fa
       const sessionId = `pair_${crypto.randomUUID()}`;
       const now = new Date();
       const expiresAt = new Date(now.getTime() + ttlSeconds * 1000);
-      const baseOrigin = opts.webOrigin.replace(/\/+$/, '');
+      const baseOrigin = resolvePairingBaseOrigin(request.headers, opts.webOrigin);
       const pairingUrl = `${baseOrigin}/?pair=${encodeURIComponent(rawToken)}`;
 
       await opts.db.transaction(async (tx) => {
@@ -552,7 +525,13 @@ export const devicesRoutes: FastifyPluginAsync<DevicesRoutesOptions> = async (fa
     async (socket, request) => {
       const originHeader =
         typeof request.headers.origin === 'string' ? request.headers.origin : undefined;
-      if (!isOriginAllowedForWs(originHeader, opts.webOrigin, request.headers.host)) {
+      const forwardedHost =
+        typeof request.headers['x-forwarded-host'] === 'string'
+          ? request.headers['x-forwarded-host']
+          : undefined;
+      if (
+        !isOriginAllowedForWs(originHeader, opts.webOrigin, request.headers.host, forwardedHost)
+      ) {
         socket.close(1008, 'Origin rejected');
         return;
       }

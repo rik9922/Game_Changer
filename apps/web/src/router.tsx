@@ -60,6 +60,12 @@ function RootComponent() {
             window.location.href = '/';
           }
         }}
+        onSignInOperator={() => {
+          if (typeof window !== 'undefined') {
+            window.history.replaceState({}, '', '/login');
+            window.location.href = '/login';
+          }
+        }}
       />
     );
   }

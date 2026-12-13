@@ -280,6 +280,10 @@ export function CollaborationPanel({ workspaceId, projectId, canEdit }: Collabor
 
       socket = new WebSocket(url);
       socket.onopen = () => {
+        if (closedByEffect) {
+          socket?.close();
+          return;
+        }
         setWsState('connected');
         void runSyncBatch();
         void getWorkspacePresence(workspaceId)
@@ -352,7 +356,9 @@ export function CollaborationPanel({ workspaceId, projectId, canEdit }: Collabor
       closedByEffect = true;
       if (reconnectTimer !== null) clearTimeout(reconnectTimer);
       if (pingTimer !== null) clearInterval(pingTimer);
-      if (socket) socket.close();
+      if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.close();
+      }
     };
   }, [workspaceId, effectiveOffline, runSyncBatch]);
 

@@ -146,6 +146,10 @@ export function DevicePairingPanel({
       socket = new WebSocket(url);
 
       socket.onopen = () => {
+        if (closedByUnmount) {
+          socket?.close();
+          return;
+        }
         attempt = 0;
         setWsConnected(true);
       };
@@ -187,7 +191,7 @@ export function DevicePairingPanel({
       if (reconnectTimer !== null) {
         window.clearTimeout(reconnectTimer);
       }
-      if (socket && socket.readyState <= WebSocket.OPEN) {
+      if (socket && socket.readyState === WebSocket.OPEN) {
         socket.close();
       }
     };
@@ -271,6 +275,11 @@ export function DevicePairingPanel({
                 </div>
                 <p className="muted small" style={{ margin: '4px 0 0 0' }}>
                   Single-use only. Rejected immediately after first exchange.
+                  {typeof window !== 'undefined' &&
+                  (window.location.hostname === 'localhost' ||
+                    window.location.hostname === '127.0.0.1')
+                    ? ' To scan from a phone over Wi-Fi, run with dev:lan and open via your Mac LAN IP.'
+                    : ''}
                 </p>
                 <div className="inline-actions">
                   {canManageDevices && (

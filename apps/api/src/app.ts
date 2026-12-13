@@ -8,6 +8,7 @@ import websocket from '@fastify/websocket';
 import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { AppError, buildErrorEnvelope } from './common/errors.js';
+import { isOriginAllowedForLocalApp } from './common/origin.js';
 import type { AppConfig } from './config/env.js';
 import type { AppDb } from './db/client.js';
 import { createRequireAuth } from './modules/auth/auth.plugin.js';
@@ -152,7 +153,13 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
 
   await app.register(cookie);
   await app.register(cors, {
-    origin: deps.config.webOrigin,
+    origin: (origin, cb) => {
+      if (isOriginAllowedForLocalApp(origin, deps.config.webOrigin)) {
+        cb(null, true);
+        return;
+      }
+      cb(null, false);
+    },
     credentials: true
   });
   await app.register(rateLimit, {

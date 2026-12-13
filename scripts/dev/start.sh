@@ -41,7 +41,7 @@ srv.listen(Number(process.argv[1]), process.argv[2]);
   exit 1
 fi
 
-if [ ! -f "apps/api/dist/server.js" ]; then
+if [ ! -f "apps/api/dist/server.js" ] || [ -n "$(find packages/api-contracts/src apps/api/src -type f -newer apps/api/dist/server.js 2>/dev/null | head -n 1)" ]; then
   pnpm --filter @camera-intel/api-contracts build
   pnpm --filter @camera-intel/api build
 fi

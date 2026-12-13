@@ -14,6 +14,7 @@ import {
   DarkHighlightCard,
   EmptyState,
   ErrorAlert,
+  LoadingState,
   StatusPill,
   TextField
 } from '../components/ui/index.js';
@@ -35,6 +36,7 @@ interface StoredPairedSession {
 export interface MobileCompanionViewProps {
   initialPairingToken: string | null;
   onExitCompanion: () => void;
+  onSignInOperator?: () => void;
 }
 
 export type CompanionTab = 'home' | 'pair' | 'capture' | 'transfers' | 'settings';
@@ -96,7 +98,8 @@ function formatMb(bytes: number): string {
  */
 export function MobileCompanionView({
   initialPairingToken,
-  onExitCompanion
+  onExitCompanion,
+  onSignInOperator
 }: MobileCompanionViewProps) {
   const tokenInputId = useId();
   const labelInputId = useId();
@@ -328,6 +331,37 @@ export function MobileCompanionView({
           )}
           {notice && <div className="alert success">{notice}</div>}
 
+          {loadingDevice && <LoadingState message="Connecting to paired workspace node..." />}
+
+          {deviceToken && !deviceInfo && !loadingDevice && activeTab !== 'pair' && (
+            <Card>
+              <div className="stack">
+                <strong>Workspace connection unavailable</strong>
+                <p className="small muted" style={{ margin: 0 }}>
+                  Could not verify this paired device against the local API server.
+                </p>
+                <div className="inline-actions">
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="md"
+                    onClick={() => void loadPairedContext(deviceToken)}
+                  >
+                    Retry connection
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="md"
+                    onClick={() => openTab('pair')}
+                  >
+                    Re-pair device
+                  </Button>
+                </div>
+              </div>
+            </Card>
+          )}
+
           {/* Screen 24 · Secure pairing (18:1230) */}
           {(activeTab === 'pair' || (!deviceToken && !loadingDevice)) && (
             <div className="cip-page-stack" data-testid="mobile-secure-pairing">
@@ -372,7 +406,12 @@ export function MobileCompanionView({
                   <Button type="submit" variant="primary" size="lg" disabled={pairingSubmitting}>
                     {pairingSubmitting ? 'Connecting device...' : 'Connect device'}
                   </Button>
-                  <Button type="button" variant="secondary" size="md" onClick={handleForgetDevice}>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="md"
+                    onClick={onSignInOperator ?? onExitCompanion}
+                  >
                     Operator Sign-In
                   </Button>
                 </form>
@@ -628,7 +667,7 @@ export function MobileCompanionView({
               <Button variant="secondary" size="md" onClick={() => openTab('pair')}>
                 Pair with new code
               </Button>
-              <Button variant="secondary" size="md" onClick={onExitCompanion}>
+              <Button variant="secondary" size="md" onClick={onSignInOperator ?? onExitCompanion}>
                 Operator Sign-In
               </Button>
               <Button variant="danger" size="md" onClick={handleForgetDevice}>
