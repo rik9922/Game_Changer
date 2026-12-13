@@ -13,11 +13,21 @@ export interface TrainingManifestSample {
   split: 'train' | 'val' | 'test';
   label: string;
   path: string;
+  asset_sha256?: string;
+  annotation_version_id?: string;
+  annotation_payload_sha256?: string;
+  annotation_type?: string;
+  acquisition_group_key?: string;
+  authorization_id?: string | null;
 }
 
 export interface RunTrainingManifestInput {
   architecture: TrainingArchitecture;
+  dataset_version_id?: string;
   dataset_snapshot_sha256: string;
+  problem_type?: string;
+  preprocessing_version?: string;
+  require_snapshot_provenance?: boolean;
   hyperparameters: Record<string, unknown>;
   resource_budget: Record<string, unknown>;
   samples: TrainingManifestSample[];

@@ -155,3 +155,87 @@ def test_p28_onnx_export_parity_ece_calibration_and_prediction(tmp_path: Path) -
         assert pred["predicted_label"] == "quartz"
         assert pred["architecture"] == arch
         assert pred["artifact_sha256"] == res["artifact_sha256"]
+
+
+def test_p32_trainer_rejects_unlabeled_bbox_sha_mismatch_and_leakage(tmp_path: Path) -> None:
+    import hashlib
+
+    p1 = Path(_make_color_sample(tmp_path / "p1.png", (210, 40, 20), (240, 240, 240)))
+    p2 = Path(_make_color_sample(tmp_path / "p2.png", (20, 190, 40), (30, 30, 30)))
+    sha1 = hashlib.sha256(p1.read_bytes()).hexdigest()
+    sha2 = hashlib.sha256(p2.read_bytes()).hexdigest()
+
+    base_samples = [
+        {
+            "asset_id": "a1",
+            "split": "train",
+            "label": "quartz",
+            "path": str(p1),
+            "asset_sha256": sha1,
+            "annotation_version_id": "annv_1",
+            "annotation_payload_sha256": "a" * 64,
+            "annotation_type": "classification",
+            "acquisition_group_key": "specimen:s1",
+        },
+        {
+            "asset_id": "a2",
+            "split": "val",
+            "label": "mica",
+            "path": str(p2),
+            "asset_sha256": sha2,
+            "annotation_version_id": "annv_2",
+            "annotation_payload_sha256": "b" * 64,
+            "annotation_type": "classification",
+            "acquisition_group_key": "specimen:s2",
+        },
+    ]
+
+    manifest_base = {
+        "architecture": "classical_logreg_features",
+        "dataset_snapshot_sha256": "c" * 64,
+        "problem_type": "classification",
+        "preprocessing_version": "p18.hsv_spatial_quality.v1",
+        "require_snapshot_provenance": True,
+        "hyperparameters": {"seed": 42, "epochs": 5},
+        "resource_budget": {"max_memory_mb": 4096},
+        "artifact_path": str(tmp_path / "out.json"),
+    }
+
+    # 1. Refuses 'unlabeled'
+    s_unlabeled = [{**base_samples[0], "label": "unlabeled"}, base_samples[1]]
+    with pytest.raises(ValueError, match="INVALID_ANNOTATION_LABEL"):
+        run_training_pipeline({**manifest_base, "samples": s_unlabeled})
+
+    # 2. Refuses bbox annotation_type in classification trainer
+    s_bbox = [{**base_samples[0], "annotation_type": "bbox"}, base_samples[1]]
+    with pytest.raises(ValueError, match="UNSUPPORTED_TASK_ANNOTATION_COMBINATION"):
+        run_training_pipeline({**manifest_base, "samples": s_bbox})
+
+    # 3. Refuses detection problem_type in classification trainer
+    with pytest.raises(ValueError, match="UNSUPPORTED_TASK_ANNOTATION_COMBINATION"):
+        run_training_pipeline(
+            {**manifest_base, "problem_type": "detection", "samples": base_samples}
+        )
+
+    # 4. Refuses missing frozen annotation provenance when required
+    s_missing_ann = [
+        {k: v for k, v in base_samples[0].items() if k != "annotation_version_id"},
+        base_samples[1],
+    ]
+    with pytest.raises(ValueError, match="MISSING_ANNOTATION_VERSION"):
+        run_training_pipeline({**manifest_base, "samples": s_missing_ann})
+
+    # 5. Refuses media SHA-256 tamper on disk
+    s_bad_sha = [{**base_samples[0], "asset_sha256": "0" * 64}, base_samples[1]]
+    with pytest.raises(ValueError, match="MEDIA_INTEGRITY_MISMATCH"):
+        run_training_pipeline({**manifest_base, "samples": s_bad_sha})
+
+    # 6. Refuses cross-split physical acquisition group leakage
+    s_leak_grp = [base_samples[0], {**base_samples[1], "acquisition_group_key": "specimen:s1"}]
+    with pytest.raises(ValueError, match="DATASET_LEAKAGE_DETECTED"):
+        run_training_pipeline({**manifest_base, "samples": s_leak_grp})
+
+    # 7. Refuses cross-split exact duplicate SHA-256
+    s_leak_sha = [base_samples[0], {**base_samples[1], "path": str(p1), "asset_sha256": sha1}]
+    with pytest.raises(ValueError, match="DATASET_LEAKAGE_DETECTED"):
+        run_training_pipeline({**manifest_base, "samples": s_leak_sha})

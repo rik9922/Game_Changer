@@ -18,14 +18,13 @@ import type {
   WorkerCompleteTrainingJobRequest,
   WorkerFailTrainingJobRequest
 } from '@camera-intel/api-contracts';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { AppError } from '../../common/errors.js';
 import type { AppDb } from '../../db/client.js';
 import {
-  assetAnnotations,
   auditEvents,
+  datasetComplianceEvents,
   datasetComplianceStatus,
-  mediaAssets,
   modelArtifacts,
   modelEvaluations,
   trainingDatasetSamples,
@@ -44,10 +43,10 @@ import {
   verifyEd25519FileSignature
 } from './signing.js';
 import {
-  PythonTrainingEngineRunner,
-  type TrainingEngineRunner,
-  type TrainingManifestSample
-} from './training.runner.js';
+  getPreprocessingVersionForArchitecture,
+  loadVerifiedPublishedSnapshotForTraining
+} from './snapshot-loader.js';
+import { PythonTrainingEngineRunner, type TrainingEngineRunner } from './training.runner.js';
 
 function serializeTrainingJob(row: typeof trainingJobs.$inferSelect): TrainingJob {
   return {
@@ -269,6 +268,23 @@ export class TrainingService {
       }
     }
 
+    const allowWithdrawalOverride =
+      compState === 'withdrawal_affected' &&
+      Boolean(input.allow_withdrawal_affected_override) &&
+      isAdminOrOwner &&
+      Boolean(input.override_rationale?.trim());
+
+    const verifiedSnapshot = await loadVerifiedPublishedSnapshotForTraining({
+      db: this.db,
+      mediaStorage: this.mediaStorage,
+      workspaceId,
+      projectId,
+      datasetVersionId: target.version.id,
+      architecture: input.architecture,
+      allowWithdrawalOverride,
+      verifyDiskMedia: true
+    });
+
     const activeCountRes = await this.db.execute<{ cnt: number }>(sql`
       SELECT COUNT(*)::int AS cnt
       FROM training_jobs
@@ -326,8 +342,14 @@ export class TrainingService {
         resourceId: jobId,
         detailsJson: {
           dataset_version_id: target.version.id,
+          dataset_snapshot_sha256: verifiedSnapshot.dataset_snapshot_sha256,
+          preprocessing_version: verifiedSnapshot.preprocessing_version,
+          annotation_version_count: verifiedSnapshot.annotation_version_ids.length,
           architecture: input.architecture,
-          compliance_override: compState === 'withdrawal_affected'
+          compliance_override: allowWithdrawalOverride,
+          ...(input.override_rationale?.trim()
+            ? { override_rationale: input.override_rationale.trim() }
+            : {})
         }
       });
 
@@ -718,6 +740,33 @@ export class TrainingService {
         const modelVersion = `v${existingNamedModels.length + 1}-${existing.id.slice(5, 11)}`;
         const runId = `trun_${crypto.randomUUID()}`;
         const seed = Number(existing.hyperparametersJson?.seed ?? 42);
+        const preprocessingVersion = getPreprocessingVersionForArchitecture(freshJob.architecture);
+        const snapshotSamplesForProv = await tx
+          .select({
+            assetId: trainingDatasetSamples.assetId,
+            assetSha256: trainingDatasetSamples.assetSha256,
+            annotationVersionId: trainingDatasetSamples.annotationVersionId,
+            annotationPayloadSha256: trainingDatasetSamples.annotationPayloadSha256,
+            split: trainingDatasetSamples.split
+          })
+          .from(trainingDatasetSamples)
+          .where(
+            and(
+              eq(trainingDatasetSamples.datasetVersionId, freshJob.datasetVersionId),
+              sql`${trainingDatasetSamples.split} IS NOT NULL`
+            )
+          );
+        const annotationVersionIds = snapshotSamplesForProv
+          .map((s) => s.annotationVersionId)
+          .filter((id): id is string => Boolean(id));
+        const annotationPayloadSha256s: Record<string, string> = {};
+        const assetSha256s: Record<string, string> = {};
+        for (const s of snapshotSamplesForProv) {
+          assetSha256s[s.assetId] = s.assetSha256;
+          if (s.annotationVersionId && s.annotationPayloadSha256) {
+            annotationPayloadSha256s[s.annotationVersionId] = s.annotationPayloadSha256;
+          }
+        }
 
         await tx.insert(trainingRuns).values({
           id: runId,
@@ -727,7 +776,11 @@ export class TrainingService {
           datasetSnapshotSha256: dsMeta.snapshotSha256!,
           seed,
           backendUsed: input.backend_used,
-          dependencyVersionsJson: input.dependency_versions,
+          dependencyVersionsJson: {
+            ...input.dependency_versions,
+            preprocessing_version: preprocessingVersion,
+            dataset_snapshot_sha256: dsMeta.snapshotSha256
+          },
           epochMetricsJson: input.epoch_metrics,
           validationMetricsJson: input.validation_metrics,
           peakRssMb: input.peak_rss_mb,
@@ -748,7 +801,12 @@ export class TrainingService {
             training_run_id: runId,
             dataset_version_id: freshJob.datasetVersionId,
             dataset_snapshot_sha256: dsMeta.snapshotSha256,
-            seed
+            preprocessing_version: preprocessingVersion,
+            hyperparameters: freshJob.hyperparametersJson ?? {},
+            seed,
+            annotation_version_ids: annotationVersionIds,
+            annotation_payload_sha256s: annotationPayloadSha256s,
+            asset_sha256s: assetSha256s
           },
           runtimeRequirementsJson: {
             cpu_fallback: true,
@@ -902,49 +960,42 @@ export class TrainingService {
         return this.getTrainingJobDetail(job.id, workspaceIds);
       }
 
-      const sampleRows = await this.db
-        .select({
-          sample: trainingDatasetSamples,
-          storageKey: mediaAssets.storageKey
-        })
-        .from(trainingDatasetSamples)
-        .innerJoin(mediaAssets, eq(mediaAssets.id, trainingDatasetSamples.assetId))
+      const queuedAudit = await this.db
+        .select()
+        .from(auditEvents)
         .where(
           and(
-            eq(trainingDatasetSamples.datasetVersionId, job.datasetVersionId),
-            sql`${trainingDatasetSamples.split} IS NOT NULL`
+            eq(auditEvents.action, 'training.job.queued'),
+            eq(auditEvents.resourceType, 'training_job'),
+            eq(auditEvents.resourceId, job.id)
+          )
+        )
+        .limit(1);
+      const overrideAtQueue = Boolean(queuedAudit[0]?.detailsJson?.compliance_override);
+      const withdrawalsAfterQueue = await this.db
+        .select({ id: datasetComplianceEvents.id, createdAt: datasetComplianceEvents.createdAt })
+        .from(datasetComplianceEvents)
+        .where(
+          and(
+            eq(datasetComplianceEvents.datasetVersionId, job.datasetVersionId),
+            eq(datasetComplianceEvents.eventType, 'authorization_withdrawn')
           )
         );
+      const hasNewWithdrawalAfterQueue = withdrawalsAfterQueue.some(
+        (evt) => evt.createdAt.getTime() >= job.createdAt.getTime()
+      );
+      const allowWithdrawalOverride = overrideAtQueue && !hasNewWithdrawalAfterQueue;
 
-      const annsRows =
-        sampleRows.length > 0
-          ? await this.db
-              .select()
-              .from(assetAnnotations)
-              .where(
-                inArray(
-                  assetAnnotations.assetId,
-                  sampleRows.map((s) => s.sample.assetId)
-                )
-              )
-          : [];
-      const annMap = new Map<string, string>();
-      for (const a of annsRows) {
-        const lbl =
-          typeof a.payloadJson?.label === 'string' && a.payloadJson.label.trim()
-            ? a.payloadJson.label.trim()
-            : 'unlabeled';
-        if (!annMap.has(a.assetId) || a.verificationStatus === 'approved') {
-          annMap.set(a.assetId, lbl);
-        }
-      }
-
-      const manifestSamples: TrainingManifestSample[] = sampleRows.map((row) => ({
-        asset_id: row.sample.assetId,
-        split: row.sample.split as 'train' | 'val' | 'test',
-        label: annMap.get(row.sample.assetId) ?? 'unlabeled',
-        path: this.mediaStorage.resolveAbsolutePath(row.storageKey)
-      }));
+      const snapshot = await loadVerifiedPublishedSnapshotForTraining({
+        db: this.db,
+        mediaStorage: this.mediaStorage,
+        workspaceId: job.workspaceId,
+        projectId: job.projectId,
+        datasetVersionId: job.datasetVersionId,
+        architecture: job.architecture,
+        allowWithdrawalOverride,
+        verifyDiskMedia: true
+      });
 
       await this.heartbeatTrainingJob(job.id, workerId, claimed.lease_token, {
         progressStage: 'training_and_evaluating',
@@ -954,10 +1005,14 @@ export class TrainingService {
       const engineRes = await this.runner.runTraining(
         {
           architecture: job.architecture as TrainingArchitecture,
-          dataset_snapshot_sha256: claimed.dataset_snapshot_sha256,
+          dataset_version_id: snapshot.dataset_version_id,
+          dataset_snapshot_sha256: snapshot.dataset_snapshot_sha256,
+          problem_type: snapshot.problem_type,
+          preprocessing_version: snapshot.preprocessing_version,
+          require_snapshot_provenance: true,
           hyperparameters: job.hyperparametersJson ?? {},
           resource_budget: job.resourceBudgetJson ?? {},
-          samples: manifestSamples,
+          samples: snapshot.samples,
           artifact_path: tempArt,
           checkpoint_path: tempCkpt
         },
@@ -1005,7 +1060,7 @@ export class TrainingService {
       await this.failOrCancelTrainingJob(job.id, {
         worker_id: workerId,
         lease_token: claimed.lease_token,
-        error_code: 'TRAINING_EXECUTION_FAILED',
+        error_code: err instanceof AppError ? err.code : 'TRAINING_EXECUTION_FAILED',
         error_message: err instanceof Error ? err.message : 'Training failed',
         temp_paths: [tempArt, tempCkpt]
       }).catch(() => undefined);

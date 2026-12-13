@@ -1,0 +1,532 @@
+import crypto from 'node:crypto';
+import type {
+  DatasetProblemType,
+  DatasetSplit,
+  SplitConfig,
+  TrainingArchitecture
+} from '@camera-intel/api-contracts';
+import { and, eq, inArray } from 'drizzle-orm';
+import { AppError } from '../../common/errors.js';
+import type { AppDb } from '../../db/client.js';
+import {
+  assetAnnotationVersions,
+  assetAnnotations,
+  datasetComplianceStatus,
+  mediaAssets,
+  trainingAuthorizations,
+  trainingDatasetSamples,
+  trainingDatasetVersions,
+  trainingDatasets
+} from '../../db/schema.js';
+import type { MediaStorageAdapter } from '../../storage/media-storage.js';
+import {
+  isClassificationTrainableAnnotationType,
+  isClassificationTrainableProblemType,
+  validateAnnotationPayloadForProblem
+} from '../datasets/annotation-validation.js';
+import { buildDatasetSnapshotManifest, canonicalJsonSha256 } from '../datasets/snapshot-hash.js';
+import { classifyAssetVerification } from '../media/media-lifecycle.service.js';
+import type { TrainingManifestSample } from './training.runner.js';
+
+export interface SnapshotAnnotationVersionRecord {
+  id: string;
+  annotationId: string;
+  assetId: string;
+  version: number;
+  annotationType: string;
+  sourceOrigin: string;
+  payloadJson: Record<string, unknown>;
+  payloadSha256: string;
+}
+
+export interface SnapshotParentAnnotationStatus {
+  id: string;
+  currentVersion: number;
+  verificationStatus: string;
+}
+
+export interface SnapshotAssetRecord {
+  id: string;
+  storageKey: string;
+  sha256: string;
+  state: string;
+  verifiedProbedAt: Date | null;
+  retentionMode: string;
+  softDeletedAt: Date | null;
+  purgedAt: Date | null;
+}
+
+export interface SnapshotSampleRowRecord {
+  datasetVersionId: string;
+  assetId: string;
+  inputSourceType: string;
+  assetSha256: string;
+  annotationVersionId: string | null;
+  annotationPayloadSha256: string | null;
+  authorizationId: string | null;
+  acquisitionGroupKey: string;
+  split: string | null;
+  excludedReason: string | null;
+}
+
+export interface VerifiedTrainingSnapshot {
+  dataset_id: string;
+  dataset_name: string;
+  dataset_version_id: string;
+  dataset_version: number;
+  problem_type: DatasetProblemType;
+  dataset_snapshot_sha256: string;
+  preprocessing_version: string;
+  samples: TrainingManifestSample[];
+  class_distribution: Record<string, number>;
+  annotation_version_ids: string[];
+  annotation_payload_sha256s: Record<string, string>;
+  asset_sha256s: Record<string, string>;
+}
+
+export function getPreprocessingVersionForArchitecture(
+  architecture: TrainingArchitecture | string
+): string {
+  return architecture === 'transfer_mobilenet_onnx'
+    ? 'p28.multiscale_transfer_features.v1'
+    : 'p18.hsv_spatial_quality.v1';
+}
+
+export async function reconstructAndValidateSnapshotForTraining(input: {
+  dataset: {
+    id: string;
+    name: string;
+    problemType: string;
+  };
+  version: {
+    id: string;
+    version: number;
+    status: string;
+    splitConfigJson: Record<string, unknown>;
+    snapshotManifestJson: Record<string, unknown> | null;
+    snapshotSha256: string | null;
+  };
+  samples: SnapshotSampleRowRecord[];
+  annotationVersions: Map<string, SnapshotAnnotationVersionRecord>;
+  parentAnnotations: Map<string, SnapshotParentAnnotationStatus>;
+  assets: Map<string, SnapshotAssetRecord>;
+  withdrawnAuthorizationIds: Set<string>;
+  complianceState: string;
+  allowWithdrawalOverride: boolean;
+  architecture: TrainingArchitecture | string;
+  verifyDiskAssetSha256?: (storageKey: string) => Promise<string>;
+  resolveMediaPath: (storageKey: string) => string;
+}): Promise<VerifiedTrainingSnapshot> {
+  const { dataset, version, samples } = input;
+  const problemType = dataset.problemType as DatasetProblemType;
+
+  if (version.status !== 'published' || !version.snapshotSha256 || !version.snapshotManifestJson) {
+    throw new AppError(
+      409,
+      'DATASET_VERSION_NOT_PUBLISHED',
+      'Training requires a published immutable dataset version snapshot'
+    );
+  }
+
+  const splitCfgRaw = (version.splitConfigJson ?? {}) as Partial<SplitConfig>;
+  const splitConfig: SplitConfig = {
+    train_ratio: Number(splitCfgRaw.train_ratio ?? 0.7),
+    val_ratio: Number(splitCfgRaw.val_ratio ?? 0.15),
+    test_ratio: Number(splitCfgRaw.test_ratio ?? 0.15),
+    seed: Number(splitCfgRaw.seed ?? 42),
+    near_duplicate_hamming_threshold: Number(splitCfgRaw.near_duplicate_hamming_threshold ?? 8),
+    require_verified_annotation: Boolean(splitCfgRaw.require_verified_annotation ?? true)
+  };
+
+  const activeSamples = samples
+    .filter((s) => s.split !== null)
+    .sort((a, b) => {
+      const spA = a.split ?? '';
+      const spB = b.split ?? '';
+      if (spA !== spB) return spA < spB ? -1 : 1;
+      return a.assetId < b.assetId ? -1 : a.assetId > b.assetId ? 1 : 0;
+    });
+
+  if (activeSamples.length === 0) {
+    throw new AppError(
+      422,
+      'EMPTY_DATASET_VERSION',
+      'Published dataset snapshot contains zero active samples'
+    );
+  }
+
+  const excludedSamples = samples
+    .filter((s) => s.split === null && s.excludedReason !== null)
+    .map((s) => ({ asset_id: s.assetId, excluded_reason: s.excludedReason! }));
+
+  const { snapshotSha256: recomputedSha } = buildDatasetSnapshotManifest({
+    datasetId: dataset.id,
+    datasetVersion: version.version,
+    problemType,
+    splitConfig,
+    samples: activeSamples.map((s) => ({
+      split: s.split as DatasetSplit,
+      asset_id: s.assetId,
+      asset_sha256: s.assetSha256,
+      input_source_type: 'original',
+      acquisition_group_key: s.acquisitionGroupKey,
+      annotation_version_id: s.annotationVersionId,
+      annotation_payload_sha256: s.annotationPayloadSha256,
+      authorization_id: s.authorizationId ?? ''
+    })),
+    excludedSamples
+  });
+
+  const storedManifestSha = canonicalJsonSha256(version.snapshotManifestJson);
+  if (recomputedSha !== version.snapshotSha256 || storedManifestSha !== version.snapshotSha256) {
+    throw new AppError(
+      409,
+      'DATASET_SNAPSHOT_INTEGRITY_MISMATCH',
+      'Published dataset snapshot manifest or sample records do not match stored snapshot_sha256'
+    );
+  }
+
+  if (!isClassificationTrainableProblemType(problemType)) {
+    throw new AppError(
+      422,
+      'UNSUPPORTED_TASK_ANNOTATION_COMBINATION',
+      `Training architecture '${input.architecture}' supports image classification/quality tasks only; dataset problem_type '${problemType}' cannot be trained as classification`
+    );
+  }
+
+  const hasWithdrawnSampleAuth = activeSamples.some(
+    (s) => s.authorizationId !== null && input.withdrawnAuthorizationIds.has(s.authorizationId)
+  );
+  if (
+    (input.complianceState === 'withdrawal_affected' || hasWithdrawnSampleAuth) &&
+    !input.allowWithdrawalOverride
+  ) {
+    throw new AppError(
+      409,
+      'DATASET_WITHDRAWAL_AFFECTED',
+      'Dataset snapshot contains withdrawn assets; re-curate a clean version or supply an explicit admin override'
+    );
+  }
+
+  const shaSplits = new Map<string, Set<string>>();
+  const groupSplits = new Map<string, Set<string>>();
+  const manifestSamples: TrainingManifestSample[] = [];
+  const classDistribution: Record<string, number> = {};
+  const annotationVersionIds: string[] = [];
+  const annotationPayloadSha256s: Record<string, string> = {};
+  const assetSha256s: Record<string, string> = {};
+
+  for (const sample of activeSamples) {
+    const splitVal = sample.split as DatasetSplit;
+    if (splitVal !== 'train' && splitVal !== 'val' && splitVal !== 'test') {
+      throw new AppError(422, 'INVALID_SPLIT_VALUE', `Unsupported dataset split '${sample.split}'`);
+    }
+
+    const shaSet = shaSplits.get(sample.assetSha256) ?? new Set<string>();
+    shaSet.add(splitVal);
+    shaSplits.set(sample.assetSha256, shaSet);
+    if (shaSet.size > 1) {
+      throw new AppError(
+        409,
+        'DATASET_LEAKAGE_DETECTED',
+        `Exact duplicate media SHA-256 ${sample.assetSha256} spans multiple splits`
+      );
+    }
+
+    const grpSet = groupSplits.get(sample.acquisitionGroupKey) ?? new Set<string>();
+    grpSet.add(splitVal);
+    groupSplits.set(sample.acquisitionGroupKey, grpSet);
+    if (grpSet.size > 1) {
+      throw new AppError(
+        409,
+        'DATASET_LEAKAGE_DETECTED',
+        `Physical acquisition group '${sample.acquisitionGroupKey}' spans multiple splits`
+      );
+    }
+
+    if (!sample.annotationVersionId || !sample.annotationPayloadSha256) {
+      throw new AppError(
+        422,
+        'MISSING_ANNOTATION_VERSION',
+        `Snapshot sample '${sample.assetId}' is missing frozen annotation_version_id or annotation_payload_sha256`
+      );
+    }
+
+    const annVer = input.annotationVersions.get(sample.annotationVersionId);
+    if (!annVer) {
+      throw new AppError(
+        409,
+        'MISSING_ANNOTATION_VERSION',
+        `Referenced annotation version '${sample.annotationVersionId}' for asset '${sample.assetId}' does not exist`
+      );
+    }
+    if (annVer.assetId !== sample.assetId) {
+      throw new AppError(
+        409,
+        'ANNOTATION_HASH_MISMATCH',
+        `Annotation version '${annVer.id}' belongs to asset '${annVer.assetId}', not '${sample.assetId}'`
+      );
+    }
+
+    const computedPayloadSha = canonicalJsonSha256(annVer.payloadJson);
+    if (
+      annVer.payloadSha256 !== sample.annotationPayloadSha256 ||
+      computedPayloadSha !== sample.annotationPayloadSha256
+    ) {
+      throw new AppError(
+        409,
+        'ANNOTATION_HASH_MISMATCH',
+        `Annotation payload SHA-256 mismatch for asset '${sample.assetId}' version '${annVer.id}'`
+      );
+    }
+
+    const parentAnn = input.parentAnnotations.get(annVer.annotationId);
+    if (
+      parentAnn &&
+      parentAnn.currentVersion === annVer.version &&
+      parentAnn.verificationStatus === 'rejected'
+    ) {
+      throw new AppError(
+        409,
+        'ANNOTATION_REJECTED',
+        `Frozen annotation version '${annVer.id}' for asset '${sample.assetId}' was rejected and cannot be used for training`
+      );
+    }
+
+    if (!isClassificationTrainableAnnotationType(annVer.annotationType)) {
+      throw new AppError(
+        422,
+        'UNSUPPORTED_TASK_ANNOTATION_COMBINATION',
+        `Annotation type '${annVer.annotationType}' on version '${annVer.id}' cannot be trained with classification architecture '${input.architecture}'`
+      );
+    }
+
+    const validation = validateAnnotationPayloadForProblem({
+      problemType,
+      annotationType: annVer.annotationType,
+      payload: annVer.payloadJson
+    });
+    if (!validation.valid) {
+      throw new AppError(422, validation.code, validation.reason);
+    }
+
+    const asset = input.assets.get(sample.assetId);
+    if (!asset) {
+      throw new AppError(409, 'MEDIA_INTEGRITY_MISMATCH', `Asset '${sample.assetId}' not found`);
+    }
+    if (
+      asset.state !== 'ready' ||
+      classifyAssetVerification({
+        state: asset.state,
+        verifiedProbedAt: asset.verifiedProbedAt,
+        purgedAt: asset.purgedAt
+      }) !== 'verified' ||
+      asset.softDeletedAt !== null ||
+      asset.purgedAt !== null
+    ) {
+      throw new AppError(
+        409,
+        'ASSET_NOT_READY',
+        `Asset '${sample.assetId}' is no longer in verified ready state`
+      );
+    }
+    if (asset.retentionMode === 'ephemeral') {
+      throw new AppError(
+        422,
+        'TRAINING_PRECONDITION_FAILED',
+        `Asset '${sample.assetId}' has ephemeral retention and cannot be trained`
+      );
+    }
+    if (asset.sha256 !== sample.assetSha256) {
+      throw new AppError(
+        409,
+        'MEDIA_INTEGRITY_MISMATCH',
+        `Asset '${sample.assetId}' checksum drifted from snapshot record`
+      );
+    }
+
+    if (input.verifyDiskAssetSha256) {
+      const diskSha = await input.verifyDiskAssetSha256(asset.storageKey);
+      if (diskSha !== sample.assetSha256) {
+        throw new AppError(
+          409,
+          'MEDIA_INTEGRITY_MISMATCH',
+          `On-disk original media SHA-256 mismatch for asset '${sample.assetId}'`
+        );
+      }
+    }
+
+    classDistribution[validation.normalized_label] =
+      (classDistribution[validation.normalized_label] ?? 0) + 1;
+    annotationVersionIds.push(annVer.id);
+    annotationPayloadSha256s[annVer.id] = sample.annotationPayloadSha256;
+    assetSha256s[sample.assetId] = sample.assetSha256;
+
+    manifestSamples.push({
+      asset_id: sample.assetId,
+      split: splitVal,
+      label: validation.normalized_label,
+      path: input.resolveMediaPath(asset.storageKey),
+      asset_sha256: sample.assetSha256,
+      annotation_version_id: annVer.id,
+      annotation_payload_sha256: sample.annotationPayloadSha256,
+      annotation_type: annVer.annotationType,
+      acquisition_group_key: sample.acquisitionGroupKey,
+      authorization_id: sample.authorizationId
+    });
+  }
+
+  if (!manifestSamples.some((s) => s.split === 'train')) {
+    throw new AppError(
+      422,
+      'EMPTY_TRAIN_SPLIT',
+      'Published dataset snapshot must contain at least one sample in the train split'
+    );
+  }
+
+  return {
+    dataset_id: dataset.id,
+    dataset_name: dataset.name,
+    dataset_version_id: version.id,
+    dataset_version: version.version,
+    problem_type: problemType,
+    dataset_snapshot_sha256: version.snapshotSha256,
+    preprocessing_version: getPreprocessingVersionForArchitecture(input.architecture),
+    samples: manifestSamples,
+    class_distribution: classDistribution,
+    annotation_version_ids: annotationVersionIds,
+    annotation_payload_sha256s: annotationPayloadSha256s,
+    asset_sha256s: assetSha256s
+  };
+}
+
+export async function loadVerifiedPublishedSnapshotForTraining(input: {
+  db: AppDb;
+  mediaStorage: MediaStorageAdapter;
+  workspaceId: string;
+  projectId: string;
+  datasetVersionId: string;
+  architecture: TrainingArchitecture | string;
+  allowWithdrawalOverride: boolean;
+  verifyDiskMedia?: boolean;
+}): Promise<VerifiedTrainingSnapshot> {
+  const verRows = await input.db
+    .select({
+      version: trainingDatasetVersions,
+      dataset: trainingDatasets
+    })
+    .from(trainingDatasetVersions)
+    .innerJoin(trainingDatasets, eq(trainingDatasets.id, trainingDatasetVersions.datasetId))
+    .where(
+      and(
+        eq(trainingDatasetVersions.id, input.datasetVersionId),
+        eq(trainingDatasetVersions.workspaceId, input.workspaceId),
+        eq(trainingDatasets.projectId, input.projectId)
+      )
+    )
+    .limit(1);
+
+  const target = verRows[0];
+  if (!target) {
+    throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Dataset version not found in project');
+  }
+
+  const sampleRows = await input.db
+    .select()
+    .from(trainingDatasetSamples)
+    .where(eq(trainingDatasetSamples.datasetVersionId, target.version.id));
+
+  const compRows = await input.db
+    .select()
+    .from(datasetComplianceStatus)
+    .where(eq(datasetComplianceStatus.datasetVersionId, target.version.id))
+    .limit(1);
+  const complianceState = compRows[0]?.complianceState ?? 'clean';
+
+  const activeSampleRows = sampleRows.filter((s) => s.split !== null);
+  const annVersionIds = Array.from(
+    new Set(
+      activeSampleRows.map((s) => s.annotationVersionId).filter((id): id is string => Boolean(id))
+    )
+  );
+  const assetIds = Array.from(new Set(activeSampleRows.map((s) => s.assetId)));
+  const authIds = Array.from(
+    new Set(
+      activeSampleRows.map((s) => s.authorizationId).filter((id): id is string => Boolean(id))
+    )
+  );
+
+  const annVersionRows =
+    annVersionIds.length > 0
+      ? await input.db
+          .select()
+          .from(assetAnnotationVersions)
+          .where(inArray(assetAnnotationVersions.id, annVersionIds))
+      : [];
+  const annVersionMap = new Map(annVersionRows.map((v) => [v.id, v]));
+
+  const parentAnnIds = Array.from(new Set(annVersionRows.map((v) => v.annotationId)));
+  const parentAnnRows =
+    parentAnnIds.length > 0
+      ? await input.db
+          .select({
+            id: assetAnnotations.id,
+            currentVersion: assetAnnotations.currentVersion,
+            verificationStatus: assetAnnotations.verificationStatus
+          })
+          .from(assetAnnotations)
+          .where(inArray(assetAnnotations.id, parentAnnIds))
+      : [];
+  const parentAnnMap = new Map(parentAnnRows.map((a) => [a.id, a]));
+
+  const assetRows =
+    assetIds.length > 0
+      ? await input.db.select().from(mediaAssets).where(inArray(mediaAssets.id, assetIds))
+      : [];
+  const assetMap = new Map(assetRows.map((a) => [a.id, a]));
+
+  const authRows =
+    authIds.length > 0
+      ? await input.db
+          .select({
+            id: trainingAuthorizations.id,
+            status: trainingAuthorizations.status
+          })
+          .from(trainingAuthorizations)
+          .where(inArray(trainingAuthorizations.id, authIds))
+      : [];
+  const withdrawnAuthIds = new Set(
+    authRows.filter((a) => a.status === 'withdrawn').map((a) => a.id)
+  );
+
+  const verifyDisk =
+    input.verifyDiskMedia === false
+      ? undefined
+      : async (storageKey: string): Promise<string> => {
+          try {
+            const bytes = await input.mediaStorage.read(storageKey);
+            return crypto.createHash('sha256').update(bytes).digest('hex');
+          } catch {
+            throw new AppError(
+              409,
+              'MEDIA_INTEGRITY_MISMATCH',
+              `Original media file missing or unreadable at storage key '${storageKey}'`
+            );
+          }
+        };
+
+  return reconstructAndValidateSnapshotForTraining({
+    dataset: target.dataset,
+    version: target.version,
+    samples: sampleRows,
+    annotationVersions: annVersionMap,
+    parentAnnotations: parentAnnMap,
+    assets: assetMap,
+    withdrawnAuthorizationIds: withdrawnAuthIds,
+    complianceState,
+    allowWithdrawalOverride: input.allowWithdrawalOverride,
+    architecture: input.architecture,
+    verifyDiskAssetSha256: verifyDisk,
+    resolveMediaPath: (storageKey) => input.mediaStorage.resolveAbsolutePath(storageKey)
+  });
+}

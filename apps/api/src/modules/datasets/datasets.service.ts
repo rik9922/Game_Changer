@@ -64,6 +64,10 @@ import {
   classifyAssetVerification
 } from '../media/media-lifecycle.service.js';
 import {
+  allowedAnnotationTypesForProblem,
+  validateAnnotationPayloadForProblem
+} from './annotation-validation.js';
+import {
   type PerceptualHashRunner,
   PythonPerceptualHashRunner,
   comparePerceptualSignatures
@@ -1181,19 +1185,33 @@ export class DatasetsService {
       typeof meta.specimen_id === 'string' && meta.specimen_id.trim()
         ? meta.specimen_id.trim()
         : null;
+    const batchId =
+      typeof meta.batch_id === 'string' && meta.batch_id.trim() ? meta.batch_id.trim() : null;
     const sceneId =
       typeof meta.scene_id === 'string' && meta.scene_id.trim() ? meta.scene_id.trim() : null;
     const siteId =
       typeof meta.site_id === 'string' && meta.site_id.trim() ? meta.site_id.trim() : null;
+    const sourceVideoId =
+      typeof meta.source_video_asset_id === 'string' && meta.source_video_asset_id.trim()
+        ? meta.source_video_asset_id.trim()
+        : typeof meta.parent_video_asset_id === 'string' && meta.parent_video_asset_id.trim()
+          ? meta.parent_video_asset_id.trim()
+          : null;
 
     let key: string;
     let source: MediaAcquisitionGroup['grouping_source'];
     if (specimenId) {
       key = `specimen:${specimenId}`;
       source = 'specimen';
+    } else if (batchId) {
+      key = `batch:${batchId}`;
+      source = 'specimen';
     } else if (sceneId || siteId) {
       key = `scene:${sceneId ?? siteId}`;
       source = 'scene';
+    } else if (sourceVideoId) {
+      key = `video:${sourceVideoId}`;
+      source = 'session_device_window';
     } else if (asset.captureSessionId) {
       key = `session:${asset.captureSessionId}`;
       source = 'session_device_window';
@@ -1520,24 +1538,68 @@ export class DatasetsService {
       }
 
       const anns = await this.listAssetAnnotations(asset.id);
+      const allowedTypes = new Set(
+        allowedAnnotationTypesForProblem(ds.problemType as DatasetProblemType)
+      );
+      const compatibleAnns = anns.filter((a) => allowedTypes.has(a.annotation_type));
+      const nonRejectedCompatible = compatibleAnns.filter(
+        (a) => a.verification_status !== 'rejected'
+      );
       const preferredAnn =
-        anns.find(
+        nonRejectedCompatible.find(
           (a) => a.verification_status === 'approved' || a.verification_status === 'verified'
-        ) ?? anns[0];
+        ) ?? nonRejectedCompatible[0];
+
+      if (!preferredAnn) {
+        const hasRejectedCompatible = compatibleAnns.some(
+          (a) => a.verification_status === 'rejected'
+        );
+        const reason = hasRejectedCompatible
+          ? 'annotation_rejected'
+          : anns.length > 0
+            ? 'annotation_type_mismatch'
+            : 'missing_annotation';
+        const fallbackAnn = compatibleAnns[0] ?? anns[0];
+        excluded.push({
+          asset,
+          authorizationId: authRes.winning_authorization_id,
+          annotationVersionId: fallbackAnn?.latest_version_id ?? null,
+          annotationPayloadSha256: fallbackAnn?.payload_sha256 ?? null,
+          groupKey: group.acquisition_group_key,
+          reason
+        });
+        continue;
+      }
 
       if (
         splitConfig.require_verified_annotation &&
-        (!preferredAnn ||
-          (preferredAnn.verification_status !== 'verified' &&
-            preferredAnn.verification_status !== 'approved'))
+        preferredAnn.verification_status !== 'verified' &&
+        preferredAnn.verification_status !== 'approved'
       ) {
         excluded.push({
           asset,
           authorizationId: authRes.winning_authorization_id,
-          annotationVersionId: preferredAnn?.latest_version_id ?? null,
-          annotationPayloadSha256: preferredAnn?.payload_sha256 ?? null,
+          annotationVersionId: preferredAnn.latest_version_id,
+          annotationPayloadSha256: preferredAnn.payload_sha256,
           groupKey: group.acquisition_group_key,
-          reason: preferredAnn ? 'annotation_not_verified' : 'missing_annotation'
+          reason: 'annotation_not_verified'
+        });
+        continue;
+      }
+
+      const payloadCheck = validateAnnotationPayloadForProblem({
+        problemType: ds.problemType as DatasetProblemType,
+        annotationType: preferredAnn.annotation_type,
+        payload: preferredAnn.payload
+      });
+      if (!payloadCheck.valid) {
+        excluded.push({
+          asset,
+          authorizationId: authRes.winning_authorization_id,
+          annotationVersionId: preferredAnn.latest_version_id,
+          annotationPayloadSha256: preferredAnn.payload_sha256,
+          groupKey: group.acquisition_group_key,
+          reason: payloadCheck.code.toLowerCase()
         });
         continue;
       }
@@ -1546,8 +1608,8 @@ export class DatasetsService {
         excluded.push({
           asset,
           authorizationId: authRes.winning_authorization_id,
-          annotationVersionId: preferredAnn?.latest_version_id ?? null,
-          annotationPayloadSha256: preferredAnn?.payload_sha256 ?? null,
+          annotationVersionId: preferredAnn.latest_version_id,
+          annotationPayloadSha256: preferredAnn.payload_sha256,
           groupKey: group.acquisition_group_key,
           reason: 'exact_duplicate_sha256'
         });
@@ -1556,16 +1618,13 @@ export class DatasetsService {
       seenSha.add(asset.sha256);
 
       const phash = await this.ensurePerceptualHash(asset);
-      const label =
-        typeof preferredAnn?.payload.label === 'string' && preferredAnn.payload.label.trim()
-          ? preferredAnn.payload.label.trim()
-          : 'unlabeled';
+      const label = payloadCheck.normalized_label;
 
       eligible.push({
         asset,
         authorizationId: authRes.winning_authorization_id,
-        annotationVersionId: preferredAnn?.latest_version_id ?? null,
-        annotationPayloadSha256: preferredAnn?.payload_sha256 ?? null,
+        annotationVersionId: preferredAnn.latest_version_id,
+        annotationPayloadSha256: preferredAnn.payload_sha256,
         label,
         acquisitionGroupKey: group.acquisition_group_key,
         phash
@@ -1944,6 +2003,28 @@ export class DatasetsService {
     const shaSplitMap = new Map<string, Set<string>>();
     const groupSplitMap = new Map<string, Set<string>>();
 
+    const annVersionIds = activeSamples
+      .map((s) => s.annotationVersionId)
+      .filter((id): id is string => Boolean(id));
+    const annVersionRows =
+      annVersionIds.length > 0
+        ? await this.db
+            .select()
+            .from(assetAnnotationVersions)
+            .where(inArray(assetAnnotationVersions.id, annVersionIds))
+        : [];
+    const annVersionMap = new Map(annVersionRows.map((v) => [v.id, v]));
+
+    const parentAnnIds = Array.from(new Set(annVersionRows.map((v) => v.annotationId)));
+    const parentAnnRows =
+      parentAnnIds.length > 0
+        ? await this.db
+            .select()
+            .from(assetAnnotations)
+            .where(inArray(assetAnnotations.id, parentAnnIds))
+        : [];
+    const parentAnnMap = new Map(parentAnnRows.map((a) => [a.id, a]));
+
     for (const sample of activeSamples) {
       const asset = assetMap.get(sample.assetId);
       if (!asset) {
@@ -1956,6 +2037,52 @@ export class DatasetsService {
           'TRAINING_PRECONDITION_FAILED',
           `Asset ${asset.id} has ephemeral retention and cannot be published into a dataset`
         );
+      }
+      if (!sample.annotationVersionId || !sample.annotationPayloadSha256) {
+        throw new AppError(
+          422,
+          'MISSING_ANNOTATION_VERSION',
+          `Sample ${sample.assetId} is missing an immutable annotation version reference`
+        );
+      }
+      const annVer = annVersionMap.get(sample.annotationVersionId);
+      if (!annVer) {
+        throw new AppError(
+          409,
+          'MISSING_ANNOTATION_VERSION',
+          `Annotation version ${sample.annotationVersionId} for asset ${sample.assetId} does not exist`
+        );
+      }
+      const computedAnnSha = canonicalJsonSha256(annVer.payloadJson);
+      if (
+        annVer.payloadSha256 !== sample.annotationPayloadSha256 ||
+        computedAnnSha !== sample.annotationPayloadSha256
+      ) {
+        throw new AppError(
+          409,
+          'ANNOTATION_HASH_MISMATCH',
+          `Annotation payload hash mismatch for asset ${sample.assetId} version ${annVer.id}`
+        );
+      }
+      const parentAnn = parentAnnMap.get(annVer.annotationId);
+      if (
+        parentAnn &&
+        parentAnn.currentVersion === annVer.version &&
+        parentAnn.verificationStatus === 'rejected'
+      ) {
+        throw new AppError(
+          409,
+          'ANNOTATION_REJECTED',
+          `Annotation version ${annVer.id} for asset ${sample.assetId} was rejected`
+        );
+      }
+      const payloadCheck = validateAnnotationPayloadForProblem({
+        problemType: dataset.problemType as DatasetProblemType,
+        annotationType: annVer.annotationType,
+        payload: annVer.payloadJson
+      });
+      if (!payloadCheck.valid) {
+        throw new AppError(422, payloadCheck.code, payloadCheck.reason);
       }
       const res = await this.resolveAssetTrainingAuthorization(this.db, asset);
       if (!res.authorized) {
@@ -2242,7 +2369,17 @@ export class DatasetsService {
         versionId: string | undefined;
       }> = [];
 
-      if (assetAnns.length > 0) {
+      if (
+        (detail.version.status === 'published' || detail.version.status === 'archived') &&
+        pinnedVersion
+      ) {
+        payloads.push({
+          payload: pinnedVersion.payloadJson,
+          annotationType: pinnedVersion.annotationType,
+          sourceOrigin: pinnedVersion.sourceOrigin,
+          versionId: pinnedVersion.id
+        });
+      } else if (assetAnns.length > 0) {
         for (const a of assetAnns) {
           payloads.push({
             payload: a.payloadJson,

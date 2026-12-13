@@ -693,6 +693,93 @@ def _try_train_mlp_torch(
     return weights_dict, epoch_metrics, True, device_name
 
 
+def _validate_training_manifest(
+    manifest: dict[str, Any], feature_extractor: str
+) -> list[dict[str, Any]]:
+    """Enforce P32 dataset snapshot, label, task, media-hash, and split-leakage contracts."""
+    problem_type = manifest.get("problem_type")
+    if problem_type is not None and str(problem_type) not in {"classification", "quality"}:
+        raise ValueError(
+            "UNSUPPORTED_TASK_ANNOTATION_COMBINATION: classification trainer cannot execute "
+            f"problem_type={problem_type!r}"
+        )
+
+    expected_preproc = manifest.get("preprocessing_version")
+    if expected_preproc is not None and str(expected_preproc) != feature_extractor:
+        raise ValueError(
+            "PREPROCESSING_VERSION_MISMATCH: "
+            f"expected {expected_preproc!r}, resolved {feature_extractor!r}"
+        )
+
+    require_provenance = bool(manifest.get("require_snapshot_provenance", False))
+    samples = sorted(manifest.get("samples", []), key=lambda s: str(s["asset_id"]))
+    sha_splits: dict[str, set[str]] = {}
+    group_splits: dict[str, set[str]] = {}
+
+    for item in samples:
+        split = str(item.get("split", "")).strip()
+        if split not in {"train", "val", "test"}:
+            raise ValueError(f"INVALID_SPLIT_VALUE: unsupported split {split!r}")
+
+        raw_label = item.get("label")
+        if (
+            not isinstance(raw_label, str)
+            or not raw_label.strip()
+            or raw_label.strip().lower() == "unlabeled"
+        ):
+            raise ValueError(
+                f"INVALID_ANNOTATION_LABEL: asset {item.get('asset_id')} "
+                "has missing or 'unlabeled' label"
+            )
+
+        ann_type = item.get("annotation_type")
+        if ann_type is not None and str(ann_type) not in {"classification", "quality_label"}:
+            raise ValueError(
+                "UNSUPPORTED_TASK_ANNOTATION_COMBINATION: sample "
+                f"{item.get('asset_id')} has incompatible annotation_type={ann_type!r}"
+            )
+
+        if require_provenance:
+            ann_ver_id = str(item.get("annotation_version_id") or "").strip()
+            ann_sha = str(item.get("annotation_payload_sha256") or "").strip()
+            asset_sha = str(item.get("asset_sha256") or "").strip()
+            group_key = str(item.get("acquisition_group_key") or "").strip()
+            if not ann_ver_id or len(ann_sha) != 64 or len(asset_sha) != 64 or not group_key:
+                raise ValueError(
+                    "MISSING_ANNOTATION_VERSION: snapshot sample missing frozen provenance fields "
+                    f"for asset {item.get('asset_id')}"
+                )
+
+        asset_sha_opt = item.get("asset_sha256")
+        if isinstance(asset_sha_opt, str) and asset_sha_opt.strip():
+            expected_sha = asset_sha_opt.strip()
+            disk_path = Path(str(item["path"]))
+            if not disk_path.is_file():
+                raise ValueError(f"MEDIA_INTEGRITY_MISMATCH: missing training file {disk_path}")
+            actual_sha = hashlib.sha256(disk_path.read_bytes()).hexdigest()
+            if actual_sha != expected_sha:
+                raise ValueError(
+                    f"MEDIA_INTEGRITY_MISMATCH: file {disk_path} SHA-256 "
+                    f"{actual_sha} != expected {expected_sha}"
+                )
+            sha_splits.setdefault(expected_sha, set()).add(split)
+            if len(sha_splits[expected_sha]) > 1:
+                raise ValueError(
+                    f"DATASET_LEAKAGE_DETECTED: exact duplicate SHA-256 {expected_sha} spans splits"
+                )
+
+        group_key_opt = item.get("acquisition_group_key")
+        if isinstance(group_key_opt, str) and group_key_opt.strip():
+            gk = group_key_opt.strip()
+            group_splits.setdefault(gk, set()).add(split)
+            if len(group_splits[gk]) > 1:
+                raise ValueError(
+                    f"DATASET_LEAKAGE_DETECTED: acquisition_group_key {gk!r} spans splits"
+                )
+
+    return samples
+
+
 def run_training_pipeline(manifest: dict[str, Any]) -> dict[str, Any]:
     """Train deterministically on train split, evaluate val/test independently, save weights."""
     architecture = str(manifest["architecture"])
@@ -715,7 +802,7 @@ def run_training_pipeline(manifest: dict[str, Any]) -> dict[str, Any]:
         feature_extractor = "p18.hsv_spatial_quality.v1"
         feat_dim = FEATURE_DIM
 
-    samples = sorted(manifest["samples"], key=lambda s: str(s["asset_id"]))
+    samples = _validate_training_manifest(manifest, feature_extractor)
     train_samples = [s for s in samples if s["split"] == "train"]
     val_samples = [s for s in samples if s["split"] == "val"]
     test_samples = [s for s in samples if s["split"] == "test"]
@@ -832,6 +919,9 @@ def run_training_pipeline(manifest: dict[str, Any]) -> dict[str, Any]:
                 "dataset_snapshot_sha256": str(manifest["dataset_snapshot_sha256"]),
                 "seed": seed,
                 "feature_extractor": feature_extractor,
+                "annotation_version_count": len(
+                    [s for s in samples if s.get("annotation_version_id")]
+                ),
             },
         )
         ref_payload: dict[str, Any] = {
@@ -885,6 +975,7 @@ def run_training_pipeline(manifest: dict[str, Any]) -> dict[str, Any]:
             "schema_version": "p18.classical_weights.v1",
             "architecture": architecture,
             "dataset_snapshot_sha256": str(manifest["dataset_snapshot_sha256"]),
+            "preprocessing_version": feature_extractor,
             "seed": seed,
             "feature_dim": FEATURE_DIM,
             "classes": classes,
