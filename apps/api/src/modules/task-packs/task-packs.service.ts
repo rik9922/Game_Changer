@@ -802,11 +802,19 @@ export class TaskPackService {
         .limit(1);
       const art = mRows[0];
       if (art && art.status === 'active') {
+        const preprocVer =
+          typeof art.provenanceJson?.preprocessing_version === 'string'
+            ? art.provenanceJson.preprocessing_version
+            : typeof art.inputSpecJson?.preprocessing_version === 'string'
+              ? art.inputSpecJson.preprocessing_version
+              : null;
         resolvedArtifacts.push({
           model_artifact_id: art.id,
           name: art.name,
           version: art.version,
           framework: art.framework,
+          architecture: art.architecture ?? null,
+          preprocessing_version: preprocVer,
           sha256: art.sha256,
           has_weights: Boolean(art.storageKey),
           licence: art.licenceJson

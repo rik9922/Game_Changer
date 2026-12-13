@@ -10,8 +10,9 @@ import { buildApp } from '../src/app.js';
 import { type AppConfig, findRepoRoot, loadRootEnv } from '../src/config/env.js';
 import { type DbContext, createDb } from '../src/db/client.js';
 import { runMigrations } from '../src/db/migrations.js';
-import { mediaAssets, users } from '../src/db/schema.js';
+import { taskPackVersions, mediaAssets, users } from '../src/db/schema.js';
 import { hashPassword } from '../src/modules/auth/password.js';
+import { TaskPackService } from '../src/modules/task-packs/task-packs.service.js';
 import { LocalFilesystemMediaStorage } from '../src/storage/media-storage.js';
 
 loadRootEnv();
@@ -181,14 +182,15 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await dbContext.pool.query(
-    "DELETE FROM model_evaluations; DELETE FROM model_artifacts WHERE artifact_kind <> 'builtin_adapter';"
+    'TRUNCATE TABLE model_deployment_events, model_deployments, trusted_signing_keys, model_evaluations, training_runs, training_jobs, dataset_compliance_status, dataset_compliance_events, dataset_near_duplicate_reviews, training_dataset_samples, training_dataset_versions, training_datasets, media_perceptual_hashes, media_acquisition_groups, asset_annotation_versions, asset_annotations, training_eligibility_events, training_eligibility_records, training_authorizations, restoration_runs, quality_assessments, media_retention_events, media_retention_holds, media_verification_jobs, sync_operation_receipts, annotation_drafts, export_artifacts, review_records, annotations, result_corrections, measurements, calibration_profiles, analysis_results, job_events, job_inputs, analysis_jobs, device_sessions, pairing_sessions, devices, media_derivatives, upload_chunks, upload_sessions, media_assets, capture_sessions, audit_events, projects, memberships, workspaces, user_sessions, users RESTART IDENTITY CASCADE'
   );
   await dbContext.pool.query(
-    'TRUNCATE TABLE trusted_signing_keys, training_runs, training_jobs, dataset_compliance_status, dataset_compliance_events, dataset_near_duplicate_reviews, training_dataset_samples, training_dataset_versions, training_datasets, media_perceptual_hashes, media_acquisition_groups, asset_annotation_versions, asset_annotations, training_eligibility_events, training_eligibility_records, training_authorizations, restoration_runs, quality_assessments, media_retention_events, media_retention_holds, media_verification_jobs, sync_operation_receipts, annotation_drafts, export_artifacts, review_records, annotations, result_corrections, measurements, calibration_profiles, analysis_results, job_events, job_inputs, analysis_jobs, device_sessions, pairing_sessions, devices, media_derivatives, upload_chunks, upload_sessions, media_assets, capture_sessions, audit_events, projects, memberships, workspaces, user_sessions, users RESTART IDENTITY CASCADE'
+    "DELETE FROM model_artifacts WHERE artifact_kind <> 'builtin_adapter'"
   );
   await dbContext.pool.query(
     'UPDATE runtime_resource_slots SET owner_job_id = NULL, owner_job_kind = NULL, worker_id = NULL, lease_token = NULL, acquired_at = NULL, heartbeat_at = NULL, lease_expires_at = NULL'
   );
+  await new TaskPackService(dbContext.db).syncBuiltInPacks();
   await fs.rm(path.join(tempVarRoot, 'data'), { recursive: true, force: true });
   await mediaStorage.ensureLayout();
 });
@@ -396,6 +398,7 @@ describe('P35 ML Training Foundation integration tests', () => {
     const convRun = convRunRes.json<{
       job: { id: string; state: string; checkpoint_storage_key: string | null };
       model: {
+        id: string;
         storage_key: string;
         input_spec: {
           architecture_family: string;
@@ -416,6 +419,83 @@ describe('P35 ML Training Foundation integration tests', () => {
     expect(convRun.model.input_spec.preprocessing_version).toBe('p35.rgb_tensor_64x64_unit.v1');
     expect(convRun.model.input_spec.input_shape).toEqual([1, 3, 64, 64]);
     expect(convRun.training_run.validation_metrics.onnx_export_parity?.parity_verified).toBe(true);
+
+    // 2b. Approve & deploy compact_conv_image_onnx -> run deployed inference reports truthful CNN/ONNX metadata
+    const approveConvRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/trained-models/${convRun.model.id}/lifecycle`,
+      headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+      payload: { decision: 'approve', rationale: 'P35 CNN parity verified' }
+    });
+    expect(approveConvRes.statusCode).toBe(200);
+
+    const basePackVer = await dbContext.db
+      .select()
+      .from(taskPackVersions)
+      .where(eq(taskPackVersions.taskPackId, 'baseline-inspection'))
+      .limit(1);
+    expect(basePackVer[0]).toBeTruthy();
+
+    const wsList = await app
+      .inject({ method: 'GET', url: '/api/v1/workspaces', headers: { cookie: auth.cookie } })
+      .then((r) => r.json<{ workspaces: Array<{ id: string }> }>());
+    const deployConvRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/model-deployments',
+      headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+      payload: {
+        workspace_id: wsList.workspaces[0]!.id,
+        task_pack_id: 'baseline-inspection',
+        task_pack_version_id: basePackVer[0]!.id,
+        model_artifact_id: convRun.model.id,
+        rationale: 'Deploy P35 compact CNN classifier'
+      }
+    });
+    expect(deployConvRes.statusCode).toBe(201);
+
+    const projectAssets = await dbContext.db
+      .select({ id: mediaAssets.id })
+      .from(mediaAssets)
+      .where(eq(mediaAssets.projectId, projectId))
+      .limit(1);
+    const predJobRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/projects/${projectId}/analysis-jobs`,
+      headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+      payload: {
+        task_pack_id: 'baseline-inspection',
+        task_pack_version: basePackVer[0]!.version,
+        input_asset_ids: [projectAssets[0]!.id]
+      }
+    });
+    expect(predJobRes.statusCode).toBe(201);
+    const predJobId = predJobRes.json<{ id: string }>().id;
+
+    const deployedRunRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/analysis-jobs/${predJobId}/run-deployed`,
+      headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+      payload: {}
+    });
+    expect(deployedRunRes.statusCode).toBe(200);
+    const deployedRun = deployedRunRes.json<{
+      result: {
+        status: string;
+        limitations: string[];
+        execution: {
+          backend?: string;
+          architecture?: string;
+          preprocessing_version?: string;
+        };
+      };
+    }>();
+    expect(deployedRun.result.status).toBe('complete');
+    expect(deployedRun.result.execution.backend).toBe('onnxruntime_cpu');
+    expect(deployedRun.result.execution.architecture).toBe('compact_conv_image_onnx');
+    expect(deployedRun.result.execution.preprocessing_version).toBe('p35.rgb_tensor_64x64_unit.v1');
+    expect(deployedRun.result.limitations.join(' ')).toContain(
+      'Compact 64x64 pixel-tensor ONNX CNN'
+    );
 
     // 3. Resume endpoint queues resumed run from checkpoint & executes cleanly (viewer blocked 403)
     const viewerAuth = await app

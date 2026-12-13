@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -23,7 +24,7 @@ from vision_worker.contracts import (
 from vision_worker.particle_inspection import run_particle_inspection
 from vision_worker.preprocessing import (
     PREPROCESSING_CONTRACTS,
-    preprocess_bgr_by_contract,
+    extract_model_input_by_contract,
     preprocess_image_tensor,
 )
 from vision_worker.processors import (
@@ -118,18 +119,40 @@ def _build_tensor_from_bgr(
     )
 
 
+def _resolve_onnx_model_meta(session: Any) -> dict[str, Any]:
+    try:
+        meta_map = session.get_modelmeta().custom_metadata_map
+    except Exception:
+        return {}
+    raw = meta_map.get("camera_intel_meta")
+    if isinstance(raw, str) and raw.strip():
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict):
+                return parsed
+        except Exception:
+            pass
+    return {}
+
+
 def _adapt_tensor_to_onnx_input(
     state: PipelineState,
     input_meta: Any,
     params: dict[str, Any],
-) -> np.ndarray:
-    prep_ver = params.get("preprocessing_version")
-    if (
-        isinstance(prep_ver, str)
-        and prep_ver in PREPROCESSING_CONTRACTS
-        and PREPROCESSING_CONTRACTS[prep_ver].get("input_kind") == "image_tensor"
-    ):
-        return preprocess_bgr_by_contract(state.bgr, prep_ver)
+    *,
+    artifact: TaskPackModelArtifactRef | None = None,
+    embedded_meta: dict[str, Any] | None = None,
+) -> tuple[np.ndarray, str | None]:
+    meta_dict = embedded_meta or {}
+    prep_ver = (
+        params.get("preprocessing_version")
+        or (artifact.preprocessing_version if artifact is not None else None)
+        or meta_dict.get("preprocessing_version")
+        or meta_dict.get("feature_extractor")
+    )
+    if isinstance(prep_ver, str) and prep_ver in PREPROCESSING_CONTRACTS:
+        arr = extract_model_input_by_contract(state.bgr, prep_ver)
+        return np.ascontiguousarray(arr, dtype=np.float32), prep_ver
 
     raw_shape = getattr(input_meta, "shape", None) or []
     tensor = state.preprocessed_tensor
@@ -151,16 +174,17 @@ def _adapt_tensor_to_onnx_input(
                 target_hw = (d1, d2)
 
     if tensor is not None and (target_hw is None or tuple(tensor.shape[2:]) == target_hw):
-        return tensor
+        return np.ascontiguousarray(tensor, dtype=np.float32), None
 
     cs = "gray" if channels == 1 else str(params.get("color_space", "rgb"))
-    return _build_tensor_from_bgr(
+    built = _build_tensor_from_bgr(
         state.bgr,
         resize_hw=target_hw or params.get("resize_hw"),
         color_space=cs,
         scale=float(params.get("scale", 1.0 / 255.0)),
         layout=layout,
     )
+    return built, None
 
 
 def _find_artifact_ref(
@@ -209,8 +233,13 @@ def _load_and_run_onnx(
 
         # Build dummy probe tensor cleanly once to benchmark CPU vs CoreML parity
         cpu_probe_sess, _, _ = create_onnx_session(raw_bytes, prefer_coreml=False)
-        probe_tensor = _adapt_tensor_to_onnx_input(
-            state, cpu_probe_sess.get_inputs()[0], stage.params
+        embedded_probe_meta = _resolve_onnx_model_meta(cpu_probe_sess)
+        probe_tensor, _ = _adapt_tensor_to_onnx_input(
+            state,
+            cpu_probe_sess.get_inputs()[0],
+            stage.params,
+            artifact=art,
+            embedded_meta=embedded_probe_meta,
         )
         del cpu_probe_sess
 
@@ -227,13 +256,21 @@ def _load_and_run_onnx(
             raw_bytes, prefer_coreml=prefer_coreml
         )
         bench["active_provider"] = active_provider
+        bench["embedded_meta"] = embedded_probe_meta
         if init_fallback:
             bench["fallback_used"] = True
         return session, bench
 
     session, bench = ctx.onnx_cache.get_or_load(cache_key, load_session_bundle)
     input_meta = session.get_inputs()[0]
-    input_tensor = _adapt_tensor_to_onnx_input(state, input_meta, stage.params)
+    embedded_meta = bench.get("embedded_meta") or _resolve_onnx_model_meta(session)
+    input_tensor, resolved_preproc = _adapt_tensor_to_onnx_input(
+        state,
+        input_meta,
+        stage.params,
+        artifact=art,
+        embedded_meta=embedded_meta if isinstance(embedded_meta, dict) else None,
+    )
 
     t0 = time.perf_counter()
     outputs = session.run(None, {input_meta.name: input_tensor})
@@ -246,6 +283,11 @@ def _load_and_run_onnx(
         "model_name": art.name,
         "model_version": art.version,
         "model_sha256": art.sha256,
+        "architecture": art.architecture or embedded_meta.get("architecture"),
+        "preprocessing_version": resolved_preproc,
+        "embedded_classes": embedded_meta.get("classes")
+        if isinstance(embedded_meta, dict)
+        else None,
         "active_provider": bench.get("active_provider", bench.get("selected_provider")),
         "fallback_used": bool(bench.get("fallback_used", False)),
         "fallback_reason": bench.get("fallback_reason"),
@@ -357,7 +399,7 @@ def _handle_onnx_classifier(
     exp_scores = np.exp(shifted)
     probs = exp_scores / np.sum(exp_scores)
 
-    raw_labels = stage.params.get("labels")
+    raw_labels = stage.params.get("labels") or exec_meta.get("embedded_classes")
     labels = (
         [str(lbl) for lbl in raw_labels]
         if isinstance(raw_labels, list) and len(raw_labels) == logits.size
@@ -370,6 +412,8 @@ def _handle_onnx_classifier(
         "confidence": round(float(probs[best_idx]), 6),
         "probabilities": {labels[i]: round(float(probs[i]), 6) for i in range(logits.size)},
         "model": f"{art.name}@{art.version}",
+        "architecture": exec_meta.get("architecture"),
+        "preprocessing_version": exec_meta.get("preprocessing_version"),
         "provider": exec_meta["active_provider"],
         "fallback_used": exec_meta["fallback_used"],
     }

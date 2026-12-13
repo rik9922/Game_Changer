@@ -259,9 +259,15 @@ class VisionWorker:
 
         report_progress("running_deployed_inference", 70)
         _manifest, img_bytes = downloaded_inputs[0]
+        is_onnx = (spec.architecture or "").endswith(
+            "_onnx"
+        ) or not weights_bytes.lstrip().startswith(b"{")
+        is_onnx = (spec.architecture or "").endswith("_onnx") or not weights_bytes.lstrip().startswith(
+            b"{"
+        )
         with tempfile.TemporaryDirectory(prefix="camera-intel-pred-") as tmpdir:
             tmp = Path(tmpdir)
-            weights_file = tmp / "weights.json"
+            weights_file = tmp / ("weights.onnx" if is_onnx else "weights.json")
             image_file = tmp / "input_image.bin"
             weights_file.write_bytes(weights_bytes)
             image_file.write_bytes(img_bytes)
@@ -271,6 +277,21 @@ class VisionWorker:
                 msg = str(exc)
                 err_code = msg.split(":", 1)[0] if ":" in msg else "DEPLOYED_PREDICT_FAILED"
                 raise ProcessingError(err_code, msg, retryable=False) from exc
+
+        arch_used = str(pred.get("architecture") or spec.architecture or "unknown")
+        if arch_used == "compact_conv_image_onnx":
+            model_limitation = (
+                "Compact 64x64 pixel-tensor ONNX CNN classification output; "
+                "subject to training domain & resolution envelope."
+            )
+        elif arch_used == "pretrained_mobilenet_v3_small_onnx":
+            model_limitation = (
+                "Local MobileNetV3-Small transfer-learned ONNX classification output; "
+                "subject to training domain envelope."
+            )
+        else:
+            model_limitation = "Classical engineered-feature trained model classification output."
+        backend_used = "onnxruntime_cpu" if is_onnx else "numpy_opencv_cpu"
 
         threshold = getattr(spec, "abstention_threshold", None)
         conf_val = float(pred["confidence"])
@@ -289,6 +310,12 @@ class VisionWorker:
                     "predicted_label": None if abstained else pred["predicted_label"],
                     "confidence": pred["confidence"],
                     "classes": pred["classes"],
+                    "architecture": arch_used,
+                    **(
+                        {"preprocessing_version": pred["preprocessing_version"]}
+                        if pred.get("preprocessing_version")
+                        else {}
+                    ),
                 },
                 "probabilities": pred["probabilities"],
                 "abstained": abstained,
@@ -296,10 +323,16 @@ class VisionWorker:
                 **({"abstention_threshold": float(threshold)} if threshold is not None else {}),
             },
             quality={"deployed_model_verified": True},
-            limitations=["Classical feature-vector trained model classification output."],
+            limitations=[model_limitation],
             execution={
                 "worker_id": self.config.worker_id,
-                "backend": "numpy_opencv_cpu",
+                "backend": backend_used,
+                "architecture": arch_used,
+                **(
+                    {"preprocessing_version": pred["preprocessing_version"]}
+                    if pred.get("preprocessing_version")
+                    else {}
+                ),
                 "model_deployment_id": spec.model_deployment_id,
                 "model_artifact_id": spec.model_artifact_id,
                 "model_sha256": spec.model_sha256,

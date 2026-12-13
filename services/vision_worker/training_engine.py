@@ -18,10 +18,20 @@ import numpy as np
 import onnxruntime as ort
 
 from vision_worker.preprocessing import (
-    PREPROCESSING_CONTRACTS,
+    PREPROCESSING_CONTRACTS as PREPROCESSING_CONTRACTS,
+)
+from vision_worker.preprocessing import (
     augment_bgr_sample_train_only,
     decode_bounded_bgr_file,
+    extract_features_by_id,
+    extract_model_input_by_contract,
     preprocess_bgr_by_contract,
+)
+from vision_worker.preprocessing import (
+    extract_features_from_bgr as extract_features_from_bgr,
+)
+from vision_worker.preprocessing import (
+    extract_transfer_features_from_bgr as extract_transfer_features_from_bgr,
 )
 from vision_worker.runtime_providers import (
     _len_field,
@@ -193,51 +203,6 @@ def _get_peak_rss_mb() -> float:
     return round(raw / 1024.0, 3)
 
 
-def extract_features_from_bgr(bgr: np.ndarray) -> np.ndarray:
-    """Extract 51 deterministic visual features from a BGR raster."""
-    hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
-    h_hist = cv2.calcHist([hsv], [0], None, [16], [0, 180]).flatten().astype(np.float64)
-    s_hist = cv2.calcHist([hsv], [1], None, [8], [0, 256]).flatten().astype(np.float64)
-    v_hist = cv2.calcHist([hsv], [2], None, [8], [0, 256]).flatten().astype(np.float64)
-    hsv_vec = np.concatenate([h_hist, s_hist, v_hist])
-    hsv_norm = float(np.linalg.norm(hsv_vec))
-    if hsv_norm > 0.0:
-        hsv_vec = hsv_vec / hsv_norm
-
-    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
-    spatial = cv2.resize(gray, (4, 4), interpolation=cv2.INTER_AREA).flatten().astype(np.float64)
-    spatial = spatial / 255.0
-
-    mean_lum = float(np.mean(gray)) / 255.0
-    rms_contrast = float(np.std(gray)) / 128.0
-    lap = cv2.Laplacian(gray, cv2.CV_64F)
-    lap_var = min(1.0, float(np.var(lap)) / 1000.0)
-
-    return np.concatenate([hsv_vec, spatial, np.array([mean_lum, rms_contrast, lap_var])])
-
-
-def extract_transfer_features_from_bgr(bgr: np.ndarray) -> np.ndarray:
-    """Extract 115 multi-scale visual + spatial gradient features from a BGR raster."""
-    base = extract_features_from_bgr(bgr)
-    bgr_4x4 = cv2.resize(bgr, (4, 4), interpolation=cv2.INTER_AREA).astype(np.float64) / 255.0
-    bgr_flat = bgr_4x4.flatten()  # 48 dims
-    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
-    gx = cv2.Sobel(gray, cv2.CV_64F, 1, 0, ksize=3)
-    gy = cv2.Sobel(gray, cv2.CV_64F, 0, 1, ksize=3)
-    grad_mag = np.sqrt(gx * gx + gy * gy)
-    grad_4x4 = (
-        cv2.resize(grad_mag, (4, 4), interpolation=cv2.INTER_AREA).flatten().astype(np.float64)
-        / 255.0
-    )
-    return np.concatenate([base, bgr_flat, np.clip(grad_4x4, 0.0, 4.0)])
-
-
-def extract_features_by_id(bgr: np.ndarray, extractor_id: str) -> np.ndarray:
-    if extractor_id == "p28.multiscale_transfer_features.v1":
-        return extract_transfer_features_from_bgr(bgr)
-    return extract_features_from_bgr(bgr)
-
-
 def extract_features(
     image_path: str | Path,
     extractor_id: str = "p18.hsv_spatial_quality.v1",
@@ -246,17 +211,6 @@ def extract_features(
 ) -> np.ndarray:
     bgr = decode_bounded_bgr_file(image_path, max_pixels=max_pixels)
     return extract_features_by_id(bgr, extractor_id)
-
-
-def extract_model_input_by_contract(
-    bgr: np.ndarray,
-    extractor_id: str,
-) -> np.ndarray:
-    """Shared deterministic extraction for both tabular feature vectors and 4D RGB image tensors."""
-    contract = PREPROCESSING_CONTRACTS.get(extractor_id)
-    if contract is not None and contract.get("input_kind") == "image_tensor":
-        return preprocess_bgr_by_contract(bgr, extractor_id)
-    return extract_features_by_id(bgr, extractor_id).reshape(1, -1)
 
 
 def _augment_train_sample(
@@ -1639,6 +1593,7 @@ def predict_with_weights(
         "probabilities": prob_map,
         "classes": classes,
         "architecture": arch,
+        "preprocessing_version": extractor_id,
         "artifact_sha256": actual_sha,
         "latency_ms": latency_ms,
     }

@@ -60,6 +60,7 @@ export function ModelStudioPanel({ projectId, userRole, view = 'all' }: ModelStu
   const [epochsInput, setEpochsInput] = useState('30');
   const [batchSizeInput, setBatchSizeInput] = useState('32');
   const [maxRuntimeInput, setMaxRuntimeInput] = useState('300');
+  const [pretrainedWeightsPath, setPretrainedWeightsPath] = useState('');
 
   const [jobs, setJobs] = useState<TrainingJob[]>([]);
   const [models, setModels] = useState<TrainedModelSummary[]>([]);
@@ -137,7 +138,10 @@ export function ModelStudioPanel({ projectId, userRole, view = 'all' }: ModelStu
         hyperparameters: {
           seed: Number(seedInput) || 42,
           epochs: Number(epochsInput) || 30,
-          batch_size: Math.max(1, Math.min(256, Number(batchSizeInput) || 32))
+          batch_size: Math.max(1, Math.min(256, Number(batchSizeInput) || 32)),
+          ...(architecture === 'pretrained_mobilenet_v3_small_onnx' && pretrainedWeightsPath.trim()
+            ? { pretrained_weights_path: pretrainedWeightsPath.trim() }
+            : {})
         },
         resource_budget: {
           max_runtime_seconds: Math.max(5, Math.min(3600, Number(maxRuntimeInput) || 300))
@@ -593,6 +597,20 @@ export function ModelStudioPanel({ projectId, userRole, view = 'all' }: ModelStu
                     required
                   />
                 </div>
+                {architecture === 'pretrained_mobilenet_v3_small_onnx' && (
+                  <div className="ml-field">
+                    <label htmlFor={`${uid}-weights-path`}>
+                      Local Pretrained Weights Path (offline only)
+                    </label>
+                    <input
+                      id={`${uid}-weights-path`}
+                      type="text"
+                      placeholder="/path/to/mobilenet_v3_small.pth (no auto-download)"
+                      value={pretrainedWeightsPath}
+                      onChange={(e) => setPretrainedWeightsPath(e.target.value)}
+                    />
+                  </div>
+                )}
                 <button
                   type="submit"
                   className="ml-btn-primary"

@@ -57,6 +57,7 @@ export interface PredictWithWeightsResult {
   probabilities: Record<string, number>;
   classes: string[];
   architecture: string;
+  preprocessing_version?: string;
   artifact_sha256: string;
   latency_ms: number;
 }

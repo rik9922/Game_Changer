@@ -51,6 +51,8 @@ class TaskPackModelArtifactRef(BaseModel):
     name: str
     version: str
     framework: str
+    architecture: str | None = None
+    preprocessing_version: str | None = None
     sha256: str
     has_weights: bool
     licence: dict[str, Any] = Field(default_factory=dict)

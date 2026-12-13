@@ -7,8 +7,19 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pytest
-from vision_worker.pipeline import PipelineState, _adapt_tensor_to_onnx_input
+from vision_worker.contracts import (
+    JobInputManifestItem,
+    TaskPackExecutionSpec,
+    TaskPackModelArtifactRef,
+    TaskPackPipelineStage,
+)
+from vision_worker.pipeline import (
+    PipelineState,
+    _adapt_tensor_to_onnx_input,
+    execute_declarative_pipeline,
+)
 from vision_worker.preprocessing import preprocess_bgr_by_contract
+from vision_worker.runtime_providers import ModelCache
 from vision_worker.training_engine import (
     ARCHITECTURE_SPECS,
     predict_with_weights,
@@ -67,16 +78,18 @@ def test_p35_preprocessing_parity_between_training_and_onnx_pipeline(tmp_path: P
 
     train_t64 = preprocess_bgr_by_contract(bgr, "p35.rgb_tensor_64x64_unit.v1")
     state = PipelineState(bgr=bgr, width=72, height=72)
-    infer_t64 = _adapt_tensor_to_onnx_input(
+    infer_t64, preproc_64 = _adapt_tensor_to_onnx_input(
         state, None, {"preprocessing_version": "p35.rgb_tensor_64x64_unit.v1"}
     )
+    assert preproc_64 == "p35.rgb_tensor_64x64_unit.v1"
     assert train_t64.shape == (1, 3, 64, 64)
     assert np.allclose(train_t64, infer_t64, atol=1e-7)
 
     train_t224 = preprocess_bgr_by_contract(bgr, "p35.rgb_tensor_224x224_imagenet.v1")
-    infer_t224 = _adapt_tensor_to_onnx_input(
+    infer_t224, preproc_224 = _adapt_tensor_to_onnx_input(
         state, None, {"preprocessing_version": "p35.rgb_tensor_224x224_imagenet.v1"}
     )
+    assert preproc_224 == "p35.rgb_tensor_224x224_imagenet.v1"
     assert train_t224.shape == (1, 3, 224, 224)
     assert np.allclose(train_t224, infer_t224, atol=1e-7)
 
@@ -280,3 +293,107 @@ def test_p35_resumable_checkpoint_parity_and_runtime_budget_enforcement(tmp_path
                 "checkpoint_path": str(tmp_path / "timeout_ckpt.json"),
             }
         )
+
+
+def test_p35_declarative_pipeline_onnx_parity_for_cnn_and_feature_models(tmp_path: Path) -> None:
+    samples = []
+    for i in range(4):
+        p_a = tmp_path / f"pipe_a_{i}.png"
+        sha_a = _write_synthetic_patch(p_a, (18, 22, 235), seed=500 + i)
+        samples.append(
+            {
+                "asset_id": f"pa_{i}",
+                "split": "train" if i < 2 else ("val" if i == 2 else "test"),
+                "label": "red_specimen",
+                "path": str(p_a),
+                "asset_sha256": sha_a,
+            }
+        )
+        p_b = tmp_path / f"pipe_b_{i}.png"
+        sha_b = _write_synthetic_patch(p_b, (230, 30, 15), seed=600 + i)
+        samples.append(
+            {
+                "asset_id": f"pb_{i}",
+                "split": "train" if i < 2 else ("val" if i == 2 else "test"),
+                "label": "blue_specimen",
+                "path": str(p_b),
+                "asset_sha256": sha_b,
+            }
+        )
+
+    probe_path = Path(samples[3]["path"])
+    probe_bytes = probe_path.read_bytes()
+    manifest_item = JobInputManifestItem(
+        asset_id=samples[3]["asset_id"],
+        sha256=samples[3]["asset_sha256"],
+        mime_type="image/png",
+        byte_size=len(probe_bytes),
+    )
+
+    for arch, expected_preproc in (
+        ("compact_conv_image_onnx", "p35.rgb_tensor_64x64_unit.v1"),
+        ("classical_multiscale_mlp_onnx", "p28.multiscale_transfer_features.v1"),
+    ):
+        onnx_path = tmp_path / f"{arch}.onnx"
+        res = run_training_pipeline(
+            {
+                "architecture": arch,
+                "dataset_snapshot_sha256": "c" * 64,
+                "hyperparameters": {
+                    "seed": 7,
+                    "epochs": 4,
+                    "batch_size": 2,
+                    "train_augment": False,
+                },
+                "resource_budget": {"max_memory_mb": 4096, "max_runtime_seconds": 60},
+                "samples": samples,
+                "artifact_path": str(onnx_path),
+                "checkpoint_path": str(tmp_path / f"{arch}_ckpt.json"),
+            }
+        )
+        onnx_bytes = onnx_path.read_bytes()
+        pred = predict_with_weights(onnx_path, res["artifact_sha256"], probe_path)
+
+        spec = TaskPackExecutionSpec(
+            task_pack_id="declarative-check",
+            task_pack_version="1.0.0",
+            manifest_sha256="d" * 64,
+            adapter="declarative_pipeline",
+            execution_pipeline=[
+                TaskPackPipelineStage(
+                    id="classify",
+                    kind="onnx_classifier",
+                    params={},
+                    model_ref={"name": arch, "version": "v1"},
+                )
+            ],
+            model_artifacts=[
+                TaskPackModelArtifactRef(
+                    model_artifact_id=f"mod_{arch}",
+                    name=arch,
+                    version="v1",
+                    framework="onnxruntime",
+                    architecture=arch,
+                    preprocessing_version=None,
+                    sha256=res["artifact_sha256"],
+                    has_weights=True,
+                    licence={"model_licence": "workspace-trained"},
+                )
+            ],
+        )
+
+        env = execute_declarative_pipeline(
+            spec,
+            [(manifest_item, probe_bytes)],
+            {},
+            max_pixels=4_000_000,
+            worker_id="test_worker",
+            job_id=f"job_{arch}",
+            onnx_cache=ModelCache(max_models=1),
+            model_loader=lambda _art, b=onnx_bytes: b,
+        )
+        cls_out = env.payload["classification"]
+        assert cls_out["predicted_label"] == pred["predicted_label"]
+        assert cls_out["architecture"] == arch
+        assert cls_out["preprocessing_version"] == expected_preproc
+        assert abs(float(cls_out["confidence"]) - float(pred["confidence"])) <= 1e-4

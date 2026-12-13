@@ -128,6 +128,8 @@ export const WorkerTaskPackModelArtifactRefSchema = Type.Object({
   name: Type.String(),
   version: Type.String(),
   framework: Type.String(),
+  architecture: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+  preprocessing_version: Type.Optional(Type.Union([Type.String(), Type.Null()])),
   sha256: Type.String(),
   has_weights: Type.Boolean(),
   licence: Type.Record(Type.String(), Type.Unknown())

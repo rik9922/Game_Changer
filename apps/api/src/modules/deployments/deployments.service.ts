@@ -863,6 +863,15 @@ export class DeploymentsService {
           ]
         : [];
 
+      const archUsed = pred.architecture || modelRow.architecture || 'unknown';
+      const isOnnxModel = archUsed.endsWith('_onnx');
+      const modelLimitation =
+        archUsed === 'compact_conv_image_onnx'
+          ? 'Compact 64x64 pixel-tensor ONNX CNN classification output; subject to training domain & resolution envelope.'
+          : archUsed === 'pretrained_mobilenet_v3_small_onnx'
+            ? 'Local MobileNetV3-Small transfer-learned ONNX classification output; subject to training domain envelope.'
+            : 'Classical engineered-feature trained model classification output.';
+
       const completed = await this.jobService.completeJob(jobRow.id, {
         worker_id: workerId,
         lease_token: claimed.lease_token,
@@ -873,7 +882,11 @@ export class DeploymentsService {
             summary: {
               predicted_label: shouldAbstain ? null : pred.predicted_label,
               confidence: pred.confidence,
-              classes: pred.classes
+              classes: pred.classes,
+              architecture: archUsed,
+              ...(pred.preprocessing_version
+                ? { preprocessing_version: pred.preprocessing_version }
+                : {})
             },
             probabilities: pred.probabilities,
             abstained: shouldAbstain,
@@ -883,10 +896,14 @@ export class DeploymentsService {
           quality: {
             all_source_media_verified: classifyAssetVerification(asset) === 'verified'
           },
-          limitations: ['Classical feature-vector trained model classification output.'],
+          limitations: [modelLimitation],
           execution: {
             worker_id: workerId,
-            backend: 'numpy_opencv_cpu',
+            backend: isOnnxModel ? 'onnxruntime_cpu' : 'numpy_opencv_cpu',
+            architecture: archUsed,
+            ...(pred.preprocessing_version
+              ? { preprocessing_version: pred.preprocessing_version }
+              : {}),
             model_deployment_id: activeDep.id,
             model_artifact_id: modelRow.id,
             model_sha256: activeDep.modelSha256,
