@@ -7,6 +7,7 @@ import {
   type TrainingDataset,
   type TrainingDatasetVersion,
   type TrainingJob,
+  UNSUPPORTED_TRAINING_TASK_TYPES,
   type WorkspaceRole
 } from '@camera-intel/api-contracts';
 import { type FormEvent, useCallback, useEffect, useId, useState } from 'react';
@@ -210,9 +211,19 @@ export function ModelStudioPanel({ projectId, userRole, view = 'all' }: ModelStu
     if (evals.length === 0) return 'No evaluations recorded';
     return evals
       .map((ev) => {
+        const p50 = ev.latency_benchmark.p50_ms ?? '-';
+        if (ev.metrics.ap_50 !== undefined || ev.metrics.mean_mask_iou !== undefined) {
+          const ap50 = ev.metrics.ap_50 ?? '-';
+          const map = ev.metrics.map_50_95 ?? '-';
+          const maskPart =
+            ev.metrics.mean_mask_iou !== undefined
+              ? ` maskIoU=${String(ev.metrics.mean_mask_iou)}`
+              : '';
+          const cntMae = ev.metrics.count_mae ?? '-';
+          return `${ev.evaluated_split}: AP50=${String(ap50)} mAP=${String(map)}${maskPart} countMAE=${String(cntMae)} p50=${String(p50)}ms`;
+        }
         const acc = ev.metrics.accuracy ?? '-';
         const f1 = ev.metrics.macro_f1 ?? '-';
-        const p50 = ev.latency_benchmark.p50_ms ?? '-';
         return `${ev.evaluated_split}: acc=${String(acc)} f1=${String(f1)} p50=${String(p50)}ms`;
       })
       .join(' | ');
@@ -488,12 +499,30 @@ export function ModelStudioPanel({ projectId, userRole, view = 'all' }: ModelStu
                     <strong className="mono">{activeEval.evaluated_split}</strong>
                   </div>
                   <div className="row-between small">
-                    <span className="muted">Accuracy</span>
-                    <strong className="mono">{String(activeEval.metrics.accuracy ?? '—')}</strong>
+                    <span className="muted">
+                      {activeEval.metrics.ap_50 !== undefined ? 'mAP@50 / AP50' : 'Accuracy'}
+                    </span>
+                    <strong className="mono">
+                      {activeEval.metrics.ap_50 !== undefined
+                        ? `${String(activeEval.metrics.map_50_95 ?? '—')} / ${String(activeEval.metrics.ap_50)}`
+                        : String(activeEval.metrics.accuracy ?? '—')}
+                    </strong>
                   </div>
+                  {activeEval.metrics.mean_mask_iou !== undefined && (
+                    <div className="row-between small">
+                      <span className="muted">Mask IoU (pixel)</span>
+                      <strong className="mono">{String(activeEval.metrics.mean_mask_iou)}</strong>
+                    </div>
+                  )}
                   <div className="row-between small">
-                    <span className="muted">Macro F1</span>
-                    <strong className="mono">{String(activeEval.metrics.macro_f1 ?? '—')}</strong>
+                    <span className="muted">
+                      {activeEval.metrics.count_mae !== undefined ? 'F1 / Count MAE' : 'Macro F1'}
+                    </span>
+                    <strong className="mono">
+                      {activeEval.metrics.count_mae !== undefined
+                        ? `${String(activeEval.metrics.f1 ?? '—')} / ${String(activeEval.metrics.count_mae)}`
+                        : String(activeEval.metrics.macro_f1 ?? '—')}
+                    </strong>
                   </div>
                   <div className="row-between small">
                     <span className="muted">p50 Latency</span>
@@ -516,6 +545,11 @@ export function ModelStudioPanel({ projectId, userRole, view = 'all' }: ModelStu
         {canWrite && view !== 'registry' && (
           <div className="ml-subcard">
             <h4>1. Launch Reproducible Training Run</h4>
+            <p className="ml-muted small">
+              Supported task types: <code>classification</code>, <code>quality</code>,{' '}
+              <code>detection</code>, <code>segmentation</code>. Visibly unsupported:{' '}
+              <code>{UNSUPPORTED_TRAINING_TASK_TYPES.join(', ')}</code>.
+            </p>
             {publishedOptions.length === 0 ? (
               <p className="ml-muted small">
                 Publish a dataset snapshot in P17 workbench first, then click Refresh Studio.
@@ -531,7 +565,7 @@ export function ModelStudioPanel({ projectId, userRole, view = 'all' }: ModelStu
                   >
                     {publishedOptions.map((o) => (
                       <option key={o.version.id} value={o.version.id}>
-                        {o.dataset.name} v{o.version.version} (
+                        {o.dataset.name} [{o.dataset.problem_type}] v{o.version.version} (
                         {o.version.compliance_status?.compliance_state ?? 'clean'})
                       </option>
                     ))}
@@ -546,7 +580,7 @@ export function ModelStudioPanel({ projectId, userRole, view = 'all' }: ModelStu
                   >
                     {TRAINING_ARCHITECTURE_CATALOGUE.map((desc) => (
                       <option key={desc.id} value={desc.id}>
-                        {desc.id} — {desc.label}
+                        [{desc.task_type}] {desc.id} — {desc.label}
                       </option>
                     ))}
                   </select>

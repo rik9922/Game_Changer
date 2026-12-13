@@ -20,8 +20,11 @@ import {
 } from '../../db/schema.js';
 import type { MediaStorageAdapter } from '../../storage/media-storage.js';
 import {
-  isClassificationTrainableAnnotationType,
-  isClassificationTrainableProblemType,
+  extractSpatialDetectionBoxes,
+  extractSpatialSegmentationInstances,
+  getTaskTypeForArchitecture,
+  isTrainableAnnotationForArchitecture,
+  isTrainableProblemTypeForArchitecture,
   validateAnnotationPayloadForProblem
 } from '../datasets/annotation-validation.js';
 import { buildDatasetSnapshotManifest, canonicalJsonSha256 } from '../datasets/snapshot-hash.js';
@@ -54,6 +57,8 @@ export interface SnapshotAssetRecord {
   retentionMode: string;
   softDeletedAt: Date | null;
   purgedAt: Date | null;
+  width?: number | null;
+  height?: number | null;
 }
 
 export interface SnapshotSampleRowRecord {
@@ -98,6 +103,12 @@ export function getPreprocessingVersionForArchitecture(
   }
   if (architecture === 'pretrained_mobilenet_v3_small_onnx') {
     return 'p35.rgb_tensor_224x224_imagenet.v1';
+  }
+  if (
+    architecture === 'compact_grid_detector_onnx' ||
+    architecture === 'compact_unet_instance_seg_onnx'
+  ) {
+    return 'p36.rgb_tensor_128x128_unit.v1';
   }
   return 'p18.hsv_spatial_quality.v1';
 }
@@ -196,11 +207,19 @@ export async function reconstructAndValidateSnapshotForTraining(input: {
     );
   }
 
-  if (!isClassificationTrainableProblemType(problemType)) {
+  const archTaskType = getTaskTypeForArchitecture(input.architecture);
+  if (problemType === 'regression') {
     throw new AppError(
       422,
       'UNSUPPORTED_TASK_ANNOTATION_COMBINATION',
-      `Training architecture '${input.architecture}' supports image classification/quality tasks only; dataset problem_type '${problemType}' cannot be trained as classification`
+      "Problem type 'regression' is visibly unsupported for model training in this release"
+    );
+  }
+  if (!isTrainableProblemTypeForArchitecture(problemType, input.architecture)) {
+    throw new AppError(
+      422,
+      'UNSUPPORTED_TASK_ANNOTATION_COMBINATION',
+      `Training architecture '${input.architecture}' (${archTaskType}) is incompatible with dataset problem_type '${problemType}'`
     );
   }
 
@@ -303,11 +322,11 @@ export async function reconstructAndValidateSnapshotForTraining(input: {
       );
     }
 
-    if (!isClassificationTrainableAnnotationType(annVer.annotationType)) {
+    if (!isTrainableAnnotationForArchitecture(annVer.annotationType, input.architecture)) {
       throw new AppError(
         422,
         'UNSUPPORTED_TASK_ANNOTATION_COMBINATION',
-        `Annotation type '${annVer.annotationType}' on version '${annVer.id}' cannot be trained with classification architecture '${input.architecture}'`
+        `Annotation type '${annVer.annotationType}' on version '${annVer.id}' cannot be trained with ${archTaskType} architecture '${input.architecture}'`
       );
     }
 
@@ -318,6 +337,37 @@ export async function reconstructAndValidateSnapshotForTraining(input: {
     });
     if (!validation.valid) {
       throw new AppError(422, validation.code, validation.reason);
+    }
+
+    let spatialTargets: TrainingManifestSample['spatial_targets'] | undefined;
+    if (archTaskType === 'detection') {
+      const boxes = extractSpatialDetectionBoxes(annVer.payloadJson, annVer.annotationType);
+      if (boxes.length === 0) {
+        throw new AppError(
+          422,
+          'INVALID_ANNOTATION_PAYLOAD',
+          `Detection sample '${sample.assetId}' has zero valid labeled bounding boxes`
+        );
+      }
+      spatialTargets = { boxes };
+    } else if (archTaskType === 'segmentation') {
+      const instances = extractSpatialSegmentationInstances(annVer.payloadJson);
+      if (instances.length === 0) {
+        throw new AppError(
+          422,
+          'INVALID_ANNOTATION_PAYLOAD',
+          `Segmentation sample '${sample.assetId}' has zero valid labeled polygons or masks`
+        );
+      }
+      spatialTargets = {
+        instances: instances.map((inst) => ({
+          label: inst.label,
+          polygons: inst.polygons,
+          ...(inst.mask_storage_key
+            ? { mask_path: input.resolveMediaPath(inst.mask_storage_key) }
+            : {})
+        }))
+      };
     }
 
     const asset = input.assets.get(sample.assetId);
@@ -366,8 +416,18 @@ export async function reconstructAndValidateSnapshotForTraining(input: {
       }
     }
 
-    classDistribution[validation.normalized_label] =
-      (classDistribution[validation.normalized_label] ?? 0) + 1;
+    if (spatialTargets?.boxes && spatialTargets.boxes.length > 0) {
+      for (const box of spatialTargets.boxes) {
+        classDistribution[box.label] = (classDistribution[box.label] ?? 0) + 1;
+      }
+    } else if (spatialTargets?.instances && spatialTargets.instances.length > 0) {
+      for (const inst of spatialTargets.instances) {
+        classDistribution[inst.label] = (classDistribution[inst.label] ?? 0) + 1;
+      }
+    } else {
+      classDistribution[validation.normalized_label] =
+        (classDistribution[validation.normalized_label] ?? 0) + 1;
+    }
     annotationVersionIds.push(annVer.id);
     annotationPayloadSha256s[annVer.id] = sample.annotationPayloadSha256;
     assetSha256s[sample.assetId] = sample.assetSha256;
@@ -382,7 +442,10 @@ export async function reconstructAndValidateSnapshotForTraining(input: {
       annotation_payload_sha256: sample.annotationPayloadSha256,
       annotation_type: annVer.annotationType,
       acquisition_group_key: sample.acquisitionGroupKey,
-      authorization_id: sample.authorizationId
+      authorization_id: sample.authorizationId,
+      image_width: asset.width ?? null,
+      image_height: asset.height ?? null,
+      ...(spatialTargets ? { spatial_targets: spatialTargets } : {})
     });
   }
 

@@ -864,13 +864,57 @@ export class DeploymentsService {
         : [];
 
       const archUsed = pred.architecture || modelRow.architecture || 'unknown';
+      const taskType = pred.task_type || 'classification';
       const isOnnxModel = archUsed.endsWith('_onnx');
       const modelLimitation =
         archUsed === 'compact_conv_image_onnx'
           ? 'Compact 64x64 pixel-tensor ONNX CNN classification output; subject to training domain & resolution envelope.'
           : archUsed === 'pretrained_mobilenet_v3_small_onnx'
             ? 'Local MobileNetV3-Small transfer-learned ONNX classification output; subject to training domain envelope.'
-            : 'Classical engineered-feature trained model classification output.';
+            : archUsed === 'compact_grid_detector_onnx'
+              ? 'Compact 128x128 grid ONNX object detector output; bounding-box detections require calibration for physical dimensions and human verification.'
+              : archUsed === 'compact_unet_instance_seg_onnx'
+                ? 'Compact 128x128 encoder-decoder ONNX instance-segmentation output; pixel masks require calibrated planar scale for physical area and human verification.'
+                : 'Classical engineered-feature trained model classification output.';
+
+      const resultPayload: Record<string, unknown> = {
+        summary: {
+          task_type: taskType,
+          predicted_label: shouldAbstain ? null : pred.predicted_label,
+          confidence: pred.confidence,
+          classes: pred.classes,
+          architecture: archUsed,
+          ...(pred.preprocessing_version
+            ? { preprocessing_version: pred.preprocessing_version }
+            : {}),
+          ...(Array.isArray(pred.detections)
+            ? { object_count: shouldAbstain ? 0 : pred.detections.length }
+            : {}),
+          ...(pred.segmentation && typeof pred.segmentation === 'object'
+            ? {
+                instance_count: shouldAbstain
+                  ? 0
+                  : Number((pred.segmentation as Record<string, unknown>).instance_count ?? 0)
+              }
+            : {})
+        },
+        probabilities: pred.probabilities,
+        abstained: shouldAbstain,
+        abstention_reasons: abstentionReasons,
+        ...(abstentionThreshold !== null ? { abstention_threshold: abstentionThreshold } : {}),
+        ...(Array.isArray(pred.detections)
+          ? { detections: shouldAbstain ? [] : pred.detections }
+          : {}),
+        ...(pred.segmentation && typeof pred.segmentation === 'object'
+          ? {
+              segmentation: pred.segmentation,
+              detections: shouldAbstain
+                ? []
+                : ((pred.segmentation as Record<string, unknown>).instances ?? [])
+            }
+          : {}),
+        ...(pred.overlay_png_base64 ? { overlay_png_base64: pred.overlay_png_base64 } : {})
+      };
 
       const completed = await this.jobService.completeJob(jobRow.id, {
         worker_id: workerId,
@@ -878,21 +922,7 @@ export class DeploymentsService {
         result: {
           schema_version: '1.0',
           status: shouldAbstain ? 'insufficient_evidence' : 'complete',
-          payload: {
-            summary: {
-              predicted_label: shouldAbstain ? null : pred.predicted_label,
-              confidence: pred.confidence,
-              classes: pred.classes,
-              architecture: archUsed,
-              ...(pred.preprocessing_version
-                ? { preprocessing_version: pred.preprocessing_version }
-                : {})
-            },
-            probabilities: pred.probabilities,
-            abstained: shouldAbstain,
-            abstention_reasons: abstentionReasons,
-            ...(abstentionThreshold !== null ? { abstention_threshold: abstentionThreshold } : {})
-          },
+          payload: resultPayload,
           quality: {
             all_source_media_verified: classifyAssetVerification(asset) === 'verified'
           },

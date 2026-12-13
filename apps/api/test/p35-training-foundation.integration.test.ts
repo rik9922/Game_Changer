@@ -10,7 +10,7 @@ import { buildApp } from '../src/app.js';
 import { type AppConfig, findRepoRoot, loadRootEnv } from '../src/config/env.js';
 import { type DbContext, createDb } from '../src/db/client.js';
 import { runMigrations } from '../src/db/migrations.js';
-import { taskPackVersions, mediaAssets, users } from '../src/db/schema.js';
+import { mediaAssets, taskPackVersions, users } from '../src/db/schema.js';
 import { hashPassword } from '../src/modules/auth/password.js';
 import { TaskPackService } from '../src/modules/task-packs/task-packs.service.js';
 import { LocalFilesystemMediaStorage } from '../src/storage/media-storage.js';

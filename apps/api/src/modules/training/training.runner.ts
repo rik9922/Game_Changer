@@ -19,6 +19,12 @@ export interface TrainingManifestSample {
   annotation_type?: string;
   acquisition_group_key?: string;
   authorization_id?: string | null;
+  image_width?: number | null;
+  image_height?: number | null;
+  spatial_targets?: {
+    boxes?: Array<{ x: number; y: number; width: number; height: number; label: string }>;
+    instances?: Array<{ label: string; polygons: number[][][]; mask_path?: string }>;
+  };
 }
 
 export interface RunTrainingManifestInput {
@@ -52,6 +58,7 @@ export interface TrainingEngineResult {
 
 export interface PredictWithWeightsResult {
   ok: true;
+  task_type?: string;
   predicted_label: string;
   confidence: number;
   probabilities: Record<string, number>;
@@ -60,6 +67,9 @@ export interface PredictWithWeightsResult {
   preprocessing_version?: string;
   artifact_sha256: string;
   latency_ms: number;
+  detections?: Array<Record<string, unknown>>;
+  segmentation?: Record<string, unknown>;
+  overlay_png_base64?: string | null;
 }
 
 export interface TrainingEngineRunner {

@@ -262,9 +262,9 @@ class VisionWorker:
         is_onnx = (spec.architecture or "").endswith(
             "_onnx"
         ) or not weights_bytes.lstrip().startswith(b"{")
-        is_onnx = (spec.architecture or "").endswith("_onnx") or not weights_bytes.lstrip().startswith(
-            b"{"
-        )
+        is_onnx = (spec.architecture or "").endswith(
+            "_onnx"
+        ) or not weights_bytes.lstrip().startswith(b"{")
         with tempfile.TemporaryDirectory(prefix="camera-intel-pred-") as tmpdir:
             tmp = Path(tmpdir)
             weights_file = tmp / ("weights.onnx" if is_onnx else "weights.json")
@@ -279,6 +279,7 @@ class VisionWorker:
                 raise ProcessingError(err_code, msg, retryable=False) from exc
 
         arch_used = str(pred.get("architecture") or spec.architecture or "unknown")
+        task_type = str(pred.get("task_type") or "classification")
         if arch_used == "compact_conv_image_onnx":
             model_limitation = (
                 "Compact 64x64 pixel-tensor ONNX CNN classification output; "
@@ -288,6 +289,16 @@ class VisionWorker:
             model_limitation = (
                 "Local MobileNetV3-Small transfer-learned ONNX classification output; "
                 "subject to training domain envelope."
+            )
+        elif arch_used == "compact_grid_detector_onnx":
+            model_limitation = (
+                "Compact 128x128 grid ONNX object detector output; bounding-box detections "
+                "require calibration for physical dimensions and human verification."
+            )
+        elif arch_used == "compact_unet_instance_seg_onnx":
+            model_limitation = (
+                "Compact 128x128 encoder-decoder ONNX instance-segmentation output; "
+                "pixel masks require calibrated planar scale for physical area and review."
             )
         else:
             model_limitation = "Classical engineered-feature trained model classification output."
@@ -302,26 +313,48 @@ class VisionWorker:
             else []
         )
 
+        detections_out = pred.get("detections")
+        seg_out = pred.get("segmentation")
+        payload_out: dict[str, Any] = {
+            "summary": {
+                "task_type": task_type,
+                "predicted_label": None if abstained else pred["predicted_label"],
+                "confidence": pred["confidence"],
+                "classes": pred["classes"],
+                "architecture": arch_used,
+                **(
+                    {"preprocessing_version": pred["preprocessing_version"]}
+                    if pred.get("preprocessing_version")
+                    else {}
+                ),
+                **(
+                    {"object_count": 0 if abstained else len(detections_out)}
+                    if isinstance(detections_out, list)
+                    else {}
+                ),
+                **(
+                    {"instance_count": 0 if abstained else int(seg_out.get("instance_count", 0))}
+                    if isinstance(seg_out, dict)
+                    else {}
+                ),
+            },
+            "probabilities": pred["probabilities"],
+            "abstained": abstained,
+            "abstention_reasons": abstention_reasons,
+            **({"abstention_threshold": float(threshold)} if threshold is not None else {}),
+        }
+        if isinstance(detections_out, list):
+            payload_out["detections"] = [] if abstained else detections_out
+        if isinstance(seg_out, dict):
+            payload_out["segmentation"] = seg_out
+            payload_out["detections"] = [] if abstained else seg_out.get("instances", [])
+            if pred.get("overlay_png_base64"):
+                payload_out["overlay_png_base64"] = pred["overlay_png_base64"]
+
         result = AnalysisResultEnvelope(
             schema_version="1.0",
             status="insufficient_evidence" if abstained else "complete",
-            payload={
-                "summary": {
-                    "predicted_label": None if abstained else pred["predicted_label"],
-                    "confidence": pred["confidence"],
-                    "classes": pred["classes"],
-                    "architecture": arch_used,
-                    **(
-                        {"preprocessing_version": pred["preprocessing_version"]}
-                        if pred.get("preprocessing_version")
-                        else {}
-                    ),
-                },
-                "probabilities": pred["probabilities"],
-                "abstained": abstained,
-                "abstention_reasons": abstention_reasons,
-                **({"abstention_threshold": float(threshold)} if threshold is not None else {}),
-            },
+            payload=payload_out,
             quality={"deployed_model_verified": True},
             limitations=[model_limitation],
             execution={

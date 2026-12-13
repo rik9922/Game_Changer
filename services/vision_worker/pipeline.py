@@ -40,6 +40,10 @@ from vision_worker.runtime_providers import (
     create_onnx_session,
     detect_runtime_capabilities,
 )
+from vision_worker.training_det_seg import (
+    decode_grid_detector_outputs,
+    decode_instance_seg_outputs,
+)
 
 
 @dataclass
@@ -427,9 +431,35 @@ def _handle_onnx_detector(
 ) -> dict[str, Any]:
     outputs, exec_meta, art = _load_and_run_onnx(ctx, state, stage)
     conf_thresh = float(stage.params.get("confidence_threshold", 0.25))
+    iou_thresh = float(stage.params.get("nms_iou_threshold", 0.45))
     max_det = max(1, min(200, int(stage.params.get("max_detections", 50))))
-    raw_labels = stage.params.get("labels")
+    raw_labels = stage.params.get("labels") or exec_meta.get("embedded_classes")
     labels = [str(lbl) for lbl in raw_labels] if isinstance(raw_labels, list) else []
+
+    if exec_meta.get("architecture") == "compact_grid_detector_onnx":
+        detections = decode_grid_detector_outputs(
+            outputs[0],
+            state.width,
+            state.height,
+            labels,
+            conf_threshold=conf_thresh,
+            iou_threshold=iou_thresh,
+            max_detections=max_det,
+        )
+        state.detections = detections
+        out = {
+            "detected_count": len(detections),
+            "detections": detections,
+            "confidence_threshold": conf_thresh,
+            "nms_iou_threshold": iou_thresh,
+            "model": f"{art.name}@{art.version}",
+            "architecture": exec_meta.get("architecture"),
+            "preprocessing_version": exec_meta.get("preprocessing_version"),
+            "provider": exec_meta["active_provider"],
+            "fallback_used": exec_meta["fallback_used"],
+        }
+        state.stage_outputs[stage.id] = out
+        return out
 
     detections: list[dict[str, Any]] = []
     # Support common ONNX detector outputs: [N, 6] or [1, N, 6] ([x1, y1, x2, y2, score, class_id])
@@ -509,6 +539,37 @@ def _handle_onnx_segmenter(
     ctx: PipelineContext, state: PipelineState, stage: TaskPackPipelineStage
 ) -> dict[str, Any]:
     outputs, exec_meta, art = _load_and_run_onnx(ctx, state, stage)
+    if exec_meta.get("architecture") == "compact_unet_instance_seg_onnx":
+        raw_labels = stage.params.get("labels") or exec_meta.get("embedded_classes")
+        labels = [str(lbl) for lbl in raw_labels] if isinstance(raw_labels, list) else []
+        mask_thresh = float(stage.params.get("mask_threshold", stage.params.get("threshold", 0.45)))
+        decoded = decode_instance_seg_outputs(
+            outputs[0],
+            state.width,
+            state.height,
+            labels,
+            mask_threshold=mask_thresh,
+            render_overlay=bool(stage.params.get("render_overlay", True)),
+            bgr=state.bgr,
+        )
+        state.detections = decoded["instances"]
+        out = {
+            "mask_shape": decoded["mask_shape"],
+            "foreground_pixels": decoded["foreground_pixels"],
+            "foreground_ratio": decoded["foreground_ratio"],
+            "instance_count": decoded["instance_count"],
+            "instances": decoded["instances"],
+            "overlay_png_base64": decoded["overlay_png_base64"],
+            "model": f"{art.name}@{art.version}",
+            "architecture": exec_meta.get("architecture"),
+            "preprocessing_version": exec_meta.get("preprocessing_version"),
+            "provider": exec_meta["active_provider"],
+            "fallback_used": exec_meta["fallback_used"],
+        }
+        state.segmentation = out
+        state.stage_outputs[stage.id] = out
+        return out
+
     logits = outputs[0]
     if logits.ndim == 4:
         logits = logits[0]

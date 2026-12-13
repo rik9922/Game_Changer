@@ -1,4 +1,9 @@
-import type { AnnotationType, DatasetProblemType } from '@camera-intel/api-contracts';
+import {
+  type AnnotationType,
+  type DatasetProblemType,
+  TRAINING_ARCHITECTURE_CATALOGUE,
+  type TrainingArchitecture
+} from '@camera-intel/api-contracts';
 
 const SUPPORTED_ANNOTATION_SCHEMA_VERSIONS = new Set(['1', '1.0', 'p17.annotation.v1']);
 
@@ -19,6 +24,20 @@ const TRAINABLE_CLASSIFICATION_ANNOTATION_TYPES = new Set<AnnotationType>([
   'classification',
   'quality_label'
 ]);
+
+export interface NormalizedSpatialBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  label: string;
+}
+
+export interface NormalizedSpatialInstance {
+  label: string;
+  polygons: number[][][];
+  mask_storage_key?: string;
+}
 
 export type AnnotationPayloadValidationResult =
   | {
@@ -49,6 +68,298 @@ export function isClassificationTrainableAnnotationType(
   annotationType: string
 ): annotationType is AnnotationType {
   return TRAINABLE_CLASSIFICATION_ANNOTATION_TYPES.has(annotationType as AnnotationType);
+}
+
+export function getTaskTypeForArchitecture(
+  architecture: TrainingArchitecture | string
+): 'classification' | 'detection' | 'segmentation' {
+  const found = TRAINING_ARCHITECTURE_CATALOGUE.find((d) => d.id === architecture);
+  return found?.task_type ?? 'classification';
+}
+
+export function isTrainableProblemTypeForArchitecture(
+  problemType: DatasetProblemType,
+  architecture: TrainingArchitecture | string
+): boolean {
+  const taskType = getTaskTypeForArchitecture(architecture);
+  if (taskType === 'detection') return problemType === 'detection';
+  if (taskType === 'segmentation') return problemType === 'segmentation';
+  return isClassificationTrainableProblemType(problemType);
+}
+
+export function isTrainableAnnotationForArchitecture(
+  annotationType: string,
+  architecture: TrainingArchitecture | string
+): boolean {
+  const taskType = getTaskTypeForArchitecture(architecture);
+  if (taskType === 'detection') {
+    return annotationType === 'bbox' || annotationType === 'polygon';
+  }
+  if (taskType === 'segmentation') {
+    return (
+      annotationType === 'polygon' ||
+      annotationType === 'instance_mask' ||
+      annotationType === 'semantic_mask'
+    );
+  }
+  return isClassificationTrainableAnnotationType(annotationType);
+}
+
+function parsePositiveBox(
+  raw: unknown
+): { x: number; y: number; width: number; height: number } | null {
+  if (Array.isArray(raw) && raw.length === 4) {
+    const [x, y, w, h] = raw;
+    if (
+      typeof x === 'number' &&
+      Number.isFinite(x) &&
+      typeof y === 'number' &&
+      Number.isFinite(y) &&
+      typeof w === 'number' &&
+      Number.isFinite(w) &&
+      w > 0 &&
+      typeof h === 'number' &&
+      Number.isFinite(h) &&
+      h > 0
+    ) {
+      return { x, y, width: w, height: h };
+    }
+    return null;
+  }
+  if (raw && typeof raw === 'object') {
+    const obj = raw as Record<string, unknown>;
+    const w = obj.width ?? obj.w;
+    const h = obj.height ?? obj.h;
+    if (
+      typeof obj.x === 'number' &&
+      Number.isFinite(obj.x) &&
+      typeof obj.y === 'number' &&
+      Number.isFinite(obj.y) &&
+      typeof w === 'number' &&
+      Number.isFinite(w) &&
+      w > 0 &&
+      typeof h === 'number' &&
+      Number.isFinite(h) &&
+      h > 0
+    ) {
+      return { x: obj.x, y: obj.y, width: w, height: h };
+    }
+  }
+  return null;
+}
+
+function parsePolygonCoords(raw: unknown): number[][] | null {
+  if (!Array.isArray(raw)) return null;
+  if (
+    raw.length >= 6 &&
+    raw.length % 2 === 0 &&
+    raw.every((n) => typeof n === 'number' && Number.isFinite(n))
+  ) {
+    const pts: number[][] = [];
+    for (let i = 0; i < raw.length; i += 2) {
+      pts.push([Number(raw[i]), Number(raw[i + 1])]);
+    }
+    return pts;
+  }
+  if (raw.length >= 3) {
+    const pts: number[][] = [];
+    for (const pt of raw) {
+      if (
+        Array.isArray(pt) &&
+        pt.length === 2 &&
+        typeof pt[0] === 'number' &&
+        typeof pt[1] === 'number'
+      ) {
+        pts.push([pt[0], pt[1]]);
+      } else if (pt && typeof pt === 'object') {
+        const obj = pt as Record<string, unknown>;
+        if (typeof obj.x === 'number' && typeof obj.y === 'number') {
+          pts.push([obj.x, obj.y]);
+        } else {
+          return null;
+        }
+      } else {
+        return null;
+      }
+    }
+    return pts.length >= 3 ? pts : null;
+  }
+  return null;
+}
+
+function cleanItemLabel(raw: unknown, fallback: string): string {
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (trimmed && trimmed.toLowerCase() !== 'unlabeled') {
+      return trimmed;
+    }
+  }
+  return fallback;
+}
+
+export function extractSpatialDetectionBoxes(
+  payload: Record<string, unknown>,
+  annotationType: string
+): NormalizedSpatialBox[] {
+  const defaultLabel = cleanItemLabel(payload.label, '');
+  if (
+    !defaultLabel &&
+    annotationType === 'bbox' &&
+    !Array.isArray(payload.boxes) &&
+    !Array.isArray(payload.objects) &&
+    !Array.isArray(payload.shapes)
+  ) {
+    return [];
+  }
+  const boxes: NormalizedSpatialBox[] = [];
+  const pushBox = (rawBox: unknown, rawLabel: unknown) => {
+    const parsed = parsePositiveBox(rawBox);
+    const lbl = cleanItemLabel(rawLabel, defaultLabel);
+    if (parsed && lbl) {
+      boxes.push({ ...parsed, label: lbl });
+    }
+  };
+  const pushPolyAsBox = (rawPoly: unknown, rawLabel: unknown) => {
+    const pts = parsePolygonCoords(rawPoly);
+    const lbl = cleanItemLabel(rawLabel, defaultLabel);
+    if (!pts || !lbl) return;
+    const xs = pts.map((p) => p[0]!);
+    const ys = pts.map((p) => p[1]!);
+    const minX = Math.min(...xs);
+    const maxX = Math.max(...xs);
+    const minY = Math.min(...ys);
+    const maxY = Math.max(...ys);
+    if (maxX > minX && maxY > minY) {
+      boxes.push({ x: minX, y: minY, width: maxX - minX, height: maxY - minY, label: lbl });
+    }
+  };
+
+  if (payload.bbox !== undefined) {
+    pushBox(payload.bbox, payload.label);
+  }
+  if (Array.isArray(payload.boxes)) {
+    for (const item of payload.boxes) {
+      if (item && typeof item === 'object' && !Array.isArray(item)) {
+        const obj = item as Record<string, unknown>;
+        pushBox(obj.bbox ?? obj, obj.label);
+      } else {
+        pushBox(item, payload.label);
+      }
+    }
+  }
+  if (Array.isArray(payload.objects)) {
+    for (const item of payload.objects) {
+      if (item && typeof item === 'object') {
+        const obj = item as Record<string, unknown>;
+        pushBox(obj.bbox, obj.label);
+      }
+    }
+  }
+  if (Array.isArray(payload.shapes)) {
+    for (const shape of payload.shapes) {
+      if (!shape || typeof shape !== 'object') continue;
+      const obj = shape as Record<string, unknown>;
+      if (obj.bbox !== undefined) {
+        pushBox(obj.bbox, obj.label);
+      } else if (Array.isArray(obj.segmentation)) {
+        for (const poly of obj.segmentation) pushPolyAsBox(poly, obj.label);
+      } else if (obj.points !== undefined) {
+        pushPolyAsBox(obj.points, obj.label);
+      }
+    }
+  }
+  if (annotationType === 'polygon' && boxes.length === 0) {
+    if (payload.points !== undefined) pushPolyAsBox(payload.points, payload.label);
+    if (Array.isArray(payload.polygons)) {
+      for (const poly of payload.polygons) {
+        if (poly && typeof poly === 'object') {
+          const obj = poly as Record<string, unknown>;
+          pushPolyAsBox(obj.points, obj.label);
+        }
+      }
+    }
+    if (Array.isArray(payload.segmentation)) {
+      for (const seg of payload.segmentation) pushPolyAsBox(seg, payload.label);
+    }
+  }
+  return boxes;
+}
+
+export function extractSpatialSegmentationInstances(
+  payload: Record<string, unknown>
+): NormalizedSpatialInstance[] {
+  const defaultLabel = cleanItemLabel(payload.label, '');
+  const instances: NormalizedSpatialInstance[] = [];
+
+  if (payload.points !== undefined) {
+    const pts = parsePolygonCoords(payload.points);
+    if (pts && defaultLabel) {
+      instances.push({ label: defaultLabel, polygons: [pts] });
+    }
+  }
+  if (Array.isArray(payload.polygons)) {
+    for (const poly of payload.polygons) {
+      if (poly && typeof poly === 'object') {
+        const obj = poly as Record<string, unknown>;
+        const pts = parsePolygonCoords(obj.points);
+        const lbl = cleanItemLabel(obj.label, defaultLabel);
+        if (pts && lbl) {
+          instances.push({ label: lbl, polygons: [pts] });
+        }
+      }
+    }
+  }
+  if (Array.isArray(payload.segmentation)) {
+    const polys = payload.segmentation
+      .map(parsePolygonCoords)
+      .filter((p): p is number[][] => p !== null);
+    if (polys.length > 0 && defaultLabel) {
+      instances.push({ label: defaultLabel, polygons: polys });
+    }
+  }
+  if (Array.isArray(payload.shapes)) {
+    for (const shape of payload.shapes) {
+      if (!shape || typeof shape !== 'object') continue;
+      const obj = shape as Record<string, unknown>;
+      const lbl = cleanItemLabel(obj.label, defaultLabel);
+      if (!lbl) continue;
+      const polys: number[][][] = [];
+      if (Array.isArray(obj.segmentation)) {
+        for (const seg of obj.segmentation) {
+          const pts = parsePolygonCoords(seg);
+          if (pts) polys.push(pts);
+        }
+      }
+      if (obj.points !== undefined) {
+        const pts = parsePolygonCoords(obj.points);
+        if (pts) polys.push(pts);
+      }
+      const maskKey =
+        typeof obj.mask_storage_key === 'string' && obj.mask_storage_key.trim()
+          ? obj.mask_storage_key.trim()
+          : undefined;
+      if (polys.length > 0 || maskKey) {
+        instances.push({
+          label: lbl,
+          polygons: polys,
+          ...(maskKey ? { mask_storage_key: maskKey } : {})
+        });
+      }
+    }
+  }
+  if (
+    instances.length === 0 &&
+    typeof payload.mask_storage_key === 'string' &&
+    payload.mask_storage_key.trim() &&
+    defaultLabel
+  ) {
+    instances.push({
+      label: defaultLabel,
+      polygons: [],
+      mask_storage_key: payload.mask_storage_key.trim()
+    });
+  }
+  return instances;
 }
 
 function isFinitePositiveBox(raw: unknown): boolean {

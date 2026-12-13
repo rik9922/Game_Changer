@@ -38,6 +38,15 @@ PREPROCESSING_CONTRACTS: dict[str, dict[str, Any]] = {
         "mean": (0.485, 0.456, 0.406),
         "std": (0.229, 0.224, 0.225),
     },
+    "p36.rgb_tensor_128x128_unit.v1": {
+        "input_kind": "image_tensor",
+        "layout": "nchw",
+        "color_space": "rgb",
+        "target_hw": (128, 128),
+        "scale": 1.0 / 255.0,
+        "mean": (0.0, 0.0, 0.0),
+        "std": (1.0, 1.0, 1.0),
+    },
 }
 
 

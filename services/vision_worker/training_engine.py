@@ -46,12 +46,25 @@ from vision_worker.training_cnn import (
     train_compact_conv_image,
     train_mobilenet_v3_small_local_transfer,
 )
+from vision_worker.training_det_seg import (
+    augment_spatial_sample_train_only,
+    build_compact_grid_detector_onnx_bytes,
+    build_compact_unet_seg_onnx_bytes,
+    decode_grid_detector_outputs,
+    decode_instance_seg_outputs,
+    evaluate_spatial_samples,
+    forward_compact_grid_detector_numpy,
+    forward_compact_unet_seg_numpy,
+    train_compact_grid_detector,
+    train_compact_unet_instance_seg,
+)
 
 FEATURE_DIM = 51
 TRANSFER_FEATURE_DIM = 115
 
 ARCHITECTURE_SPECS: dict[str, dict[str, Any]] = {
     "classical_logreg_features": {
+        "task_type": "classification",
         "family": "classical_feature",
         "feature_extractor": "p18.hsv_spatial_quality.v1",
         "input_kind": "feature_vector",
@@ -60,6 +73,7 @@ ARCHITECTURE_SPECS: dict[str, dict[str, Any]] = {
         "deprecated_alias_of": None,
     },
     "classical_mlp_features": {
+        "task_type": "classification",
         "family": "classical_feature",
         "feature_extractor": "p18.hsv_spatial_quality.v1",
         "input_kind": "feature_vector",
@@ -68,6 +82,7 @@ ARCHITECTURE_SPECS: dict[str, dict[str, Any]] = {
         "deprecated_alias_of": None,
     },
     "classical_logreg_onnx": {
+        "task_type": "classification",
         "family": "classical_feature",
         "feature_extractor": "p18.hsv_spatial_quality.v1",
         "input_kind": "feature_vector",
@@ -76,6 +91,7 @@ ARCHITECTURE_SPECS: dict[str, dict[str, Any]] = {
         "deprecated_alias_of": None,
     },
     "classical_multiscale_mlp_onnx": {
+        "task_type": "classification",
         "family": "classical_feature",
         "feature_extractor": "p28.multiscale_transfer_features.v1",
         "input_kind": "feature_vector",
@@ -84,6 +100,7 @@ ARCHITECTURE_SPECS: dict[str, dict[str, Any]] = {
         "deprecated_alias_of": None,
     },
     "transfer_mobilenet_onnx": {
+        "task_type": "classification",
         "family": "classical_feature",
         "feature_extractor": "p28.multiscale_transfer_features.v1",
         "input_kind": "feature_vector",
@@ -92,6 +109,7 @@ ARCHITECTURE_SPECS: dict[str, dict[str, Any]] = {
         "deprecated_alias_of": "classical_multiscale_mlp_onnx",
     },
     "compact_conv_image_onnx": {
+        "task_type": "classification",
         "family": "visual_cnn",
         "feature_extractor": "p35.rgb_tensor_64x64_unit.v1",
         "input_kind": "image_tensor",
@@ -100,10 +118,29 @@ ARCHITECTURE_SPECS: dict[str, dict[str, Any]] = {
         "deprecated_alias_of": None,
     },
     "pretrained_mobilenet_v3_small_onnx": {
+        "task_type": "classification",
         "family": "pretrained_backbone",
         "feature_extractor": "p35.rgb_tensor_224x224_imagenet.v1",
         "input_kind": "image_tensor",
         "input_shape": [1, 3, 224, 224],
+        "is_onnx": True,
+        "deprecated_alias_of": None,
+    },
+    "compact_grid_detector_onnx": {
+        "task_type": "detection",
+        "family": "visual_detector",
+        "feature_extractor": "p36.rgb_tensor_128x128_unit.v1",
+        "input_kind": "image_tensor",
+        "input_shape": [1, 3, 128, 128],
+        "is_onnx": True,
+        "deprecated_alias_of": None,
+    },
+    "compact_unet_instance_seg_onnx": {
+        "task_type": "segmentation",
+        "family": "visual_instance_segmenter",
+        "feature_extractor": "p36.rgb_tensor_128x128_unit.v1",
+        "input_kind": "image_tensor",
+        "input_shape": [1, 3, 128, 128],
         "is_onnx": True,
         "deprecated_alias_of": None,
     },
@@ -376,12 +413,19 @@ class _OnnxModelHandle:
         self.input_shape = list(self.session.get_inputs()[0].shape or [])
         self.classes: list[str] = [str(c) for c in self.meta["classes"]]
         self.architecture: str = str(self.meta["architecture"])
+        self.task_type: str = str(self.meta.get("task_type", "classification"))
         self.feature_extractor: str = str(
             self.meta.get(
                 "preprocessing_version",
                 self.meta.get("feature_extractor", "p18.hsv_spatial_quality.v1"),
             )
         )
+
+    def forward_raw(self, inputs: np.ndarray) -> np.ndarray:
+        x = np.asarray(inputs, dtype=np.float32)
+        if x.ndim == 1:
+            x = x.reshape(1, -1)
+        return np.asarray(self.session.run(None, {self.input_name: x})[0], dtype=np.float64)
 
     def forward(self, inputs: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         arr_f32 = inputs.astype(np.float32, copy=False)
@@ -424,11 +468,25 @@ def _forward_any(
 
 def evaluate_weights_on_samples(
     weights: dict[str, Any] | bytes | _OnnxModelHandle,
-    samples: list[dict[str, str]],
+    samples: list[dict[str, Any]],
+    *,
+    conf_threshold: float = 0.25,
+    nms_iou_threshold: float = 0.45,
+    mask_threshold: float = 0.45,
 ) -> dict[str, Any]:
     """Evaluate frozen model weights or ONNX binary independently on a target split."""
     handle = _load_model_handle(weights)
     if isinstance(handle, _OnnxModelHandle):
+        if handle.task_type in {"detection", "segmentation"}:
+            return evaluate_spatial_samples(
+                samples,
+                handle.classes,
+                task_type=handle.task_type,
+                forward_fn=handle.forward_raw,
+                conf_threshold=conf_threshold,
+                nms_iou_threshold=nms_iou_threshold,
+                mask_threshold=mask_threshold,
+            )
         classes = handle.classes
         extractor_id = handle.feature_extractor
     else:
@@ -973,15 +1031,35 @@ def _try_train_mlp_torch(
 
 
 def _validate_training_manifest(
-    manifest: dict[str, Any], feature_extractor: str
+    manifest: dict[str, Any],
+    feature_extractor: str,
+    *,
+    task_type: str = "classification",
 ) -> list[dict[str, Any]]:
-    """Enforce P32 dataset snapshot, label, task, media-hash, and split-leakage contracts."""
+    """Enforce P32/P36 dataset snapshot, label, task, media-hash, and split-leakage contracts."""
     problem_type = manifest.get("problem_type")
-    if problem_type is not None and str(problem_type) not in {"classification", "quality"}:
-        raise ValueError(
-            "UNSUPPORTED_TASK_ANNOTATION_COMBINATION: classification trainer cannot execute "
-            f"problem_type={problem_type!r}"
-        )
+    if problem_type is not None:
+        pt_str = str(problem_type)
+        if pt_str == "regression":
+            raise ValueError(
+                "UNSUPPORTED_TASK_ANNOTATION_COMBINATION: "
+                "problem_type='regression' is visibly unsupported"
+            )
+        if task_type == "classification" and pt_str not in {"classification", "quality"}:
+            raise ValueError(
+                "UNSUPPORTED_TASK_ANNOTATION_COMBINATION: classification trainer cannot execute "
+                f"problem_type={problem_type!r}"
+            )
+        if task_type == "detection" and pt_str != "detection":
+            raise ValueError(
+                "UNSUPPORTED_TASK_ANNOTATION_COMBINATION: detection trainer cannot execute "
+                f"problem_type={problem_type!r}"
+            )
+        if task_type == "segmentation" and pt_str != "segmentation":
+            raise ValueError(
+                "UNSUPPORTED_TASK_ANNOTATION_COMBINATION: segmentation trainer cannot execute "
+                f"problem_type={problem_type!r}"
+            )
 
     expected_preproc = manifest.get("preprocessing_version")
     if expected_preproc is not None and str(expected_preproc) != feature_extractor:
@@ -1012,11 +1090,42 @@ def _validate_training_manifest(
             )
 
         ann_type = item.get("annotation_type")
-        if ann_type is not None and str(ann_type) not in {"classification", "quality_label"}:
-            raise ValueError(
-                "UNSUPPORTED_TASK_ANNOTATION_COMBINATION: sample "
-                f"{item.get('asset_id')} has incompatible annotation_type={ann_type!r}"
-            )
+        if ann_type is not None:
+            ann_str = str(ann_type)
+            if task_type == "classification" and ann_str not in {"classification", "quality_label"}:
+                raise ValueError(
+                    "UNSUPPORTED_TASK_ANNOTATION_COMBINATION: sample "
+                    f"{item.get('asset_id')} has incompatible annotation_type={ann_type!r}"
+                )
+            if task_type == "detection" and ann_str not in {"bbox", "polygon"}:
+                raise ValueError(
+                    "UNSUPPORTED_TASK_ANNOTATION_COMBINATION: detection sample "
+                    f"{item.get('asset_id')} has incompatible annotation_type={ann_type!r}"
+                )
+            if task_type == "segmentation" and ann_str not in {
+                "polygon",
+                "instance_mask",
+                "semantic_mask",
+            }:
+                raise ValueError(
+                    "UNSUPPORTED_TASK_ANNOTATION_COMBINATION: segmentation sample "
+                    f"{item.get('asset_id')} has incompatible annotation_type={ann_type!r}"
+                )
+
+        if task_type == "detection":
+            boxes = item.get("spatial_targets", {}).get("boxes")
+            if not isinstance(boxes, list) or len(boxes) == 0:
+                raise ValueError(
+                    "INVALID_ANNOTATION_PAYLOAD: "
+                    f"detection sample {item.get('asset_id')} missing spatial_targets.boxes"
+                )
+        elif task_type == "segmentation":
+            instances = item.get("spatial_targets", {}).get("instances")
+            if not isinstance(instances, list) or len(instances) == 0:
+                raise ValueError(
+                    "INVALID_ANNOTATION_PAYLOAD: "
+                    f"segmentation sample {item.get('asset_id')} missing spatial_targets.instances"
+                )
 
         if require_provenance:
             ann_ver_id = str(item.get("annotation_version_id") or "").strip()
@@ -1059,6 +1168,317 @@ def _validate_training_manifest(
     return samples
 
 
+def _run_spatial_training_pipeline(
+    manifest: dict[str, Any],
+    *,
+    architecture: str,
+    arch_spec: dict[str, Any],
+    task_type: str,
+    feature_extractor: str,
+    seed: int,
+    epochs: int,
+    lr: float,
+    l2_reg: float,
+    batch_size: int,
+    momentum: float,
+    checkpoint_interval: int,
+    train_augment: bool,
+    max_pixels: int,
+    deadline_monotonic: float,
+    check_rss_cb: Callable[[], None],
+) -> dict[str, Any]:
+    """Train, checkpoint, export ONNX, and evaluate P36 detection or segmentation models."""
+    hp = manifest.get("hyperparameters", {})
+    conf_thresh = float(hp.get("confidence_threshold", 0.25))
+    nms_iou_thresh = float(hp.get("nms_iou_threshold", 0.45))
+    mask_thresh = float(hp.get("mask_threshold", 0.45))
+
+    samples = _validate_training_manifest(manifest, feature_extractor, task_type=task_type)
+    train_samples = [s for s in samples if s["split"] == "train"]
+    val_samples = [s for s in samples if s["split"] == "val"]
+    test_samples = [s for s in samples if s["split"] == "test"]
+    if not train_samples:
+        raise ValueError("Training pipeline requires at least 1 sample in the 'train' split")
+
+    class_names: set[str] = set()
+    for item in samples:
+        st = item.get("spatial_targets", {})
+        if task_type == "detection":
+            for box in st.get("boxes", []):
+                class_names.add(str(box["label"]))
+        else:
+            for inst in st.get("instances", []):
+                class_names.add(str(inst["label"]))
+    classes = sorted(class_names) or sorted({str(s["label"]) for s in samples})
+
+    resume_state: dict[str, Any] | None = None
+    resume_raw = manifest.get("resume_from_checkpoint_path")
+    if resume_raw:
+        resume_state = _load_and_verify_checkpoint(
+            Path(str(resume_raw)),
+            expected_architecture=architecture,
+            expected_snapshot_sha256=str(manifest["dataset_snapshot_sha256"]),
+            expected_classes=classes,
+        )
+
+    aug_rng = np.random.default_rng(seed)
+
+    def _decode_spatial_records(
+        src: list[dict[str, Any]], *, augment: bool
+    ) -> list[dict[str, Any]]:
+        decoded: list[dict[str, Any]] = []
+        for item in src:
+            check_rss_cb()
+            if time.monotonic() >= deadline_monotonic:
+                raise TimeoutError(
+                    "TRAINING_RUNTIME_BUDGET_EXCEEDED during spatial sample decoding"
+                )
+            bgr = decode_bounded_bgr_file(item["path"], max_pixels=max_pixels)
+            orig_h, orig_w = int(bgr.shape[0]), int(bgr.shape[1])
+            st = item.get("spatial_targets", {})
+            boxes = list(st.get("boxes", [])) if task_type == "detection" else []
+            instances = list(st.get("instances", [])) if task_type == "segmentation" else []
+            variants = (
+                augment_spatial_sample_train_only(
+                    bgr, boxes=boxes, instances=instances, rng=aug_rng
+                )
+                if augment
+                else [{"bgr": bgr, "boxes": boxes, "instances": instances}]
+            )
+            for v in variants:
+                decoded.append(
+                    {
+                        "tensor": extract_model_input_by_contract(v["bgr"], feature_extractor),
+                        "orig_width": orig_w,
+                        "orig_height": orig_h,
+                        "boxes": v["boxes"],
+                        "instances": v["instances"],
+                    }
+                )
+        return decoded
+
+    train_records = _decode_spatial_records(train_samples, augment=train_augment)
+    val_records = _decode_spatial_records(val_samples, augment=False) if val_samples else []
+
+    if resume_state is not None:
+        scaler_mean = np.asarray(resume_state["scaler_mean"], dtype=np.float64)
+        scaler_std = np.asarray(resume_state["scaler_std"], dtype=np.float64)
+    else:
+        x_tr = np.concatenate([r["tensor"] for r in train_records], axis=0).astype(np.float64)
+        scaler_mean = np.mean(x_tr, axis=(0, 2, 3))
+        raw_std = np.std(x_tr, axis=(0, 2, 3))
+        scaler_std = np.where(raw_std < 1e-6, 1.0, raw_std)
+
+    ckpt_path_opt = (
+        Path(str(manifest["checkpoint_path"])) if manifest.get("checkpoint_path") else None
+    )
+
+    def _on_ckpt(
+        completed_epoch: int,
+        w_dict: dict[str, Any],
+        opt_state: dict[str, Any],
+        metrics_hist: list[dict[str, Any]],
+    ) -> None:
+        if ckpt_path_opt is not None:
+            _write_resumable_checkpoint(
+                ckpt_path_opt,
+                architecture=architecture,
+                dataset_snapshot_sha256=str(manifest["dataset_snapshot_sha256"]),
+                feature_extractor=feature_extractor,
+                classes=classes,
+                seed=seed,
+                completed_epoch=completed_epoch,
+                target_epochs=epochs,
+                scaler_mean=scaler_mean,
+                scaler_std=scaler_std,
+                weights=w_dict,
+                optimizer_state=opt_state,
+                epoch_metrics=metrics_hist,
+                interrupted=True,
+            )
+
+    if task_type == "detection":
+        weights_dict, epoch_metrics, opt_state = train_compact_grid_detector(
+            train_records,
+            val_records,
+            classes,
+            scaler_mean,
+            scaler_std,
+            seed=seed,
+            epochs=epochs,
+            lr=lr,
+            l2_reg=l2_reg,
+            batch_size=batch_size,
+            momentum=momentum,
+            checkpoint_interval=checkpoint_interval,
+            deadline_monotonic=deadline_monotonic,
+            rss_check_cb=check_rss_cb,
+            resume_state=resume_state,
+            epoch_checkpoint_cb=_on_ckpt,
+        )
+        onnx_bytes = build_compact_grid_detector_onnx_bytes(
+            weights=weights_dict,
+            channel_mean=scaler_mean,
+            channel_std=scaler_std,
+            classes=classes,
+            meta_extra={
+                "dataset_snapshot_sha256": str(manifest["dataset_snapshot_sha256"]),
+                "preprocessing_version": feature_extractor,
+                "confidence_threshold": conf_thresh,
+                "nms_iou_threshold": nms_iou_thresh,
+                "seed": seed,
+            },
+        )
+        probe_np = forward_compact_grid_detector_numpy(
+            train_records[0]["tensor"], weights_dict, scaler_mean, scaler_std
+        )
+    else:
+        weights_dict, epoch_metrics, opt_state = train_compact_unet_instance_seg(
+            train_records,
+            val_records,
+            classes,
+            scaler_mean,
+            scaler_std,
+            seed=seed,
+            epochs=epochs,
+            lr=lr,
+            l2_reg=l2_reg,
+            batch_size=batch_size,
+            momentum=momentum,
+            checkpoint_interval=checkpoint_interval,
+            deadline_monotonic=deadline_monotonic,
+            rss_check_cb=check_rss_cb,
+            resume_state=resume_state,
+            epoch_checkpoint_cb=_on_ckpt,
+        )
+        onnx_bytes = build_compact_unet_seg_onnx_bytes(
+            weights=weights_dict,
+            channel_mean=scaler_mean,
+            channel_std=scaler_std,
+            classes=classes,
+            meta_extra={
+                "dataset_snapshot_sha256": str(manifest["dataset_snapshot_sha256"]),
+                "preprocessing_version": feature_extractor,
+                "mask_threshold": mask_thresh,
+                "seed": seed,
+            },
+        )
+        probe_np = forward_compact_unet_seg_numpy(
+            train_records[0]["tensor"], weights_dict, scaler_mean, scaler_std
+        )
+
+    sess_opts = ort.SessionOptions()
+    sess_opts.intra_op_num_threads = 2
+    probe_sess = ort.InferenceSession(
+        onnx_bytes, sess_options=sess_opts, providers=["CPUExecutionProvider"]
+    )
+    in_name = probe_sess.get_inputs()[0].name
+    probe_ort = np.asarray(
+        probe_sess.run(None, {in_name: train_records[0]["tensor"].astype(np.float32)})[0],
+        dtype=np.float64,
+    )
+    parity_diff = round(float(np.max(np.abs(probe_np - probe_ort))), 8)
+    parity_bench = benchmark_onnx_providers(
+        onnx_bytes,
+        train_records[0]["tensor"].astype(np.float32),
+        max_abs_diff=1e-3,
+        warmup_runs=1,
+        benchmark_runs=2,
+    )
+    onnx_parity_info = {
+        "parity_verified": parity_diff <= 1e-3,
+        "parity_max_abs_diff": parity_diff,
+        "onnx_runtime_provider": parity_bench["selected_provider"],
+        "coreml_fallback_used": parity_bench["fallback_used"],
+        "coreml_fallback_reason": parity_bench["fallback_reason"],
+    }
+
+    artifact_path = Path(str(manifest["artifact_path"]))
+    artifact_path.parent.mkdir(parents=True, exist_ok=True)
+    artifact_path.write_bytes(onnx_bytes)
+    artifact_sha256 = hashlib.sha256(onnx_bytes).hexdigest()
+
+    if ckpt_path_opt is not None:
+        _write_resumable_checkpoint(
+            ckpt_path_opt,
+            architecture=architecture,
+            dataset_snapshot_sha256=str(manifest["dataset_snapshot_sha256"]),
+            feature_extractor=feature_extractor,
+            classes=classes,
+            seed=seed,
+            completed_epoch=epochs,
+            target_epochs=epochs,
+            scaler_mean=scaler_mean,
+            scaler_std=scaler_std,
+            weights=weights_dict,
+            optimizer_state=opt_state,
+            epoch_metrics=epoch_metrics,
+            interrupted=False,
+            artifact_sha256=artifact_sha256,
+        )
+
+    handle = _OnnxModelHandle(onnx_bytes)
+    val_eval = evaluate_spatial_samples(
+        val_samples,
+        classes,
+        task_type=task_type,
+        forward_fn=handle.forward_raw,
+        conf_threshold=conf_thresh,
+        nms_iou_threshold=nms_iou_thresh,
+        mask_threshold=mask_thresh,
+    )
+    test_eval = evaluate_spatial_samples(
+        test_samples,
+        classes,
+        task_type=task_type,
+        forward_fn=handle.forward_raw,
+        conf_threshold=conf_thresh,
+        nms_iou_threshold=nms_iou_thresh,
+        mask_threshold=mask_thresh,
+    )
+    val_metrics_out = dict(val_eval["metrics"])
+    val_metrics_out["onnx_export_parity"] = onnx_parity_info
+
+    gc.collect()
+    check_rss_cb()
+    peak_rss_mb = _get_peak_rss_mb()
+    return {
+        "ok": True,
+        "backend_used": "onnxruntime_cpu",
+        "dependency_versions": {
+            "python": f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}",
+            "numpy": str(np.__version__),
+            "opencv": str(cv2.__version__),
+            "onnxruntime": str(ort.__version__),
+        },
+        "epoch_metrics": epoch_metrics,
+        "validation_metrics": val_metrics_out,
+        "val_evaluation": val_eval,
+        "test_evaluation": test_eval,
+        "peak_rss_mb": peak_rss_mb,
+        "artifact_sha256": artifact_sha256,
+        "input_spec": {
+            "media_kind": "image",
+            "architecture_family": arch_spec["family"],
+            "preprocessing_version": feature_extractor,
+            "feature_extractor": feature_extractor,
+            "input_source_type": "original",
+            "input_shape": arch_spec["input_shape"],
+            "weight_format": "onnx",
+        },
+        "output_spec": {
+            "task_type": task_type,
+            "classes": classes,
+            "outputs": (
+                ["detections", "boxes"]
+                if task_type == "detection"
+                else ["instances", "instance_masks", "overlay_png_base64"]
+            ),
+            "weight_format": "onnx",
+        },
+    }
+
+
 def run_training_pipeline(manifest: dict[str, Any]) -> dict[str, Any]:
     """Train deterministically on train split with enforced budgets, checkpoints & ONNX parity."""
     t_started = time.monotonic()
@@ -1093,10 +1513,31 @@ def run_training_pipeline(manifest: dict[str, Any]) -> dict[str, Any]:
     _check_rss()
 
     feature_extractor = str(arch_spec["feature_extractor"])
+    task_type = str(arch_spec.get("task_type", "classification"))
+    if task_type in {"detection", "segmentation"}:
+        return _run_spatial_training_pipeline(
+            manifest,
+            architecture=architecture,
+            arch_spec=arch_spec,
+            task_type=task_type,
+            feature_extractor=feature_extractor,
+            seed=seed,
+            epochs=epochs,
+            lr=lr,
+            l2_reg=l2_reg,
+            batch_size=batch_size,
+            momentum=momentum,
+            checkpoint_interval=checkpoint_interval,
+            train_augment=train_augment,
+            max_pixels=max_pixels,
+            deadline_monotonic=deadline_monotonic,
+            check_rss_cb=_check_rss,
+        )
+
     feat_dim: int | None = arch_spec.get("feature_dim")
     is_onnx_arch = bool(arch_spec["is_onnx"])
 
-    samples = _validate_training_manifest(manifest, feature_extractor)
+    samples = _validate_training_manifest(manifest, feature_extractor, task_type="classification")
     train_samples = [s for s in samples if s["split"] == "train"]
     val_samples = [s for s in samples if s["split"] == "val"]
     test_samples = [s for s in samples if s["split"] == "test"]
@@ -1578,7 +2019,85 @@ def predict_with_weights(
 
     t0 = time.perf_counter()
     bgr = decode_bounded_bgr_file(image_path)
+    orig_h, orig_w = int(bgr.shape[0]), int(bgr.shape[1])
     model_input = extract_model_input_by_contract(bgr, extractor_id)
+
+    if isinstance(handle, _OnnxModelHandle) and handle.task_type == "detection":
+        raw_out = handle.forward_raw(model_input)
+        conf_thresh = float(handle.meta.get("confidence_threshold", 0.25))
+        iou_thresh = float(handle.meta.get("nms_iou_threshold", 0.45))
+        detections = decode_grid_detector_outputs(
+            raw_out,
+            orig_w,
+            orig_h,
+            classes,
+            conf_threshold=conf_thresh,
+            iou_threshold=iou_thresh,
+        )
+        latency_ms = round((time.perf_counter() - t0) * 1000.0, 4)
+        prob_map = {c: 0.0 for c in classes}
+        for det in detections:
+            lbl = str(det["label"])
+            prob_map[lbl] = max(prob_map.get(lbl, 0.0), float(det["confidence"]))
+        top_det = detections[0] if detections else None
+        return {
+            "ok": True,
+            "task_type": "detection",
+            "predicted_label": str(top_det["label"])
+            if top_det
+            else (classes[0] if classes else "none"),
+            "confidence": float(top_det["confidence"]) if top_det else 0.0,
+            "probabilities": prob_map,
+            "classes": classes,
+            "architecture": arch,
+            "preprocessing_version": extractor_id,
+            "artifact_sha256": actual_sha,
+            "latency_ms": latency_ms,
+            "detections": detections,
+        }
+
+    if isinstance(handle, _OnnxModelHandle) and handle.task_type == "segmentation":
+        raw_out = handle.forward_raw(model_input)
+        mask_thresh = float(handle.meta.get("mask_threshold", 0.45))
+        seg_dec = decode_instance_seg_outputs(
+            raw_out,
+            orig_w,
+            orig_h,
+            classes,
+            mask_threshold=mask_thresh,
+            render_overlay=True,
+            bgr=bgr,
+        )
+        latency_ms = round((time.perf_counter() - t0) * 1000.0, 4)
+        instances = seg_dec["instances"]
+        prob_map = {c: 0.0 for c in classes}
+        for inst in instances:
+            lbl = str(inst["label"])
+            prob_map[lbl] = max(prob_map.get(lbl, 0.0), float(inst["confidence"]))
+        top_inst = instances[0] if instances else None
+        return {
+            "ok": True,
+            "task_type": "segmentation",
+            "predicted_label": str(top_inst["label"])
+            if top_inst
+            else (classes[0] if classes else "none"),
+            "confidence": float(top_inst["confidence"]) if top_inst else 0.0,
+            "probabilities": prob_map,
+            "classes": classes,
+            "architecture": arch,
+            "preprocessing_version": extractor_id,
+            "artifact_sha256": actual_sha,
+            "latency_ms": latency_ms,
+            "segmentation": {
+                "mask_shape": seg_dec["mask_shape"],
+                "foreground_pixels": seg_dec["foreground_pixels"],
+                "foreground_ratio": seg_dec["foreground_ratio"],
+                "instance_count": seg_dec["instance_count"],
+                "instances": instances,
+            },
+            "overlay_png_base64": seg_dec["overlay_png_base64"],
+        }
+
     probs, preds = _forward_any(handle, model_input)
     latency_ms = round((time.perf_counter() - t0) * 1000.0, 4)
 
@@ -1588,6 +2107,7 @@ def predict_with_weights(
 
     return {
         "ok": True,
+        "task_type": "classification",
         "predicted_label": classes[pred_idx],
         "confidence": prob_vec[pred_idx],
         "probabilities": prob_map,

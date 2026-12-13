@@ -7,13 +7,21 @@ export const TrainingArchitectureSchema = Type.Union([
   Type.Literal('classical_multiscale_mlp_onnx'),
   Type.Literal('compact_conv_image_onnx'),
   Type.Literal('pretrained_mobilenet_v3_small_onnx'),
+  Type.Literal('compact_grid_detector_onnx'),
+  Type.Literal('compact_unet_instance_seg_onnx'),
   Type.Literal('transfer_mobilenet_onnx')
 ]);
 export type TrainingArchitecture = Static<typeof TrainingArchitectureSchema>;
 
 export interface TrainingArchitectureDescriptor {
   id: TrainingArchitecture;
-  family: 'classical_feature' | 'visual_cnn' | 'pretrained_backbone';
+  task_type: 'classification' | 'detection' | 'segmentation';
+  family:
+    | 'classical_feature'
+    | 'visual_cnn'
+    | 'pretrained_backbone'
+    | 'visual_detector'
+    | 'visual_instance_segmenter';
   label: string;
   preprocessing_version: string;
   weight_format: 'json' | 'onnx';
@@ -21,9 +29,12 @@ export interface TrainingArchitectureDescriptor {
   requires_local_weights?: boolean;
 }
 
+export const UNSUPPORTED_TRAINING_TASK_TYPES = ['regression'] as const;
+
 export const TRAINING_ARCHITECTURE_CATALOGUE: TrainingArchitectureDescriptor[] = [
   {
     id: 'classical_logreg_features',
+    task_type: 'classification',
     family: 'classical_feature',
     label: 'Classical 51-D HSV/Quality Logistic Regression (JSON)',
     preprocessing_version: 'p18.hsv_spatial_quality.v1',
@@ -31,6 +42,7 @@ export const TRAINING_ARCHITECTURE_CATALOGUE: TrainingArchitectureDescriptor[] =
   },
   {
     id: 'classical_mlp_features',
+    task_type: 'classification',
     family: 'classical_feature',
     label: 'Classical 51-D HSV/Quality 2-Layer MLP (JSON)',
     preprocessing_version: 'p18.hsv_spatial_quality.v1',
@@ -38,6 +50,7 @@ export const TRAINING_ARCHITECTURE_CATALOGUE: TrainingArchitectureDescriptor[] =
   },
   {
     id: 'classical_logreg_onnx',
+    task_type: 'classification',
     family: 'classical_feature',
     label: 'Classical 51-D HSV/Quality Logistic Regression (ONNX)',
     preprocessing_version: 'p18.hsv_spatial_quality.v1',
@@ -45,6 +58,7 @@ export const TRAINING_ARCHITECTURE_CATALOGUE: TrainingArchitectureDescriptor[] =
   },
   {
     id: 'classical_multiscale_mlp_onnx',
+    task_type: 'classification',
     family: 'classical_feature',
     label: 'Classical 115-D Multiscale HSV/RGB/Sobel MLP (ONNX)',
     preprocessing_version: 'p28.multiscale_transfer_features.v1',
@@ -52,6 +66,7 @@ export const TRAINING_ARCHITECTURE_CATALOGUE: TrainingArchitectureDescriptor[] =
   },
   {
     id: 'compact_conv_image_onnx',
+    task_type: 'classification',
     family: 'visual_cnn',
     label: 'Compact 3x64x64 Conv2D-GAP Image Classifier (ONNX)',
     preprocessing_version: 'p35.rgb_tensor_64x64_unit.v1',
@@ -59,6 +74,7 @@ export const TRAINING_ARCHITECTURE_CATALOGUE: TrainingArchitectureDescriptor[] =
   },
   {
     id: 'pretrained_mobilenet_v3_small_onnx',
+    task_type: 'classification',
     family: 'pretrained_backbone',
     label: 'Pretrained MobileNetV3-Small Transfer Classifier (ONNX, local weights)',
     preprocessing_version: 'p35.rgb_tensor_224x224_imagenet.v1',
@@ -66,7 +82,24 @@ export const TRAINING_ARCHITECTURE_CATALOGUE: TrainingArchitectureDescriptor[] =
     requires_local_weights: true
   },
   {
+    id: 'compact_grid_detector_onnx',
+    task_type: 'detection',
+    family: 'visual_detector',
+    label: 'Compact 3x128x128 Anchor-Free Grid Object Detector (ONNX)',
+    preprocessing_version: 'p36.rgb_tensor_128x128_unit.v1',
+    weight_format: 'onnx'
+  },
+  {
+    id: 'compact_unet_instance_seg_onnx',
+    task_type: 'segmentation',
+    family: 'visual_instance_segmenter',
+    label: 'Compact 3x128x128 Encoder-Decoder Instance Segmenter (ONNX)',
+    preprocessing_version: 'p36.rgb_tensor_128x128_unit.v1',
+    weight_format: 'onnx'
+  },
+  {
     id: 'transfer_mobilenet_onnx',
+    task_type: 'classification',
     family: 'classical_feature',
     label: 'Deprecated alias -> executes 115-D Multiscale Feature MLP (ONNX)',
     preprocessing_version: 'p28.multiscale_transfer_features.v1',
@@ -124,7 +157,10 @@ export const TrainingHyperparametersSchema = Type.Object({
   checkpoint_interval: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
   conv_channels: Type.Optional(Type.Integer({ minimum: 4, maximum: 32 })),
   pretrained_weights_path: Type.Optional(Type.String({ minLength: 1, maxLength: 500 })),
-  pretrained_weights_sha256: Type.Optional(Type.String({ minLength: 64, maxLength: 64 }))
+  pretrained_weights_sha256: Type.Optional(Type.String({ minLength: 64, maxLength: 64 })),
+  confidence_threshold: Type.Optional(Type.Number({ minimum: 0.01, maximum: 0.99 })),
+  nms_iou_threshold: Type.Optional(Type.Number({ minimum: 0.05, maximum: 0.95 })),
+  mask_threshold: Type.Optional(Type.Number({ minimum: 0.05, maximum: 0.95 }))
 });
 export type TrainingHyperparameters = Static<typeof TrainingHyperparametersSchema>;
 
