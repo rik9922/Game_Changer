@@ -431,7 +431,7 @@ describe('P34 physical calibration & measurement validation integration tests', 
         task_pack_id: 'baseline-inspection',
         task_pack_version: '0.1.0',
         input_asset_ids: [assetGoodId],
-        idempotency_key: 'p34-raw-scale-strip',
+        idempotency_key: `req_${crypto.randomUUID()}`,
         parameters: { calibration: { scale_mm_per_px: 0.05, pixels_per_mm: 20 } }
       }
     });
@@ -449,7 +449,7 @@ describe('P34 physical calibration & measurement validation integration tests', 
         task_pack_version: '0.1.0',
         input_asset_ids: [assetGoodId],
         calibration_profile_id: expiredCalId,
-        idempotency_key: 'p34-expired-cal'
+        idempotency_key: `req_${crypto.randomUUID()}`
       }
     });
     expect(expiredJobRes.statusCode).toBe(409);
@@ -463,7 +463,7 @@ describe('P34 physical calibration & measurement validation integration tests', 
         task_pack_version: '0.1.0',
         input_asset_ids: [assetWrongDevId],
         calibration_profile_id: activeCalId,
-        idempotency_key: 'p34-wrong-dev-cal'
+        idempotency_key: `req_${crypto.randomUUID()}`
       }
     });
     expect(wrongDevJobRes.statusCode).toBe(422);
@@ -477,7 +477,7 @@ describe('P34 physical calibration & measurement validation integration tests', 
         task_pack_version: '0.1.0',
         input_asset_ids: [assetGoodId],
         calibration_profile_id: activeCalId,
-        idempotency_key: 'p34-verified-cal'
+        idempotency_key: `req_${crypto.randomUUID()}`
       }
     });
     expect(verifiedJobRes.statusCode).toBe(201);

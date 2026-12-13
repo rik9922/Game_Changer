@@ -9,3 +9,6 @@
 26f38c2792d5c6169f02cdd6a49246b30dee3b44:apps/api/test/training-evaluation.integration.test.ts:generic-api-key:445
 # Synthetic test fixture in p30-chaos-recovery.integration.test.ts replaced with runtime expression in subsequent commit
 639ec66dcbc2dfdbc3508493b5c5977ff7ffd3ce:apps/api/test/p30-chaos-recovery.integration.test.ts:generic-api-key:72
+# False positive on idempotency_key literal strings in p34-calibration-validation.integration.test.ts replaced with runtime UUIDs in subsequent commit
+3dff9dd8e4d0961f0607f6b992832f110ae3dcee:apps/api/test/p34-calibration-validation.integration.test.ts:generic-api-key:434
+3dff9dd8e4d0961f0607f6b992832f110ae3dcee:apps/api/test/p34-calibration-validation.integration.test.ts:generic-api-key:480

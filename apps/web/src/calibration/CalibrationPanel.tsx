@@ -183,32 +183,6 @@ export function CalibrationPanel({
     null
   );
   const [runningBenchmark, setRunningBenchmark] = useState(false);
-  const [benchmarkSamplesText, setBenchmarkSamplesText] = useState(
-    JSON.stringify(
-      [
-        {
-          sample_id: 'syn-cal-center-1',
-          condition: 'center',
-          repeat_group: 'center-25mm',
-          measured_mm: 25.05,
-          ground_truth_caliper_mm: 25.0,
-          uncertainty_mm: 0.15
-        },
-        {
-          sample_id: 'syn-cal-oop-1',
-          condition: 'out_of_plane',
-          invalid_calibration_expected: true,
-          invalid_calibration_rejected: true
-        }
-      ],
-      null,
-      2
-    )
-  );
-  const [benchmarkSyntheticOnly, setBenchmarkSyntheticOnly] = useState(true);
-  const [benchmarkReport, setBenchmarkReport] =
-    useState<PhysicalCalibrationBenchmarkReport | null>(null);
-  const [runningBenchmark, setRunningBenchmark] = useState(false);
 
   const readyImageAssets = useMemo(
     () =>
@@ -1065,8 +1039,8 @@ export function CalibrationPanel({
           }
         />
         <p className="small muted" style={{ marginTop: 0 }}>
-          Evaluate calibrated measurements against physical caliper ground truth (tolerance ±0.5
-          mm / ±3.0%). Single-view 3D reconstruction (`reconstructed_3d`) is unsupported and
+          Evaluate calibrated measurements against physical caliper ground truth (tolerance ±0.5 mm
+          / ±3.0%). Single-view 3D reconstruction (`reconstructed_3d`) is unsupported and
           out-of-plane captures must fall back to `pixel_space`. Synthetic runs stay excluded from
           physical acceptance.
         </p>
@@ -1104,7 +1078,9 @@ export function CalibrationPanel({
             Rel: {benchmarkReport.relative_error_pct ?? '—'}% · Repeatability SD:{' '}
             {benchmarkReport.repeatability_sd_mm ?? '—'} mm · Rejection rate:{' '}
             {benchmarkReport.invalid_calibration_rejection_rate ?? '—'} · Physical Gate:{' '}
-            <strong>{benchmarkReport.qualifies_p34_physical_gate ? 'PASS' : 'EXCLUDED/FAIL'}</strong>
+            <strong>
+              {benchmarkReport.qualifies_p34_physical_gate ? 'PASS' : 'EXCLUDED/FAIL'}
+            </strong>
           </div>
         )}
       </Card>
