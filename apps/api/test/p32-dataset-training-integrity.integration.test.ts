@@ -509,11 +509,15 @@ describe('P32 Immutable Dataset-to-Training Integrity integration tests', () => 
       makeClassPng([30, 200, 40], [20, 20, 20]),
       { batch_id: 'batch_gran_99' }
     );
-    // Exact duplicate PNG bytes as frame1 under a distinct asset_id & storage_key -> blocked!
-    const [frame1Row] = await dbContext.db
+    // Separate identical-bytes pair (dupA & dupB) under distinct groups -> exactly one must be kept, the other hard-blocked as exact_duplicate_sha256!
+    const dupBytes = makeClassPng([60, 80, 180], [210, 210, 210]);
+    const dupA = await uploadImage(auth, projectId, 'dup_a.png', dupBytes, {
+      specimen_id: 'distinct_sp_dup_a'
+    });
+    const [dupARow] = await dbContext.db
       .select()
       .from(mediaAssets)
-      .where(eq(mediaAssets.id, frame1.id))
+      .where(eq(mediaAssets.id, dupA.id))
       .limit(1);
     const exactDupId = `ast_dup_${crypto.randomUUID()}`;
     const dupStorageKey = `originals/2026/12/${exactDupId}.png`;
@@ -521,7 +525,7 @@ describe('P32 Immutable Dataset-to-Training Integrity integration tests', () => 
       recursive: true
     });
     await fs.copyFile(
-      mediaStorage.resolveAbsolutePath(frame1Row!.storageKey),
+      mediaStorage.resolveAbsolutePath(dupARow!.storageKey),
       mediaStorage.resolveAbsolutePath(dupStorageKey)
     );
     await dbContext.db.insert(mediaAssets).values({
@@ -529,17 +533,17 @@ describe('P32 Immutable Dataset-to-Training Integrity integration tests', () => 
       workspaceId: wsId,
       projectId,
       assetKind: 'image',
-      originalFilename: 'frame1_dup.png',
+      originalFilename: 'dup_b.png',
       mimeType: 'image/png',
-      byteSize: makeClassPng([200, 30, 30], [230, 230, 230]).byteLength,
-      sha256: frame1.sha256,
+      byteSize: dupBytes.byteLength,
+      sha256: dupA.sha256,
       width: 48,
       height: 48,
       storageKey: dupStorageKey,
       state: 'ready',
       verifiedProbedAt: new Date(),
       probedMetadataJson: { width: 48, height: 48 },
-      metadataJson: { specimen_id: 'distinct_sp_for_dup' }
+      metadataJson: { specimen_id: 'distinct_sp_dup_b' }
     });
     const exactDup = { id: exactDupId };
     // Rejected annotation asset -> excluded even if require_verified_annotation = false
@@ -563,6 +567,7 @@ describe('P32 Immutable Dataset-to-Training Integrity integration tests', () => 
       [frame1.id, 'quartz'],
       [frame2.id, 'quartz'],
       [batchImg.id, 'mica'],
+      [dupA.id, 'quartz'],
       [exactDup.id, 'quartz']
     ] as const) {
       const ann = await app
@@ -655,16 +660,19 @@ describe('P32 Immutable Dataset-to-Training Integrity integration tests', () => 
     const sFrame1 = clsDraft.samples.find((s) => s.asset_id === frame1.id)!;
     const sFrame2 = clsDraft.samples.find((s) => s.asset_id === frame2.id)!;
     const sBatch = clsDraft.samples.find((s) => s.asset_id === batchImg.id)!;
-    const sDup = clsDraft.samples.find((s) => s.asset_id === exactDup.id)!;
+    const sDupA = clsDraft.samples.find((s) => s.asset_id === dupA.id)!;
+    const sDupB = clsDraft.samples.find((s) => s.asset_id === exactDup.id)!;
     const sRej = clsDraft.samples.find((s) => s.asset_id === rejectedAsset.id)!;
     const sBbox = clsDraft.samples.find((s) => s.asset_id === bboxOnlyAsset.id)!;
 
     expect(sFrame1.acquisition_group_key).toBe('video:vid_shared_001');
     expect(sFrame2.acquisition_group_key).toBe('video:vid_shared_001');
+    expect(sFrame1.split).not.toBeNull();
     expect(sFrame1.split).toBe(sFrame2.split);
     expect(sBatch.acquisition_group_key).toBe('batch:batch_gran_99');
-    expect(sDup.split).toBeNull();
-    expect(sDup.excluded_reason).toBe('exact_duplicate_sha256');
+    const dupSplits = [sDupA, sDupB];
+    expect(dupSplits.filter((s) => s.split !== null)).toHaveLength(1);
+    expect(dupSplits.filter((s) => s.excluded_reason === 'exact_duplicate_sha256')).toHaveLength(1);
     expect(sRej.split).toBeNull();
     expect(sRej.excluded_reason).toBe('annotation_rejected');
     expect(sBbox.split).toBeNull();

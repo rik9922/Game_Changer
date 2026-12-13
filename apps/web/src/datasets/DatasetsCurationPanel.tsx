@@ -211,6 +211,8 @@ export function DatasetsCurationPanel({
   const [pilotBatchId, setPilotBatchId] = useState('');
   const [pilotProtocolId, setPilotProtocolId] = useState('p33.particle_tray.v1');
   const [pilotReuseBasis, setPilotReuseBasis] = useState('');
+  const [pilotRefParticles, setPilotRefParticles] = useState('');
+  const [pilotRefForeign, setPilotRefForeign] = useState('');
   const [pilotReadiness, setPilotReadiness] = useState<PilotDatasetReadinessReport | null>(null);
   const [datasetName, setDatasetName] = useState('');
   const [problemType, setProblemType] = useState<DatasetProblemType>('detection');
@@ -274,6 +276,17 @@ export function DatasetsCurationPanel({
       setPilotBatchId(pilotMeta?.batch_id ?? '');
       setPilotProtocolId(pilotMeta?.acquisition_protocol_id ?? 'p33.particle_tray.v1');
       setPilotReuseBasis(pilotMeta?.reuse_basis ?? '');
+      const refRec = pilotMeta?.physical_reference_record;
+      setPilotRefParticles(
+        refRec?.expected_particle_count !== null && refRec?.expected_particle_count !== undefined
+          ? String(refRec.expected_particle_count)
+          : ''
+      );
+      setPilotRefForeign(
+        refRec?.expected_foreign_count !== null && refRec?.expected_foreign_count !== undefined
+          ? String(refRec.expected_foreign_count)
+          : ''
+      );
       const hydrated = hydrateSpatialShapes(info.annotations);
       setBoxes(hydrated.boxes);
       setPolygons(hydrated.polygons);
@@ -362,6 +375,49 @@ export function DatasetsCurationPanel({
     }
   }
 
+  async function persistSelectedAssetPilotMetadata(forceSave = false) {
+    if (!selectedAssetId) return;
+    const pCount = Number.parseInt(pilotRefParticles, 10);
+    const fCount = Number.parseInt(pilotRefForeign, 10);
+    const hasRef = (!Number.isNaN(pCount) && pCount >= 0) || (!Number.isNaN(fCount) && fCount >= 0);
+    const hasAnyField =
+      specimenId.trim() || pilotBatchId.trim() || pilotReuseBasis.trim() || hasRef;
+    if (!forceSave && !hasAnyField) return;
+    await updateAssetPilotMetadata(selectedAssetId, {
+      ...(specimenId.trim() ? { specimen_id: specimenId.trim() } : {}),
+      ...(pilotBatchId.trim() ? { batch_id: pilotBatchId.trim() } : {}),
+      ...(pilotProtocolId.trim() ? { acquisition_protocol_id: pilotProtocolId.trim() } : {}),
+      ...(pilotReuseBasis.trim() ? { reuse_basis: pilotReuseBasis.trim() } : {}),
+      ...(hasRef
+        ? {
+            physical_reference_record: {
+              reference_method: 'manual_physical_tally',
+              ...(!Number.isNaN(pCount) && pCount >= 0 ? { expected_particle_count: pCount } : {}),
+              ...(!Number.isNaN(fCount) && fCount >= 0 ? { expected_foreign_count: fCount } : {})
+            }
+          }
+        : {}),
+      data_source: 'local_camera_capture'
+    });
+  }
+
+  async function handleSavePilotMetadata() {
+    if (!selectedAssetId) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await persistSelectedAssetPilotMetadata(true);
+      setNotice('Updated P33 pilot acquisition & physical reference metadata.');
+      await loadAssetTraining(selectedAssetId);
+      await loadProjectData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed saving pilot metadata');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleSaveAnnotation(e: FormEvent) {
     e.preventDefault();
     if (!selectedAssetId || !annotationLabel.trim()) return;
@@ -375,15 +431,7 @@ export function DatasetsCurationPanel({
         payload: { label: annotationLabel.trim() }
       });
       await verifyAssetAnnotation(created.id, 'approved');
-      if (specimenId.trim() || pilotBatchId.trim() || pilotReuseBasis.trim()) {
-        await updateAssetPilotMetadata(selectedAssetId, {
-          ...(specimenId.trim() ? { specimen_id: specimenId.trim() } : {}),
-          ...(pilotBatchId.trim() ? { batch_id: pilotBatchId.trim() } : {}),
-          ...(pilotProtocolId.trim() ? { acquisition_protocol_id: pilotProtocolId.trim() } : {}),
-          ...(pilotReuseBasis.trim() ? { reuse_basis: pilotReuseBasis.trim() } : {}),
-          data_source: 'local_camera_capture'
-        });
-      }
+      await persistSelectedAssetPilotMetadata(false);
       setNotice(
         `Saved & approved classification "${annotationLabel.trim()}" (v${created.current_version})`
       );
@@ -449,15 +497,7 @@ export function DatasetsCurationPanel({
         });
         savedTypes.push(`landmark(${points.length})`);
       }
-      if (specimenId.trim() || pilotBatchId.trim() || pilotReuseBasis.trim()) {
-        await updateAssetPilotMetadata(selectedAssetId, {
-          ...(specimenId.trim() ? { specimen_id: specimenId.trim() } : {}),
-          ...(pilotBatchId.trim() ? { batch_id: pilotBatchId.trim() } : {}),
-          ...(pilotProtocolId.trim() ? { acquisition_protocol_id: pilotProtocolId.trim() } : {}),
-          ...(pilotReuseBasis.trim() ? { reuse_basis: pilotReuseBasis.trim() } : {}),
-          data_source: 'local_camera_capture'
-        });
-      }
+      await persistSelectedAssetPilotMetadata(false);
       setNotice(
         `Staged spatial draft annotation(s): ${savedTypes.join(', ')} (status: draft — human approval required)`
       );
@@ -1243,7 +1283,41 @@ export function DatasetsCurationPanel({
                       onChange={(e) => setPilotReuseBasis(e.target.value)}
                     />
                   </div>
+                  <div className="ml-field">
+                    <label htmlFor={`${uid}-ref-particles`}>Ref Particle Count</label>
+                    <input
+                      id={`${uid}-ref-particles`}
+                      type="number"
+                      min={0}
+                      placeholder="manual physical tally"
+                      value={pilotRefParticles}
+                      onChange={(e) => setPilotRefParticles(e.target.value)}
+                    />
+                  </div>
+                  <div className="ml-field">
+                    <label htmlFor={`${uid}-ref-foreign`}>Ref Foreign Count</label>
+                    <input
+                      id={`${uid}-ref-foreign`}
+                      type="number"
+                      min={0}
+                      placeholder="seeded count"
+                      value={pilotRefForeign}
+                      onChange={(e) => setPilotRefForeign(e.target.value)}
+                    />
+                  </div>
                 </div>
+                {canWrite && (
+                  <div className="inline-actions" style={{ marginBottom: '0.5rem' }}>
+                    <button
+                      type="button"
+                      className="ml-btn-secondary"
+                      onClick={() => void handleSavePilotMetadata()}
+                      disabled={busy}
+                    >
+                      Save Pilot Metadata
+                    </button>
+                  </div>
+                )}
 
                 {assetStatus && (
                   <p className="ml-muted small">
