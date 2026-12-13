@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import fsPromises from 'node:fs/promises';
 import path from 'node:path';
@@ -33,6 +33,7 @@ export interface RunTrainingManifestInput {
   samples: TrainingManifestSample[];
   artifact_path: string;
   checkpoint_path?: string;
+  resume_from_checkpoint_path?: string;
 }
 
 export interface TrainingEngineResult {
@@ -92,7 +93,8 @@ export class PythonTrainingEngineRunner implements TrainingEngineRunner {
 
   async runTraining(
     manifest: RunTrainingManifestInput,
-    tempDir: string
+    tempDir: string,
+    opts?: { signal?: AbortSignal }
   ): Promise<TrainingEngineResult> {
     const manifestPath = path.join(tempDir, `train_manifest_${Date.now()}.json`);
     await fsPromises.mkdir(tempDir, { recursive: true });
@@ -104,21 +106,107 @@ export class PythonTrainingEngineRunner implements TrainingEngineRunner {
       ? `${servicesDir}${path.delimiter}${existingPyPath}`
       : servicesDir;
 
+    const rawBudgetSec = Number(manifest.resource_budget?.max_runtime_seconds ?? 300);
+    const clampedBudgetSec = Number.isFinite(rawBudgetSec)
+      ? Math.max(1, Math.min(3600, rawBudgetSec))
+      : 300;
+    // Allow Python 15s grace above its internal deadline to flush resumable checkpoints before SIGTERM
+    const hardTimeoutMs = clampedBudgetSec * 1000 + 15_000;
+
     try {
-      const { stdout } = await execFileAsync(
-        this.pythonBin,
-        ['-m', 'vision_worker.training_engine', 'train', '--manifest', manifestPath],
-        {
-          cwd: this.repoRoot,
-          env: {
-            ...process.env,
-            PYTHONPATH: pythonPath
-          },
-          timeout: 120_000,
-          maxBuffer: 8 * 1024 * 1024
+      const stdout = await new Promise<string>((resolve, reject) => {
+        const child = spawn(
+          this.pythonBin,
+          ['-m', 'vision_worker.training_engine', 'train', '--manifest', manifestPath],
+          {
+            cwd: this.repoRoot,
+            env: {
+              ...process.env,
+              PYTHONPATH: pythonPath
+            },
+            stdio: ['ignore', 'pipe', 'pipe']
+          }
+        );
+
+        const maxBytes = 8 * 1024 * 1024;
+        let outLen = 0;
+        let errLen = 0;
+        const outChunks: Buffer[] = [];
+        const errChunks: Buffer[] = [];
+        let settled = false;
+        let killTimer: NodeJS.Timeout | undefined;
+
+        const terminateChild = (reason: string) => {
+          if (settled) return;
+          child.kill('SIGTERM');
+          killTimer = setTimeout(() => {
+            if (!settled) {
+              child.kill('SIGKILL');
+            }
+          }, 2000);
+          killTimer.unref();
+          settled = true;
+          reject(new Error(reason));
+        };
+
+        const timeoutTimer = setTimeout(() => {
+          terminateChild(
+            `TRAINING_SUBPROCESS_TIMEOUT: exceeded hard budget (${Math.round(hardTimeoutMs / 1000)}s)`
+          );
+        }, hardTimeoutMs);
+        timeoutTimer.unref();
+
+        const onAbort = () => {
+          terminateChild('CANCELLED_BY_USER: training subprocess aborted');
+        };
+        if (opts?.signal) {
+          if (opts.signal.aborted) {
+            onAbort();
+            return;
+          }
+          opts.signal.addEventListener('abort', onAbort, { once: true });
         }
-      );
-      return JSON.parse(stdout.trim()) as TrainingEngineResult;
+
+        child.stdout.on('data', (chunk: Buffer) => {
+          if (outLen + chunk.length <= maxBytes) {
+            outChunks.push(chunk);
+            outLen += chunk.length;
+          }
+        });
+        child.stderr.on('data', (chunk: Buffer) => {
+          if (errLen + chunk.length <= maxBytes) {
+            errChunks.push(chunk);
+            errLen += chunk.length;
+          }
+        });
+
+        child.on('error', (err) => {
+          clearTimeout(timeoutTimer);
+          if (killTimer) clearTimeout(killTimer);
+          opts?.signal?.removeEventListener('abort', onAbort);
+          if (!settled) {
+            settled = true;
+            reject(err);
+          }
+        });
+
+        child.on('close', (code) => {
+          clearTimeout(timeoutTimer);
+          if (killTimer) clearTimeout(killTimer);
+          opts?.signal?.removeEventListener('abort', onAbort);
+          if (settled) return;
+          settled = true;
+          const outText = Buffer.concat(outChunks).toString('utf8').trim();
+          const errText = Buffer.concat(errChunks).toString('utf8').trim();
+          if (code !== 0) {
+            reject(new Error(errText || outText || `Training engine exited with code ${code}`));
+            return;
+          }
+          resolve(outText);
+        });
+      });
+
+      return JSON.parse(stdout) as TrainingEngineResult;
     } finally {
       await fsPromises.unlink(manifestPath).catch(() => undefined);
     }

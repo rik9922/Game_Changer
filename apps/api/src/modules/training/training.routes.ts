@@ -244,6 +244,52 @@ export const trainingRoutes: FastifyPluginAsync<TrainingRoutesOptions> = async (
     }
   );
 
+  app.post(
+    '/api/v1/training-jobs/:jobId/resume',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        params: Type.Object({ jobId: Type.String({ minLength: 1 }) }),
+        response: {
+          201: TrainingJobSchema,
+          401: ErrorEnvelopeSchema,
+          403: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema,
+          409: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request, reply) => {
+      const auth = getAuthContext(request);
+      const membershipsRows = await opts.db
+        .select({ workspaceId: memberships.workspaceId, role: memberships.role })
+        .from(memberships)
+        .where(and(eq(memberships.userId, auth.user.id), eq(memberships.status, 'active')));
+      const writableWs = new Set<string>();
+      let isAdminOrOwner = false;
+      for (const m of membershipsRows) {
+        const normalized = normalizeRole(m.role);
+        if (canCreateProject(normalized)) {
+          writableWs.add(m.workspaceId);
+          if (normalized === 'owner' || normalized === 'admin') {
+            isAdminOrOwner = true;
+          }
+        }
+      }
+      if (membershipsRows.length > 0 && writableWs.size === 0) {
+        throw new AppError(403, 'FORBIDDEN', 'Viewers cannot resume training jobs');
+      }
+      const created = await opts.trainingService.resumeTrainingJob(
+        request.params.jobId,
+        writableWs,
+        auth.user.id,
+        isAdminOrOwner
+      );
+      reply.code(201);
+      return created;
+    }
+  );
+
   app.get(
     '/api/v1/trained-models',
     {

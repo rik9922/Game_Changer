@@ -4,9 +4,76 @@ export const TrainingArchitectureSchema = Type.Union([
   Type.Literal('classical_logreg_features'),
   Type.Literal('classical_mlp_features'),
   Type.Literal('classical_logreg_onnx'),
+  Type.Literal('classical_multiscale_mlp_onnx'),
+  Type.Literal('compact_conv_image_onnx'),
+  Type.Literal('pretrained_mobilenet_v3_small_onnx'),
   Type.Literal('transfer_mobilenet_onnx')
 ]);
 export type TrainingArchitecture = Static<typeof TrainingArchitectureSchema>;
+
+export interface TrainingArchitectureDescriptor {
+  id: TrainingArchitecture;
+  family: 'classical_feature' | 'visual_cnn' | 'pretrained_backbone';
+  label: string;
+  preprocessing_version: string;
+  weight_format: 'json' | 'onnx';
+  deprecated_alias_of?: TrainingArchitecture;
+  requires_local_weights?: boolean;
+}
+
+export const TRAINING_ARCHITECTURE_CATALOGUE: TrainingArchitectureDescriptor[] = [
+  {
+    id: 'classical_logreg_features',
+    family: 'classical_feature',
+    label: 'Classical 51-D HSV/Quality Logistic Regression (JSON)',
+    preprocessing_version: 'p18.hsv_spatial_quality.v1',
+    weight_format: 'json'
+  },
+  {
+    id: 'classical_mlp_features',
+    family: 'classical_feature',
+    label: 'Classical 51-D HSV/Quality 2-Layer MLP (JSON)',
+    preprocessing_version: 'p18.hsv_spatial_quality.v1',
+    weight_format: 'json'
+  },
+  {
+    id: 'classical_logreg_onnx',
+    family: 'classical_feature',
+    label: 'Classical 51-D HSV/Quality Logistic Regression (ONNX)',
+    preprocessing_version: 'p18.hsv_spatial_quality.v1',
+    weight_format: 'onnx'
+  },
+  {
+    id: 'classical_multiscale_mlp_onnx',
+    family: 'classical_feature',
+    label: 'Classical 115-D Multiscale HSV/RGB/Sobel MLP (ONNX)',
+    preprocessing_version: 'p28.multiscale_transfer_features.v1',
+    weight_format: 'onnx'
+  },
+  {
+    id: 'compact_conv_image_onnx',
+    family: 'visual_cnn',
+    label: 'Compact 3x64x64 Conv2D-GAP Image Classifier (ONNX)',
+    preprocessing_version: 'p35.rgb_tensor_64x64_unit.v1',
+    weight_format: 'onnx'
+  },
+  {
+    id: 'pretrained_mobilenet_v3_small_onnx',
+    family: 'pretrained_backbone',
+    label: 'Pretrained MobileNetV3-Small Transfer Classifier (ONNX, local weights)',
+    preprocessing_version: 'p35.rgb_tensor_224x224_imagenet.v1',
+    weight_format: 'onnx',
+    requires_local_weights: true
+  },
+  {
+    id: 'transfer_mobilenet_onnx',
+    family: 'classical_feature',
+    label: 'Deprecated alias -> executes 115-D Multiscale Feature MLP (ONNX)',
+    preprocessing_version: 'p28.multiscale_transfer_features.v1',
+    weight_format: 'onnx',
+    deprecated_alias_of: 'classical_multiscale_mlp_onnx'
+  }
+];
 
 export const TrainingJobStateSchema = Type.Union([
   Type.Literal('queued'),
@@ -51,13 +118,19 @@ export const TrainingHyperparametersSchema = Type.Object({
   learning_rate: Type.Number({ exclusiveMinimum: 0, maximum: 10 }),
   l2_reg: Type.Number({ minimum: 0, maximum: 10 }),
   hidden_units: Type.Integer({ minimum: 4, maximum: 256 }),
-  train_augment: Type.Boolean()
+  train_augment: Type.Boolean(),
+  batch_size: Type.Optional(Type.Integer({ minimum: 1, maximum: 256 })),
+  momentum: Type.Optional(Type.Number({ minimum: 0, maximum: 0.99 })),
+  checkpoint_interval: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
+  conv_channels: Type.Optional(Type.Integer({ minimum: 4, maximum: 32 })),
+  pretrained_weights_path: Type.Optional(Type.String({ minLength: 1, maxLength: 500 })),
+  pretrained_weights_sha256: Type.Optional(Type.String({ minLength: 64, maxLength: 64 }))
 });
 export type TrainingHyperparameters = Static<typeof TrainingHyperparametersSchema>;
 
 export const TrainingResourceBudgetSchema = Type.Object({
   max_memory_mb: Type.Integer({ minimum: 128, maximum: 12288 }),
-  max_runtime_seconds: Type.Integer({ minimum: 5, maximum: 3600 })
+  max_runtime_seconds: Type.Integer({ minimum: 1, maximum: 3600 })
 });
 export type TrainingResourceBudget = Static<typeof TrainingResourceBudgetSchema>;
 
@@ -69,7 +142,8 @@ export const CreateTrainingJobRequestSchema = Type.Object({
   resource_budget: Type.Optional(Type.Partial(TrainingResourceBudgetSchema)),
   idempotency_key: Type.Optional(Type.String({ minLength: 4, maxLength: 120 })),
   allow_withdrawal_affected_override: Type.Optional(Type.Boolean()),
-  override_rationale: Type.Optional(Type.String({ minLength: 4, maxLength: 1000 }))
+  override_rationale: Type.Optional(Type.String({ minLength: 4, maxLength: 1000 })),
+  resume_from_job_id: Type.Optional(Type.String({ minLength: 1 }))
 });
 export type CreateTrainingJobRequest = Static<typeof CreateTrainingJobRequestSchema>;
 
@@ -245,6 +319,7 @@ export const WorkerFailTrainingJobRequestSchema = Type.Object({
   error_code: Type.String({ minLength: 2, maxLength: 80 }),
   error_message: Type.String({ minLength: 1, maxLength: 1000 }),
   cancelled: Type.Optional(Type.Boolean()),
+  temp_checkpoint_path: Type.Optional(Type.Union([Type.String({ minLength: 1 }), Type.Null()])),
   temp_paths: Type.Optional(Type.Array(Type.String()))
 });
 export type WorkerFailTrainingJobRequest = Static<typeof WorkerFailTrainingJobRequestSchema>;

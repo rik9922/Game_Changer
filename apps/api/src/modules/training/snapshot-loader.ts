@@ -87,9 +87,19 @@ export interface VerifiedTrainingSnapshot {
 export function getPreprocessingVersionForArchitecture(
   architecture: TrainingArchitecture | string
 ): string {
-  return architecture === 'transfer_mobilenet_onnx'
-    ? 'p28.multiscale_transfer_features.v1'
-    : 'p18.hsv_spatial_quality.v1';
+  if (
+    architecture === 'classical_multiscale_mlp_onnx' ||
+    architecture === 'transfer_mobilenet_onnx'
+  ) {
+    return 'p28.multiscale_transfer_features.v1';
+  }
+  if (architecture === 'compact_conv_image_onnx') {
+    return 'p35.rgb_tensor_64x64_unit.v1';
+  }
+  if (architecture === 'pretrained_mobilenet_v3_small_onnx') {
+    return 'p35.rgb_tensor_224x224_imagenet.v1';
+  }
+  return 'p18.hsv_spatial_quality.v1';
 }
 
 export async function reconstructAndValidateSnapshotForTraining(input: {

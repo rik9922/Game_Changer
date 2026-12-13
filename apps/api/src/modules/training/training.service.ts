@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
 import type {
   ArtifactKind,
   AttachModelSignatureRequest,
@@ -299,6 +300,45 @@ export class TrainingService {
       );
     }
 
+    let resumeCheckpointKey: string | null = null;
+    if (input.resume_from_job_id) {
+      const priorRows = await this.db
+        .select()
+        .from(trainingJobs)
+        .where(
+          and(
+            eq(trainingJobs.id, input.resume_from_job_id),
+            eq(trainingJobs.workspaceId, workspaceId),
+            eq(trainingJobs.projectId, projectId)
+          )
+        )
+        .limit(1);
+      const prior = priorRows[0];
+      if (!prior) {
+        throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Prior training job not found in project');
+      }
+      if (!prior.checkpointStorageKey) {
+        throw new AppError(
+          409,
+          'CHECKPOINT_NOT_FOUND',
+          'Prior training job does not have a saved resumable checkpoint'
+        );
+      }
+      const absCkpt = this.mediaStorage.resolveAbsolutePath(prior.checkpointStorageKey);
+      const exists = await fs
+        .stat(absCkpt)
+        .then((s) => s.isFile())
+        .catch(() => false);
+      if (!exists) {
+        throw new AppError(
+          409,
+          'CHECKPOINT_NOT_FOUND',
+          'Saved checkpoint file is missing on local storage'
+        );
+      }
+      resumeCheckpointKey = prior.checkpointStorageKey;
+    }
+
     const hyperparameters = {
       seed: input.hyperparameters?.seed ?? 42,
       epochs: input.hyperparameters?.epochs ?? 35,
@@ -306,6 +346,30 @@ export class TrainingService {
       l2_reg: input.hyperparameters?.l2_reg ?? 0.001,
       hidden_units: input.hyperparameters?.hidden_units ?? 24,
       train_augment: input.hyperparameters?.train_augment ?? true,
+      ...(input.hyperparameters?.batch_size !== undefined
+        ? { batch_size: input.hyperparameters.batch_size }
+        : {}),
+      ...(input.hyperparameters?.momentum !== undefined
+        ? { momentum: input.hyperparameters.momentum }
+        : {}),
+      ...(input.hyperparameters?.checkpoint_interval !== undefined
+        ? { checkpoint_interval: input.hyperparameters.checkpoint_interval }
+        : {}),
+      ...(input.hyperparameters?.conv_channels !== undefined
+        ? { conv_channels: input.hyperparameters.conv_channels }
+        : {}),
+      ...(input.hyperparameters?.pretrained_weights_path
+        ? { pretrained_weights_path: input.hyperparameters.pretrained_weights_path }
+        : {}),
+      ...(input.hyperparameters?.pretrained_weights_sha256
+        ? { pretrained_weights_sha256: input.hyperparameters.pretrained_weights_sha256 }
+        : {}),
+      ...(resumeCheckpointKey
+        ? {
+            resume_from_checkpoint_key: resumeCheckpointKey,
+            resumed_from_job_id: input.resume_from_job_id
+          }
+        : {}),
       ...(input.model_name ? { model_name: input.model_name.trim() } : {})
     };
     const resourceBudget = {
@@ -806,7 +870,10 @@ export class TrainingService {
             seed,
             annotation_version_ids: annotationVersionIds,
             annotation_payload_sha256s: annotationPayloadSha256s,
-            asset_sha256s: assetSha256s
+            asset_sha256s: assetSha256s,
+            ...(freshJob.architecture === 'transfer_mobilenet_onnx'
+              ? { deprecated_alias_of: 'classical_multiscale_mlp_onnx' }
+              : {})
           },
           runtimeRequirementsJson: {
             cpu_fallback: true,
@@ -870,6 +937,18 @@ export class TrainingService {
     jobId: string,
     input: WorkerFailTrainingJobRequest
   ): Promise<TrainingJob> {
+    let ckptKey: string | null = null;
+    if (input.temp_checkpoint_path) {
+      const hasCkpt = await fs
+        .stat(input.temp_checkpoint_path)
+        .then((s) => s.isFile() && s.size > 0)
+        .catch(() => false);
+      if (hasCkpt) {
+        ckptKey = this.mediaStorage.buildModelCheckpointKey(jobId, 'json');
+        await this.mediaStorage.promoteTempFileAtomic(input.temp_checkpoint_path, ckptKey);
+      }
+    }
+
     for (const tmpPath of input.temp_paths ?? []) {
       await this.mediaStorage.unlinkAbsoluteIfExists(tmpPath);
     }
@@ -893,6 +972,7 @@ export class TrainingService {
         .set({
           state: nextState,
           progressStage: nextState,
+          ...(ckptKey ? { checkpointStorageKey: ckptKey } : {}),
           errorCode: input.cancelled ? 'CANCELLED_BY_USER' : input.error_code,
           errorMessage: input.error_message,
           finishedAt: sql`NOW()`
@@ -910,6 +990,43 @@ export class TrainingService {
     });
 
     return serializeTrainingJob(updated);
+  }
+
+  async resumeTrainingJob(
+    jobId: string,
+    workspaceIds: Set<string>,
+    actorUserId: string,
+    isAdminOrOwner: boolean
+  ): Promise<TrainingJob> {
+    const rows = await this.db
+      .select()
+      .from(trainingJobs)
+      .where(eq(trainingJobs.id, jobId))
+      .limit(1);
+    const prior = rows[0];
+    if (!prior || !workspaceIds.has(prior.workspaceId)) {
+      throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Training job not found');
+    }
+    if (!prior.checkpointStorageKey) {
+      throw new AppError(
+        409,
+        'CHECKPOINT_NOT_FOUND',
+        'Training job does not have a saved resumable checkpoint'
+      );
+    }
+    return this.submitTrainingJob(
+      prior.workspaceId,
+      prior.projectId,
+      {
+        dataset_version_id: prior.datasetVersionId,
+        architecture: prior.architecture as TrainingArchitecture,
+        hyperparameters: prior.hyperparametersJson ?? {},
+        resource_budget: prior.resourceBudgetJson ?? {},
+        resume_from_job_id: prior.id
+      },
+      actorUserId,
+      isAdminOrOwner
+    );
   }
 
   async runTrainingJobLocally(
@@ -1002,6 +1119,12 @@ export class TrainingService {
         progressPercent: 50
       });
 
+      const rawResumeKey = job.hyperparametersJson?.resume_from_checkpoint_key;
+      const resumePath =
+        typeof rawResumeKey === 'string' && rawResumeKey.trim().length > 0
+          ? this.mediaStorage.resolveAbsolutePath(rawResumeKey)
+          : undefined;
+
       const engineRes = await this.runner.runTraining(
         {
           architecture: job.architecture as TrainingArchitecture,
@@ -1014,7 +1137,8 @@ export class TrainingService {
           resource_budget: job.resourceBudgetJson ?? {},
           samples: snapshot.samples,
           artifact_path: tempArt,
-          checkpoint_path: tempCkpt
+          checkpoint_path: tempCkpt,
+          ...(resumePath ? { resume_from_checkpoint_path: resumePath } : {})
         },
         this.mediaStorage.resolveAbsolutePath('temporary/processing')
       );
@@ -1030,7 +1154,8 @@ export class TrainingService {
           error_code: 'CANCELLED_BY_USER',
           error_message: 'Cancelled before committing trained weights',
           cancelled: true,
-          temp_paths: [tempArt, tempCkpt]
+          temp_checkpoint_path: tempCkpt,
+          temp_paths: [tempArt]
         });
         return this.getTrainingJobDetail(job.id, workspaceIds);
       }
@@ -1053,17 +1178,23 @@ export class TrainingService {
       });
     } catch (err) {
       await this.mediaStorage.unlinkAbsoluteIfExists(tempArt);
-      await this.mediaStorage.unlinkAbsoluteIfExists(tempCkpt);
       if (err instanceof AppError && err.code === 'LEASE_LOST') {
+        await this.mediaStorage.unlinkAbsoluteIfExists(tempCkpt);
         throw err;
       }
+      const hasResumableCkpt = await fs
+        .stat(tempCkpt)
+        .then((s) => s.isFile() && s.size > 0)
+        .catch(() => false);
       await this.failOrCancelTrainingJob(job.id, {
         worker_id: workerId,
         lease_token: claimed.lease_token,
         error_code: err instanceof AppError ? err.code : 'TRAINING_EXECUTION_FAILED',
         error_message: err instanceof Error ? err.message : 'Training failed',
-        temp_paths: [tempArt, tempCkpt]
-      }).catch(() => undefined);
+        ...(hasResumableCkpt ? { temp_checkpoint_path: tempCkpt } : { temp_paths: [tempCkpt] })
+      }).catch(async () => {
+        await this.mediaStorage.unlinkAbsoluteIfExists(tempCkpt);
+      });
       throw err;
     }
   }

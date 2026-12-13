@@ -1,12 +1,13 @@
-import type {
-  ModelEvaluation,
-  TrainedModelDetailResponse,
-  TrainedModelSummary,
-  TrainingArchitecture,
-  TrainingDataset,
-  TrainingDatasetVersion,
-  TrainingJob,
-  WorkspaceRole
+import {
+  type ModelEvaluation,
+  TRAINING_ARCHITECTURE_CATALOGUE,
+  type TrainedModelDetailResponse,
+  type TrainedModelSummary,
+  type TrainingArchitecture,
+  type TrainingDataset,
+  type TrainingDatasetVersion,
+  type TrainingJob,
+  type WorkspaceRole
 } from '@camera-intel/api-contracts';
 import { type FormEvent, useCallback, useEffect, useId, useState } from 'react';
 import {
@@ -23,6 +24,7 @@ import {
   listProjectDatasets,
   listProjectTrainingJobs,
   listTrainedModels,
+  resumeTrainingJob,
   runTrainingJobLocally,
   submitTrainingJob
 } from '../lib/api.js';
@@ -56,6 +58,8 @@ export function ModelStudioPanel({ projectId, userRole, view = 'all' }: ModelStu
   );
   const [seedInput, setSeedInput] = useState('42');
   const [epochsInput, setEpochsInput] = useState('30');
+  const [batchSizeInput, setBatchSizeInput] = useState('32');
+  const [maxRuntimeInput, setMaxRuntimeInput] = useState('300');
 
   const [jobs, setJobs] = useState<TrainingJob[]>([]);
   const [models, setModels] = useState<TrainedModelSummary[]>([]);
@@ -132,7 +136,11 @@ export function ModelStudioPanel({ projectId, userRole, view = 'all' }: ModelStu
         architecture,
         hyperparameters: {
           seed: Number(seedInput) || 42,
-          epochs: Number(epochsInput) || 30
+          epochs: Number(epochsInput) || 30,
+          batch_size: Math.max(1, Math.min(256, Number(batchSizeInput) || 32))
+        },
+        resource_budget: {
+          max_runtime_seconds: Math.max(5, Math.min(3600, Number(maxRuntimeInput) || 300))
         }
       });
       setNotice(`Queued training job ${created.id} (${created.state})`);
@@ -174,6 +182,21 @@ export function ModelStudioPanel({ projectId, userRole, view = 'all' }: ModelStu
       await loadWorkspaceTraining();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed cancelling training job');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleResumeJob(jobId: string) {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const created = await resumeTrainingJob(jobId);
+      setNotice(`Resumed checkpoint into queued job ${created.id}`);
+      await loadWorkspaceTraining();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed resuming training job');
     } finally {
       setBusy(false);
     }
@@ -517,14 +540,11 @@ export function ModelStudioPanel({ projectId, userRole, view = 'all' }: ModelStu
                     value={architecture}
                     onChange={(e) => setArchitecture(e.target.value as TrainingArchitecture)}
                   >
-                    <option value="classical_logreg_features">classical_logreg_features</option>
-                    <option value="classical_mlp_features">classical_mlp_features</option>
-                    <option value="classical_logreg_onnx">
-                      classical_logreg_onnx (ONNX export)
-                    </option>
-                    <option value="transfer_mobilenet_onnx">
-                      transfer_mobilenet_onnx (Multi-scale ONNX)
-                    </option>
+                    {TRAINING_ARCHITECTURE_CATALOGUE.map((desc) => (
+                      <option key={desc.id} value={desc.id}>
+                        {desc.id} — {desc.label}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div className="ml-field">
@@ -546,6 +566,30 @@ export function ModelStudioPanel({ projectId, userRole, view = 'all' }: ModelStu
                     max={200}
                     value={epochsInput}
                     onChange={(e) => setEpochsInput(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="ml-field">
+                  <label htmlFor={`${uid}-batch`}>Batch Size</label>
+                  <input
+                    id={`${uid}-batch`}
+                    type="number"
+                    min={1}
+                    max={256}
+                    value={batchSizeInput}
+                    onChange={(e) => setBatchSizeInput(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="ml-field">
+                  <label htmlFor={`${uid}-budget-sec`}>Max Runtime (s)</label>
+                  <input
+                    id={`${uid}-budget-sec`}
+                    type="number"
+                    min={5}
+                    max={3600}
+                    value={maxRuntimeInput}
+                    onChange={(e) => setMaxRuntimeInput(e.target.value)}
                     required
                   />
                 </div>
@@ -600,6 +644,20 @@ export function ModelStudioPanel({ projectId, userRole, view = 'all' }: ModelStu
                         </button>
                       </div>
                     )}
+                    {canWrite &&
+                      (job.state === 'failed' || job.state === 'cancelled') &&
+                      job.checkpoint_storage_key && (
+                        <div className="row-actions">
+                          <button
+                            type="button"
+                            className="ml-btn-secondary"
+                            onClick={() => void handleResumeJob(job.id)}
+                            disabled={busy}
+                          >
+                            Resume Checkpoint
+                          </button>
+                        </div>
+                      )}
                   </li>
                 ))}
               </ul>
@@ -641,7 +699,14 @@ export function ModelStudioPanel({ projectId, userRole, view = 'all' }: ModelStu
                           </span>
                         </div>
                         <p className="ml-muted small">
-                          SHA-256: <code data-testid="trained-model-sha256">{m.sha256}</code> ·
+                          Architecture: <code>{m.architecture ?? 'unknown'}</code>
+                          {typeof m.input_spec?.preprocessing_version === 'string'
+                            ? ` · Preproc: ${m.input_spec.preprocessing_version}`
+                            : ''}
+                          {typeof m.provenance?.deprecated_alias_of === 'string'
+                            ? ` · Deprecated alias -> ${m.provenance.deprecated_alias_of}`
+                            : ''}{' '}
+                          · SHA-256: <code data-testid="trained-model-sha256">{m.sha256}</code> ·
                           Integrity: <strong>{m.checksum_intact ? 'INTACT' : 'TAMPERED'}</strong> ·
                           Peak RSS: {String(detail?.training_run?.peak_rss_mb ?? '-')} MB
                         </p>

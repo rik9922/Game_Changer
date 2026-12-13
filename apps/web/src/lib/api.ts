@@ -1456,6 +1456,17 @@ export async function cancelTrainingJob(jobId: string): Promise<TrainingJob> {
   return res.data;
 }
 
+export async function resumeTrainingJob(jobId: string): Promise<TrainingJob> {
+  const res = await requestJson<TrainingJob>(
+    `/api/v1/training-jobs/${encodeURIComponent(jobId)}/resume`,
+    {
+      method: 'POST',
+      body: JSON.stringify({})
+    }
+  );
+  return res.data;
+}
+
 export async function listTrainedModels(includeBuiltin = false): Promise<TrainedModelSummary[]> {
   const qs = includeBuiltin ? '?include_builtin=true' : '';
   const res = await requestJson<{ models: TrainedModelSummary[] }>(`/api/v1/trained-models${qs}`);

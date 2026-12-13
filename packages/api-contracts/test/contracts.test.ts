@@ -1601,6 +1601,29 @@ describe('api-contracts TypeBox schemas', () => {
         hyperparameters: { seed: 42, epochs: 15 }
       })
     ).toBe(true);
+    expect(
+      Value.Check(CreateTrainingJobRequestSchema, {
+        dataset_version_id: 'dver_1',
+        architecture: 'classical_multiscale_mlp_onnx',
+        hyperparameters: { seed: 42, epochs: 15, batch_size: 16 }
+      })
+    ).toBe(true);
+    expect(
+      Value.Check(CreateTrainingJobRequestSchema, {
+        dataset_version_id: 'dver_1',
+        architecture: 'compact_conv_image_onnx',
+        hyperparameters: { seed: 42, epochs: 15, batch_size: 8, conv_channels: 8 },
+        resource_budget: { max_memory_mb: 2048, max_runtime_seconds: 120 }
+      })
+    ).toBe(true);
+    expect(
+      Value.Check(CreateTrainingJobRequestSchema, {
+        dataset_version_id: 'dver_1',
+        architecture: 'pretrained_mobilenet_v3_small_onnx',
+        hyperparameters: { seed: 42, epochs: 10 },
+        resume_from_job_id: 'tjob_prev'
+      })
+    ).toBe(true);
 
     expect(
       Value.Check(TrainingJobSchema, {

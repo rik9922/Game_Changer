@@ -21,6 +21,11 @@ from vision_worker.contracts import (
     TaskPackPipelineStage,
 )
 from vision_worker.particle_inspection import run_particle_inspection
+from vision_worker.preprocessing import (
+    PREPROCESSING_CONTRACTS,
+    preprocess_bgr_by_contract,
+    preprocess_image_tensor,
+)
 from vision_worker.processors import (
     ProcessingError,
     get_process_rss_mb,
@@ -98,21 +103,19 @@ def _build_tensor_from_bgr(
     scale: float = 1.0 / 255.0,
     layout: str = "nchw",
 ) -> np.ndarray:
-    img = bgr
+    bounded_hw: tuple[int, int] | None = None
     if resize_hw and len(resize_hw) == 2:
-        th = max(1, min(4096, int(resize_hw[0])))
-        tw = max(1, min(4096, int(resize_hw[1])))
-        img = cv2.resize(img, (tw, th), interpolation=cv2.INTER_LINEAR)
-
-    cs = color_space.lower()
-    if cs == "rgb":
-        img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
-    elif cs == "gray":
-        img = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)[:, :, None]
-
-    arr = img.astype(np.float32) * float(scale)
-    arr = np.transpose(arr, (2, 0, 1))[None, ...] if layout.lower() == "nchw" else arr[None, ...]
-    return np.ascontiguousarray(arr, dtype=np.float32)
+        bounded_hw = (
+            max(1, min(4096, int(resize_hw[0]))),
+            max(1, min(4096, int(resize_hw[1]))),
+        )
+    return preprocess_image_tensor(
+        bgr,
+        resize_hw=bounded_hw,
+        color_space=color_space,
+        scale=scale,
+        layout=layout,
+    )
 
 
 def _adapt_tensor_to_onnx_input(
@@ -120,6 +123,14 @@ def _adapt_tensor_to_onnx_input(
     input_meta: Any,
     params: dict[str, Any],
 ) -> np.ndarray:
+    prep_ver = params.get("preprocessing_version")
+    if (
+        isinstance(prep_ver, str)
+        and prep_ver in PREPROCESSING_CONTRACTS
+        and PREPROCESSING_CONTRACTS[prep_ver].get("input_kind") == "image_tensor"
+    ):
+        return preprocess_bgr_by_contract(state.bgr, prep_ver)
+
     raw_shape = getattr(input_meta, "shape", None) or []
     tensor = state.preprocessed_tensor
     target_hw: tuple[int, int] | None = None
