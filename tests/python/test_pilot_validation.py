@@ -34,3 +34,48 @@ def test_holdout_abstention_sweep_trades_coverage_for_selective_accuracy() -> No
     sweep = sweep_abstention_thresholds(preds, [0.5, 0.8])
     assert len(sweep) == 2
     assert sweep[1]["selective_accuracy"] >= sweep[0]["selective_accuracy"]
+
+
+def test_p34_physical_calibration_benchmark_and_synthetic_gate() -> None:
+    samples = [
+        {
+            "sample_id": "s1",
+            "condition": "center",
+            "repeat_group": "rep_center",
+            "measured_mm": 25.1,
+            "ground_truth_caliper_mm": 25.0,
+            "uncertainty_mm": 0.15,
+        },
+        {
+            "sample_id": "s2",
+            "condition": "center",
+            "repeat_group": "rep_center",
+            "measured_mm": 25.0,
+            "ground_truth_caliper_mm": 25.0,
+            "uncertainty_mm": 0.15,
+        },
+        {
+            "sample_id": "s3",
+            "condition": "edge",
+            "measured_mm": 19.8,
+            "ground_truth_caliper_mm": 20.0,
+            "uncertainty_mm": 0.25,
+        },
+        {
+            "sample_id": "s4",
+            "condition": "out_of_plane",
+            "invalid_calibration_expected": True,
+            "invalid_calibration_rejected": True,
+        },
+    ]
+
+    syn_report = compute_physical_caliper_benchmark(samples, synthetic_only=True)
+    assert syn_report["valid_measurement_count"] == 3
+    assert syn_report["invalid_calibration_rejection_rate"] == 1.0
+    assert syn_report["repeatability_sd_mm"] is not None
+    assert syn_report["within_tolerance"] is True
+    assert syn_report["qualifies_p34_physical_gate"] is False
+
+    real_report = compute_physical_caliper_benchmark(samples, synthetic_only=False)
+    assert real_report["qualifies_p34_physical_gate"] is True
+    assert "center" in real_report["by_condition"]

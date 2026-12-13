@@ -38,7 +38,7 @@
 
 ## 3. Executed Verification Commands & Observed Results
 
-- `pnpm format:check && just check && just security-full`: **PASS**
+- `pnpm format:check && just check && just security-full`: **PASS** (verified on `df8a7e2` and follow-up test/format stabilization commit `5fc4a50`; remote GitHub Actions CI run [`49105589379`](https://github.com/rik9922/Game_Changer/actions/runs/49105589379) passed both `node-and-postgres` in `3m5s` and `python-and-security` in `1m0s`)
   - `biome format .` & `biome check .`: `222` files checked, `0` issues.
   - `pnpm -r build` & `pnpm -r typecheck`: clean (`packages/api-contracts`, `apps/api`, `apps/web`).
   - `packages/api-contracts test`: `1` file, `21` tests passed.

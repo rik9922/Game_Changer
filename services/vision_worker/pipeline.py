@@ -9,6 +9,10 @@ from typing import Any
 import cv2
 import numpy as np
 
+from vision_worker.calibration import (
+    measure_planar_distance,
+    validate_runtime_calibration_payload,
+)
 from vision_worker.contracts import (
     AnalysisResultEnvelope,
     JobInputManifestItem,
@@ -503,25 +507,37 @@ def _handle_postprocess_metrology(
     ctx: PipelineContext, state: PipelineState, stage: TaskPackPipelineStage
 ) -> dict[str, Any]:
     del stage
-    cal = ctx.parameters.get("calibration")
-    scale_mm_per_px: float | None = None
-    if isinstance(cal, dict):
-        raw_scale = cal.get("scale_mm_per_px") or cal.get("mm_per_pixel")
-        if isinstance(raw_scale, (int, float)) and raw_scale > 0:
-            scale_mm_per_px = float(raw_scale)
+    raw_cal = ctx.parameters.get("calibration")
+    ok, refusal_reason, cal_cfg = validate_runtime_calibration_payload(
+        raw_cal if isinstance(raw_cal, dict) else None
+    )
 
-    if scale_mm_per_px is None:
+    if not ok or cal_cfg is None:
         state.coordinate_space = "pixel"
         msg = (
-            "No active planar calibration profile provided; outputs remain in "
-            "uncalibrated pixel units."
+            "Client-supplied scale refused without verified calibration_profile_id; "
+            "outputs remain in uncalibrated pixel units."
+            if raw_cal is not None
+            else (
+                "No active planar calibration profile provided; outputs remain in "
+                "uncalibrated pixel units."
+            )
         )
         if msg not in state.limitations:
             state.limitations.append(msg)
+        if raw_cal is not None and refusal_reason:
+            state.quality_flags.append(f"calibration_refused:{refusal_reason}")
         out = {
             "coordinate_space": "pixel",
             "calibrated": False,
+            "physical_units_refused": raw_cal is not None,
+            "reason": refusal_reason or "uncalibrated",
             "scale_mm_per_px": None,
+            "calibration_provenance": {
+                "measurement_coordinate_system": "pixel_space",
+                "calibration_profile_id": None,
+                "unsupported_coordinate_systems": ["reconstructed_3d"],
+            },
         }
         state.stage_outputs["postprocess_metrology"] = out
         return out
@@ -530,21 +546,55 @@ def _handle_postprocess_metrology(
     scaled_boxes: list[dict[str, Any]] = []
     for det in state.detections:
         bbox = det.get("bbox", {})
+        x_px = float(bbox.get("x", 0.0))
+        y_px = float(bbox.get("y", 0.0))
         w_px = float(bbox.get("width", 0.0))
         h_px = float(bbox.get("height", 0.0))
-        scaled_boxes.append(
-            {
-                "id": det.get("id"),
-                "width_mm": round(w_px * scale_mm_per_px, 4),
-                "height_mm": round(h_px * scale_mm_per_px, 4),
-                "area_mm2": round((w_px * scale_mm_per_px) * (h_px * scale_mm_per_px), 4),
-            }
+        width_meas = measure_planar_distance(
+            (x_px, y_px),
+            (x_px + w_px, y_px),
+            calibration=cal_cfg,
         )
+        height_meas = measure_planar_distance(
+            (x_px, y_px),
+            (x_px, y_px + h_px),
+            calibration=cal_cfg,
+        )
+        if (
+            width_meas["coordinate_space"] == "planar_mm"
+            and height_meas["coordinate_space"] == "planar_mm"
+        ):
+            w_mm = float(width_meas["value"])
+            h_mm = float(height_meas["value"])
+            scaled_boxes.append(
+                {
+                    "id": det.get("id"),
+                    "width_mm": round(w_mm, 4),
+                    "height_mm": round(h_mm, 4),
+                    "area_mm2": round(w_mm * h_mm, 4),
+                    "width_uncertainty_mm": width_meas["uncertainty"]["abs_uncertainty"],
+                    "height_uncertainty_mm": height_meas["uncertainty"]["abs_uncertainty"],
+                }
+            )
+    ppm = cal_cfg.get("pixels_per_mm")
+    scale_mm_per_px = (
+        round(1.0 / float(ppm), 6) if isinstance(ppm, (int, float)) and ppm > 0 else None
+    )
     out = {
         "coordinate_space": "planar_mm",
         "calibrated": True,
         "scale_mm_per_px": scale_mm_per_px,
+        "calibration_profile_id": cal_cfg.get("calibration_profile_id"),
         "scaled_detections": scaled_boxes,
+        "calibration_provenance": {
+            "measurement_coordinate_system": "calibrated_planar",
+            "calibration_profile_id": cal_cfg.get("calibration_profile_id"),
+            "calibration_version": cal_cfg.get("calibration_version"),
+            "method": cal_cfg.get("method"),
+            "intrinsics_undistortion_applied": isinstance(cal_cfg.get("camera_matrix"), list)
+            and isinstance(cal_cfg.get("dist_coeffs"), list),
+            "unsupported_coordinate_systems": ["reconstructed_3d"],
+        },
     }
     state.stage_outputs["postprocess_metrology"] = out
     return out

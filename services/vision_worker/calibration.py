@@ -309,6 +309,44 @@ def _apply_homography(
     return (x, y)
 
 
+def validate_runtime_calibration_payload(
+    calibration: dict[str, Any] | None,
+) -> tuple[bool, str | None, dict[str, Any] | None]:
+    """Ensure planar physical scaling only uses verified server calibration profiles."""
+    if not isinstance(calibration, dict):
+        return False, "missing_calibration", None
+    if calibration.get("out_of_plane") is True:
+        return False, "out_of_plane_unsupported", None
+    if calibration.get("calibration_verified_server") is False:
+        return False, "unverified_client_scale_refused", None
+
+    cal_id = calibration.get("calibration_profile_id")
+    if not isinstance(cal_id, str) or not cal_id.strip():
+        return False, "missing_calibration_profile_id", None
+
+    status = calibration.get("status")
+    if isinstance(status, str) and status in ("revoked", "superseded", "invalid", "expired"):
+        return False, f"calibration_{status}", None
+
+    drift = calibration.get("drift_assessment")
+    if isinstance(drift, dict) and drift.get("drift_status") == "expired":
+        return False, "calibration_expired", None
+
+    normalized = dict(calibration)
+    if "pixels_per_mm" not in normalized and "homography_px_to_mm" not in normalized:
+        raw_scale = normalized.get("scale_mm_per_px") or normalized.get("mm_per_pixel")
+        if isinstance(raw_scale, (int, float)) and float(raw_scale) > 0:
+            normalized["pixels_per_mm"] = 1.0 / float(raw_scale)
+
+    has_homography = isinstance(normalized.get("homography_px_to_mm"), list)
+    ppm = normalized.get("pixels_per_mm")
+    has_ppm = isinstance(ppm, (int, float)) and float(ppm) > 0
+    if not has_homography and not has_ppm:
+        return False, "intrinsics_only_no_planar_scale", None
+
+    return True, None, normalized
+
+
 def _prepare_points_mm(
     points_px: list[tuple[float, float]],
     calibration: dict[str, Any] | None,

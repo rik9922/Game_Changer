@@ -13,6 +13,8 @@ import {
   MeasurementListResponseSchema,
   MeasurementSchema,
   type MeasurementValidity,
+  PhysicalCalibrationBenchmarkReportSchema,
+  PhysicalCalibrationBenchmarkRequestSchema,
   type WorkspaceRole
 } from '@camera-intel/api-contracts';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
@@ -25,11 +27,14 @@ import {
   analysisResults,
   auditEvents,
   calibrationProfiles,
+  captureSessions,
   devices,
   measurements,
   mediaAssets,
   memberships,
-  projects
+  projects,
+  qualityAssessments,
+  reviewRecords
 } from '../../db/schema.js';
 import { getAuthContext } from '../auth/auth.plugin.js';
 import type { QualityService } from '../quality/quality.service.js';
@@ -39,6 +44,8 @@ import {
   CalibrationValidationError,
   assessCalibrationProfileDrift,
   computeServerMeasurement,
+  evaluatePhysicalCalibrationBenchmark,
+  extractNormalizedImageSize,
   validateAndNormalizeCalibrationParameters
 } from './calibration.math.js';
 
@@ -181,7 +188,8 @@ export const calibrationRoutes: FastifyPluginAsync<CalibrationRoutesOptions> = a
         normalized = validateAndNormalizeCalibrationParameters(
           request.body.method,
           request.body.parameters,
-          request.body.uncertainty
+          request.body.uncertainty,
+          request.body.reference_target
         );
       } catch (err) {
         if (err instanceof CalibrationValidationError) {
@@ -431,6 +439,9 @@ export const calibrationRoutes: FastifyPluginAsync<CalibrationRoutesOptions> = a
 
       let imageWidthPx: number | null = null;
       let imageHeightPx: number | null = null;
+      let assetDeviceId: string | null = null;
+      let qualityVerdict: 'pass' | 'warn' | 'fail' | null = null;
+      let reviewStatus: string | null = null;
 
       if (request.body.media_asset_id) {
         const assetRows = await opts.db
@@ -449,6 +460,31 @@ export const calibrationRoutes: FastifyPluginAsync<CalibrationRoutesOptions> = a
         }
         imageWidthPx = asset.width;
         imageHeightPx = asset.height;
+
+        if (asset.captureSessionId) {
+          const sessionRows = await opts.db
+            .select({ deviceId: captureSessions.deviceId })
+            .from(captureSessions)
+            .where(eq(captureSessions.id, asset.captureSessionId))
+            .limit(1);
+          assetDeviceId = sessionRows[0]?.deviceId ?? null;
+        }
+
+        const qaRows = await opts.db
+          .select({ verdict: qualityAssessments.verdict })
+          .from(qualityAssessments)
+          .where(
+            and(
+              eq(qualityAssessments.assetId, asset.id),
+              eq(qualityAssessments.projectId, project.id)
+            )
+          )
+          .orderBy(desc(qualityAssessments.createdAt))
+          .limit(1);
+        const rawVerdict = qaRows[0]?.verdict;
+        if (rawVerdict === 'pass' || rawVerdict === 'warn' || rawVerdict === 'fail') {
+          qualityVerdict = rawVerdict;
+        }
       }
 
       if (request.body.result_id) {
@@ -465,9 +501,18 @@ export const calibrationRoutes: FastifyPluginAsync<CalibrationRoutesOptions> = a
         if (!resultRows[0]) {
           throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Analysis result not found in project');
         }
+
+        const revRows = await opts.db
+          .select({ decision: reviewRecords.decision })
+          .from(reviewRecords)
+          .where(eq(reviewRecords.resultId, resultRows[0].id))
+          .orderBy(desc(reviewRecords.revision))
+          .limit(1);
+        reviewStatus = revRows[0]?.decision ?? 'pending_review';
       }
 
       let selectedProfile: typeof calibrationProfiles.$inferSelect | null = null;
+      let selectedDriftAssessment: ReturnType<typeof assessCalibrationProfileDrift> | null = null;
       if (request.body.calibration_profile_id) {
         const profileRows = await opts.db
           .select()
@@ -495,7 +540,33 @@ export const calibrationRoutes: FastifyPluginAsync<CalibrationRoutesOptions> = a
             `Calibration profile '${profile.id}' is ${isExpired ? 'expired' : profile.status} and cannot produce official physical measurements`
           );
         }
+        if (profile.deviceId && assetDeviceId && profile.deviceId !== assetDeviceId) {
+          throw new AppError(
+            422,
+            'INVALID_CALIBRATION',
+            `Calibration profile '${profile.id}' targets device '${profile.deviceId}', which does not match evidence device '${assetDeviceId}'`
+          );
+        }
+        let profileImageSize: { width: number; height: number } | null = null;
+        try {
+          profileImageSize = extractNormalizedImageSize(profile.parametersJson);
+        } catch {
+          profileImageSize = null;
+        }
+        if (
+          profileImageSize &&
+          imageWidthPx &&
+          imageHeightPx &&
+          (profileImageSize.width !== imageWidthPx || profileImageSize.height !== imageHeightPx)
+        ) {
+          throw new AppError(
+            422,
+            'INVALID_CALIBRATION',
+            `Calibration profile '${profile.id}' expects ${profileImageSize.width}x${profileImageSize.height}, which does not match asset dimensions ${imageWidthPx}x${imageHeightPx}`
+          );
+        }
         selectedProfile = profile;
+        selectedDriftAssessment = assessCalibrationProfileDrift(profile);
         if (opts.qualityService) {
           await opts.qualityService.assertQuantitativeMeasurementAllowed(opts.db, {
             derivativeId: request.body.derivative_id,
@@ -527,7 +598,13 @@ export const calibrationRoutes: FastifyPluginAsync<CalibrationRoutesOptions> = a
           coplanarVerified: request.body.coplanar_verified ?? false,
           pixelLocalizationSigmaPx: request.body.pixel_localization_sigma_px ?? 0.5,
           imageWidthPx,
-          imageHeightPx
+          imageHeightPx,
+          workingDistanceMm: request.body.working_distance_mm ?? null,
+          viewingAngleDeg: request.body.viewing_angle_deg ?? null,
+          qualityVerdict,
+          driftAssessment: selectedDriftAssessment,
+          assetDeviceId,
+          reviewStatus
         });
       } catch (err) {
         if (err instanceof CalibrationValidationError) {
@@ -619,6 +696,82 @@ export const calibrationRoutes: FastifyPluginAsync<CalibrationRoutesOptions> = a
         .orderBy(desc(measurements.createdAt));
 
       return { measurements: rows.map(serializeMeasurement) };
+    }
+  );
+
+  app.post(
+    '/api/v1/projects/:projectId/calibration-benchmark',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        params: Type.Object({ projectId: Type.String() }),
+        body: PhysicalCalibrationBenchmarkRequestSchema,
+        response: {
+          200: PhysicalCalibrationBenchmarkReportSchema,
+          400: ErrorEnvelopeSchema,
+          401: ErrorEnvelopeSchema,
+          403: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { project, role } = await requireProjectMembership(
+        opts.db,
+        request.params.projectId,
+        auth.user.id
+      );
+      if (!canCreateProject(role)) {
+        throw new AppError(403, 'FORBIDDEN', 'Role cannot execute calibration benchmark');
+      }
+
+      if (request.body.calibration_profile_id) {
+        const rows = await opts.db
+          .select({ id: calibrationProfiles.id })
+          .from(calibrationProfiles)
+          .where(
+            and(
+              eq(calibrationProfiles.id, request.body.calibration_profile_id),
+              eq(calibrationProfiles.workspaceId, project.workspaceId)
+            )
+          )
+          .limit(1);
+        if (!rows[0]) {
+          throw new AppError(
+            404,
+            'RESOURCE_NOT_FOUND',
+            'Calibration profile not found in workspace'
+          );
+        }
+      }
+
+      const report = evaluatePhysicalCalibrationBenchmark({
+        project_id: project.id,
+        calibration_profile_id: request.body.calibration_profile_id ?? null,
+        synthetic_only: request.body.synthetic_only,
+        tolerance_abs_mm: request.body.tolerance_abs_mm,
+        tolerance_rel_pct: request.body.tolerance_rel_pct,
+        samples: request.body.samples
+      });
+
+      await opts.db.insert(auditEvents).values({
+        id: `aud_${crypto.randomUUID()}`,
+        workspaceId: project.workspaceId,
+        actorUserId: auth.user.id,
+        action: 'calibration.benchmark.evaluated',
+        resourceType: 'project',
+        resourceId: project.id,
+        detailsJson: {
+          calibration_profile_id: report.calibration_profile_id,
+          synthetic_only: report.synthetic_only,
+          qualifies_p34_physical_gate: report.qualifies_p34_physical_gate,
+          classification: report.classification,
+          sample_count: report.sample_count
+        }
+      });
+
+      return report;
     }
   );
 };

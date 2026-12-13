@@ -59,6 +59,7 @@ import {
   HealthReadyResponseSchema,
   JobEventListResponseSchema,
   LoginRequestSchema,
+  MeasurementCoordinateSystemSchema,
   MeasurementListResponseSchema,
   MeasurementSchema,
   MediaAssetListResponseSchema,
@@ -77,6 +78,8 @@ import {
   OpenCvGrabCutAssistResponseSchema,
   PairingSessionResponseSchema,
   PatchAnnotationRequestSchema,
+  PhysicalCalibrationBenchmarkReportSchema,
+  PhysicalCalibrationBenchmarkRequestSchema,
   PilotDatasetReadinessReportSchema,
   QualityAssessmentSchema,
   QualityProfileSchema,
@@ -2017,6 +2020,69 @@ describe('api-contracts TypeBox schemas', () => {
         ],
         incomplete_asset_ids: [],
         external_dependency_note: 'BLOCKED_BY_EXTERNAL_INPUT'
+      })
+    ).toBe(true);
+  });
+
+  it('validates P34 measurement coordinate systems and physical calibration benchmark contracts', () => {
+    expect(Value.Check(MeasurementCoordinateSystemSchema, 'pixel_space')).toBe(true);
+    expect(Value.Check(MeasurementCoordinateSystemSchema, 'planar_2d')).toBe(true);
+    expect(Value.Check(MeasurementCoordinateSystemSchema, 'calibrated_planar')).toBe(true);
+    expect(Value.Check(MeasurementCoordinateSystemSchema, 'reconstructed_3d')).toBe(true);
+
+    expect(
+      Value.Check(PhysicalCalibrationBenchmarkRequestSchema, {
+        calibration_profile_id: 'cal_1',
+        synthetic_only: true,
+        tolerance_abs_mm: 0.5,
+        tolerance_rel_pct: 3.0,
+        samples: [
+          {
+            sample_id: 'cal-center-01',
+            condition: 'center',
+            repeat_group: 'center-group-a',
+            measured_mm: 25.04,
+            ground_truth_caliper_mm: 25.0,
+            uncertainty_mm: 0.12
+          }
+        ]
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(PhysicalCalibrationBenchmarkReportSchema, {
+        benchmark_version: 'p34.calibration_benchmark.v1',
+        project_id: 'prj_1',
+        calibration_profile_id: 'cal_1',
+        sample_count: 1,
+        valid_measurement_count: 1,
+        invalid_calibration_cases: 0,
+        invalid_calibration_rejected_count: 0,
+        invalid_calibration_rejection_rate: null,
+        mae_mm: 0.04,
+        rmse_mm: 0.04,
+        relative_error_pct: 0.16,
+        max_abs_error_mm: 0.04,
+        repeatability_sd_mm: null,
+        within_2sigma_rate: 1.0,
+        tolerance_abs_mm: 0.5,
+        tolerance_rel_pct: 3.0,
+        within_tolerance: true,
+        synthetic_only: true,
+        qualifies_p34_physical_gate: false,
+        classification: 'SYNTHETIC_DEBUG_ONLY',
+        by_condition: {
+          center: {
+            sample_count: 1,
+            valid_measurement_count: 1,
+            mae_mm: 0.04,
+            rmse_mm: 0.04,
+            relative_error_pct: 0.16,
+            max_abs_error_mm: 0.04,
+            within_2sigma_rate: 1.0
+          }
+        },
+        notes: ['Synthetic debug only']
       })
     ).toBe(true);
   });

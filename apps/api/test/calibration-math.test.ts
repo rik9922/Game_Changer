@@ -7,6 +7,7 @@ import {
   computePixelDistance,
   computePolygonArea,
   computeServerMeasurement,
+  evaluatePhysicalCalibrationBenchmark,
   solvePlanarHomographyPxToMm,
   undistortPointPx,
   validateAndNormalizeCalibrationParameters
@@ -263,5 +264,117 @@ describe('P09 calibration math engine', () => {
     );
     expect(expired.drift_status).toBe('expired');
     expect(expired.recalibration_recommended).toBe(true);
+  });
+
+  it('rejects negative reference targets, inflates sigma on failed capture quality, and computes P34 benchmark metrics', () => {
+    expect(() =>
+      validateAndNormalizeCalibrationParameters(
+        'charuco',
+        {
+          camera_matrix: [
+            [800, 0, 640],
+            [0, 800, 360],
+            [0, 0, 1]
+          ],
+          dist_coeffs: [0, 0, 0, 0],
+          reprojection_error_px: 0.25
+        },
+        {},
+        { square_size_mm: -10 }
+      )
+    ).toThrow(CalibrationValidationError);
+
+    const passMeas = computeServerMeasurement({
+      measurementKind: 'distance',
+      pointsPx: [
+        { x: 100, y: 100 },
+        { x: 200, y: 100 }
+      ],
+      calibrationProfile: {
+        id: 'cal_q',
+        version: 1,
+        method: 'reference_scale',
+        deviceId: 'dev_1',
+        cameraModel: 'pinhole',
+        cameraMode: '1080p',
+        parameters: { pixels_per_mm: 10 },
+        referenceTarget: { known_length_mm: 10 },
+        uncertainty: { scale_relative_uncertainty: 0.005 }
+      },
+      outOfPlane: false,
+      coplanarVerified: true,
+      pixelLocalizationSigmaPx: 0.5,
+      workingDistanceMm: 300,
+      viewingAngleDeg: 0,
+      qualityVerdict: 'pass',
+      reviewStatus: 'approved'
+    });
+
+    const failMeas = computeServerMeasurement({
+      measurementKind: 'distance',
+      pointsPx: [
+        { x: 100, y: 100 },
+        { x: 200, y: 100 }
+      ],
+      calibrationProfile: {
+        id: 'cal_q',
+        version: 1,
+        method: 'reference_scale',
+        deviceId: 'dev_1',
+        cameraModel: 'pinhole',
+        cameraMode: '1080p',
+        parameters: { pixels_per_mm: 10 },
+        referenceTarget: { known_length_mm: 10 },
+        uncertainty: { scale_relative_uncertainty: 0.005 }
+      },
+      outOfPlane: false,
+      coplanarVerified: true,
+      pixelLocalizationSigmaPx: 0.5,
+      qualityVerdict: 'fail',
+      reviewStatus: 'pending_review'
+    });
+
+    expect(failMeas.uncertainty.quality_inflation_factor).toBe(2);
+    expect(Number(failMeas.uncertainty.abs_uncertainty)).toBeGreaterThan(
+      Number(passMeas.uncertainty.abs_uncertainty)
+    );
+    expect(failMeas.provenance.measurement_coordinate_system).toBe('calibrated_planar');
+    expect(failMeas.provenance.quality_flags).toContain('capture_quality_failed');
+    expect(passMeas.provenance.review_status).toBe('approved');
+
+    const bench = evaluatePhysicalCalibrationBenchmark({
+      project_id: 'prj_1',
+      calibration_profile_id: 'cal_q',
+      synthetic_only: true,
+      samples: [
+        {
+          sample_id: 'c1',
+          condition: 'center',
+          repeat_group: 'g1',
+          measured_mm: 10.05,
+          ground_truth_caliper_mm: 10,
+          uncertainty_mm: 0.1
+        },
+        {
+          sample_id: 'c2',
+          condition: 'center',
+          repeat_group: 'g1',
+          measured_mm: 10.0,
+          ground_truth_caliper_mm: 10,
+          uncertainty_mm: 0.1
+        },
+        {
+          sample_id: 'oop1',
+          condition: 'out_of_plane',
+          invalid_calibration_expected: true,
+          invalid_calibration_rejected: true
+        }
+      ]
+    });
+    expect(bench.within_tolerance).toBe(true);
+    expect(bench.qualifies_p34_physical_gate).toBe(false);
+    expect(bench.classification).toBe('SYNTHETIC_DEBUG_ONLY');
+    expect(bench.invalid_calibration_rejection_rate).toBe(1);
+    expect(bench.repeatability_sd_mm).toBeGreaterThan(0);
   });
 });

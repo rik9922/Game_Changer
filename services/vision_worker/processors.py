@@ -15,6 +15,7 @@ from vision_worker.calibration import (
     calibrate_charuco,
     calibrate_checkerboard,
     measure_planar_distance,
+    validate_runtime_calibration_payload,
 )
 from vision_worker.contracts import (
     AnalysisResultEnvelope,
@@ -184,10 +185,17 @@ def run_baseline_inspection(
     raw_min_area = parameters.get("minimum_object_area_px", 16)
     min_area_px = max(1, int(raw_min_area)) if isinstance(raw_min_area, (int, float)) else 16
     raw_calibration = parameters.get("calibration")
-    calibration_cfg = raw_calibration if isinstance(raw_calibration, dict) else None
+    has_planar_calibration, cal_refusal_reason, valid_calibration_cfg = (
+        validate_runtime_calibration_payload(
+            raw_calibration if isinstance(raw_calibration, dict) else None
+        )
+    )
+    calibration_cfg = valid_calibration_cfg if has_planar_calibration else None
 
     per_image_results: list[dict[str, Any]] = []
     all_flags: set[str] = set()
+    if raw_calibration is not None and not has_planar_calibration and cal_refusal_reason:
+        all_flags.add(f"calibration_refused:{cal_refusal_reason}")
     total = len(inputs)
 
     for idx, (manifest, raw_bytes) in enumerate(inputs):
@@ -217,9 +225,6 @@ def run_baseline_inspection(
     total_regions = sum(int(item["detected_region_count"]) for item in per_image_results)
     total_area_px = sum(int(item["foreground_area_px"]) for item in per_image_results)
 
-    has_planar_calibration = calibration_cfg is not None and (
-        "homography_px_to_mm" in calibration_cfg or "pixels_per_mm" in calibration_cfg
-    )
     coordinate_space = "planar_mm" if has_planar_calibration else "pixel"
     limitations = (
         [

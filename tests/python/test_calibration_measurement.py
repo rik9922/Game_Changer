@@ -319,3 +319,34 @@ def test_worker_calibration_check_and_calibrated_baseline_inspection() -> None:
     assert cal_base.payload["coordinate_space"] == "planar_mm"
     region0 = cal_base.payload["items"][0]["regions"][0]
     assert abs(region0["bbox_mm"]["width_mm"] - 10.1) < 0.5
+
+    # Raw scale without calibration_profile_id must be refused and kept in pixel space
+    raw_base = dispatch_task_pack(
+        "baseline-inspection",
+        "0.1.0",
+        [(manifest_b, raw_b)],
+        {"calibration": {"pixels_per_mm": 10.0}},
+        max_pixels=25_000_000,
+        worker_id="py-cal-test",
+    )
+    assert raw_base.payload["coordinate_space"] == "pixel"
+    assert "calibration_refused:missing_calibration_profile_id" in raw_base.quality["flags"]
+    assert "bbox_mm" not in raw_base.payload["items"][0]["regions"][0]
+
+    # Expired calibration profile must also be refused
+    expired_base = dispatch_task_pack(
+        "baseline-inspection",
+        "0.1.0",
+        [(manifest_b, raw_b)],
+        {
+            "calibration": {
+                "calibration_profile_id": "cal_expired",
+                "pixels_per_mm": 10.0,
+                "drift_assessment": {"drift_status": "expired"},
+            }
+        },
+        max_pixels=25_000_000,
+        worker_id="py-cal-test",
+    )
+    assert expired_base.payload["coordinate_space"] == "pixel"
+    assert "calibration_refused:calibration_expired" in expired_base.quality["flags"]

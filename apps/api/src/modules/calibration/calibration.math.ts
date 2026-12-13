@@ -1,6 +1,7 @@
 import type {
   CalibrationMethod,
   CoordinateSpace,
+  MeasurementCoordinateSystem,
   MeasurementKind,
   MeasurementValidity,
   Point2D
@@ -295,16 +296,84 @@ function parseCorrespondences(raw: unknown): PointCorrespondence[] {
   });
 }
 
+export function validateReferenceTargetSanity(referenceTarget: Record<string, unknown>): void {
+  const positiveNumericKeys = [
+    'square_size_mm',
+    'marker_size_mm',
+    'known_length_mm',
+    'width_mm',
+    'height_mm',
+    'working_distance_mm'
+  ];
+  for (const key of positiveNumericKeys) {
+    const val = referenceTarget[key];
+    if (val !== undefined && (!isFiniteNumber(val) || val <= 0)) {
+      throw new CalibrationValidationError(
+        `reference_target.${key} must be a positive finite number`
+      );
+    }
+  }
+  const boardDimensionKeys = ['cols', 'board_cols', 'rows', 'board_rows'];
+  for (const key of boardDimensionKeys) {
+    const val = referenceTarget[key];
+    if (val !== undefined && (!isFiniteNumber(val) || !Number.isInteger(val) || val < 2)) {
+      throw new CalibrationValidationError(`reference_target.${key} must be an integer >= 2`);
+    }
+  }
+}
+
+export function extractNormalizedImageSize(
+  params: Record<string, unknown>
+): { width: number; height: number } | null {
+  const raw = params.image_size;
+  if (raw === undefined || raw === null) {
+    return null;
+  }
+  if (Array.isArray(raw)) {
+    if (
+      raw.length !== 2 ||
+      !isFiniteNumber(raw[0]) ||
+      !isFiniteNumber(raw[1]) ||
+      raw[0] <= 0 ||
+      raw[1] <= 0
+    ) {
+      throw new CalibrationValidationError('image_size array must be [width, height] > 0');
+    }
+    return { width: Math.round(raw[0]), height: Math.round(raw[1]) };
+  }
+  if (typeof raw === 'object' && !Array.isArray(raw)) {
+    const obj = raw as Record<string, unknown>;
+    if (
+      !isFiniteNumber(obj.width) ||
+      !isFiniteNumber(obj.height) ||
+      obj.width <= 0 ||
+      obj.height <= 0
+    ) {
+      throw new CalibrationValidationError('image_size must contain positive width and height');
+    }
+    return { width: Math.round(obj.width), height: Math.round(obj.height) };
+  }
+  throw new CalibrationValidationError('image_size must be { width, height } or [width, height]');
+}
+
 export function validateAndNormalizeCalibrationParameters(
   method: CalibrationMethod,
   rawParams: Record<string, unknown>,
-  rawUncertainty: Record<string, unknown> = {}
+  rawUncertainty: Record<string, unknown> = {},
+  rawReferenceTarget?: Record<string, unknown>
 ): {
   parameters: Record<string, unknown>;
   uncertainty: Record<string, unknown>;
 } {
+  if (rawReferenceTarget) {
+    validateReferenceTargetSanity(rawReferenceTarget);
+  }
   const params: Record<string, unknown> = { ...rawParams };
   const uncertainty: Record<string, unknown> = { ...rawUncertainty };
+  const normalizedImageSize = extractNormalizedImageSize(params);
+  if (normalizedImageSize) {
+    params.image_size = normalizedImageSize;
+  }
 
   const maybeResolveScale = (): number | null => {
     if (params.pixels_per_mm !== undefined) {
@@ -518,6 +587,13 @@ export interface ComputeMeasurementInput {
   pixelLocalizationSigmaPx: number;
   imageWidthPx?: number | null;
   imageHeightPx?: number | null;
+  workingDistanceMm?: number | null;
+  viewingAngleDeg?: number | null;
+  qualityVerdict?: 'pass' | 'warn' | 'fail' | null;
+  qualityFlags?: string[];
+  driftAssessment?: CalibrationDriftAssessmentResult | null;
+  assetDeviceId?: string | null;
+  reviewStatus?: string | null;
 }
 
 export interface ComputedMeasurementResult {
@@ -536,7 +612,67 @@ export function computeServerMeasurement(
   input: ComputeMeasurementInput
 ): ComputedMeasurementResult {
   const { measurementKind, pointsPx, calibrationProfile, outOfPlane, coplanarVerified } = input;
-  const sigmaPx = input.pixelLocalizationSigmaPx;
+  const qualityInflationFactor = input.qualityVerdict === 'fail' ? 2.0 : 1.0;
+  const sigmaPx = Number((input.pixelLocalizationSigmaPx * qualityInflationFactor).toFixed(4));
+  const collectedQualityFlags = new Set<string>(input.qualityFlags ?? []);
+  if (input.qualityVerdict === 'fail') {
+    collectedQualityFlags.add('capture_quality_failed');
+  } else if (input.qualityVerdict === 'warn') {
+    collectedQualityFlags.add('capture_quality_warn');
+  }
+  const extraQualityWarnings: string[] = [];
+  if (input.qualityVerdict === 'fail') {
+    extraQualityWarnings.push(
+      'Capture quality assessment failed; localization uncertainty inflated 2.0x and human review is required.'
+    );
+  } else if (input.qualityVerdict === 'warn') {
+    extraQualityWarnings.push(
+      'Capture quality warning recorded on linked asset; verify target sharpness and lighting.'
+    );
+  }
+  if (input.driftAssessment && input.driftAssessment.drift_status !== 'healthy') {
+    collectedQualityFlags.add(`calibration_${input.driftAssessment.drift_status}`);
+    extraQualityWarnings.push(...input.driftAssessment.alerts);
+  }
+  const imageSizePayload =
+    input.imageWidthPx && input.imageHeightPx
+      ? { width: input.imageWidthPx, height: input.imageHeightPx }
+      : null;
+  const buildReviewAndGeometryMeta = (
+    coordSystem: MeasurementCoordinateSystem,
+    hasIntrinsicsApplied: boolean
+  ) => ({
+    measurement_coordinate_system: coordSystem,
+    camera_identity: {
+      calibration_device_id: calibrationProfile?.deviceId ?? null,
+      asset_device_id: input.assetDeviceId ?? null,
+      camera_model: calibrationProfile?.cameraModel ?? null,
+      camera_mode: calibrationProfile?.cameraMode ?? null,
+      image_size: imageSizePayload
+    },
+    capture_geometry: {
+      coplanar_verified: coplanarVerified,
+      out_of_plane: outOfPlane,
+      working_distance_mm: input.workingDistanceMm ?? null,
+      viewing_angle_deg: input.viewingAngleDeg ?? null,
+      intrinsics_undistortion_applied: hasIntrinsicsApplied
+    },
+    calibration_validity: calibrationProfile
+      ? {
+          status: input.driftAssessment?.drift_status === 'expired' ? 'expired' : 'active',
+          drift_status: input.driftAssessment?.drift_status ?? 'healthy',
+          recalibration_recommended: input.driftAssessment?.recalibration_recommended ?? false,
+          age_days: input.driftAssessment?.age_days ?? 0
+        }
+      : {
+          status: 'uncalibrated',
+          drift_status: 'healthy',
+          recalibration_recommended: false
+        },
+    quality_flags: Array.from(collectedQualityFlags),
+    review_status: input.reviewStatus ?? 'pending_review',
+    unsupported_coordinate_systems: ['reconstructed_3d']
+  });
 
   if (measurementKind === 'distance' && pointsPx.length !== 2) {
     throw new CalibrationValidationError('distance measurement requires exactly 2 points_px');
@@ -578,56 +714,70 @@ export function computeServerMeasurement(
 
   // Gate 1: Out-of-plane / parallax refusal
   if (outOfPlane) {
+    collectedQualityFlags.add('out_of_plane_parallax_unsupported');
+    const uncertaintyObj = {
+      pixel_localization_sigma_px: sigmaPx,
+      quality_inflation_factor: qualityInflationFactor,
+      abs_uncertainty:
+        measurementKind === 'distance' ? Number((Math.SQRT2 * sigmaPx).toFixed(4)) : null,
+      unit: pixelBaselineUnit
+    };
     return {
       value: Number(pixelBaselineValue.toFixed(4)),
       unit: pixelBaselineUnit,
       coordinateSpace: 'pixel',
       geometry: baseGeometry,
-      uncertainty: {
-        pixel_localization_sigma_px: sigmaPx,
-        abs_uncertainty:
-          measurementKind === 'distance' ? Number((Math.SQRT2 * sigmaPx).toFixed(4)) : null,
-        unit: pixelBaselineUnit
-      },
+      uncertainty: uncertaintyObj,
       provenance: {
         coordinate_space: 'pixel',
         calibration_profile_id: calibrationProfile?.id ?? null,
         physical_units_refused: true,
         reason: 'out_of_plane_parallax_unsupported',
+        estimated_uncertainty: uncertaintyObj,
         limitations: [
           ...baseLimitations,
           'Target marked out-of-plane; single-view perspective scale varies with Z depth.'
-        ]
+        ],
+        ...buildReviewAndGeometryMeta('pixel_space', false)
       },
       method: 'pixel_only',
       validityStatus: 'out_of_plane_unsupported',
       warnings: [
-        'Out-of-plane / 3D parallax measurement is unsupported from a single 2D camera view; physical units refused and pixel baseline returned.'
+        'Out-of-plane / 3D parallax measurement is unsupported from a single 2D camera view; physical units refused and pixel baseline returned.',
+        ...extraQualityWarnings
       ]
     };
   }
 
   // Gate 2: No calibration profile -> pixel-only fallback
   if (!calibrationProfile) {
+    collectedQualityFlags.add('uncalibrated_pixel_only');
+    const uncertaintyObj = {
+      pixel_localization_sigma_px: sigmaPx,
+      quality_inflation_factor: qualityInflationFactor,
+      abs_uncertainty:
+        measurementKind === 'distance' ? Number((Math.SQRT2 * sigmaPx).toFixed(4)) : null,
+      unit: pixelBaselineUnit
+    };
     return {
       value: Number(pixelBaselineValue.toFixed(4)),
       unit: pixelBaselineUnit,
       coordinateSpace: 'pixel',
       geometry: baseGeometry,
-      uncertainty: {
-        pixel_localization_sigma_px: sigmaPx,
-        abs_uncertainty:
-          measurementKind === 'distance' ? Number((Math.SQRT2 * sigmaPx).toFixed(4)) : null,
-        unit: pixelBaselineUnit
-      },
+      uncertainty: uncertaintyObj,
       provenance: {
         coordinate_space: 'pixel',
         calibration_profile_id: null,
-        limitations: baseLimitations
+        estimated_uncertainty: uncertaintyObj,
+        limitations: baseLimitations,
+        ...buildReviewAndGeometryMeta('pixel_space', false)
       },
       method: 'pixel_only',
       validityStatus: 'uncalibrated_pixel_only',
-      warnings: ['No active calibration profile supplied; reporting pixel-space measurement only.']
+      warnings: [
+        'No active calibration profile supplied; reporting pixel-space measurement only.',
+        ...extraQualityWarnings
+      ]
     };
   }
 
@@ -643,6 +793,12 @@ export function computeServerMeasurement(
   const hasPixelsPerMm = isFiniteNumber(params.pixels_per_mm) && params.pixels_per_mm > 0;
 
   if (!hasHomography && !hasPixelsPerMm) {
+    collectedQualityFlags.add('intrinsics_only_no_planar_scale');
+    const uncertaintyObj = {
+      pixel_localization_sigma_px: sigmaPx,
+      quality_inflation_factor: qualityInflationFactor,
+      unit: pixelBaselineUnit
+    };
     return {
       value: Number(pixelBaselineValue.toFixed(4)),
       unit: pixelBaselineUnit,
@@ -651,32 +807,36 @@ export function computeServerMeasurement(
         ...baseGeometry,
         undistorted_points_px: undistortedPoints
       },
-      uncertainty: {
-        pixel_localization_sigma_px: sigmaPx,
-        unit: pixelBaselineUnit
-      },
+      uncertainty: uncertaintyObj,
       provenance: {
         coordinate_space: 'pixel',
         calibration_profile_id: calibrationProfile.id,
         calibration_version: calibrationProfile.version,
         calibration_method: calibrationProfile.method,
-        limitations: baseLimitations
+        estimated_uncertainty: uncertaintyObj,
+        limitations: baseLimitations,
+        ...buildReviewAndGeometryMeta('pixel_space', hasIntrinsics)
       },
       method: calibrationProfile.method,
       validityStatus: 'uncalibrated_pixel_only',
       warnings: [
-        'Calibration profile contains camera intrinsics only without planar scale/homography; reporting pixel-space measurement only.'
+        'Calibration profile contains camera intrinsics only without planar scale/homography; reporting pixel-space measurement only.',
+        ...extraQualityWarnings
       ]
     };
   }
 
-  const warnings: string[] = [];
+  const warnings: string[] = [...extraQualityWarnings];
   let highTiltOrEdge = false;
 
   if (!coplanarVerified) {
+    collectedQualityFlags.add('coplanar_unverified');
     warnings.push(
       'Co-planarity with the calibration plane is an operator-verified precondition and was not explicitly confirmed.'
     );
+  }
+  if (!hasIntrinsics) {
+    collectedQualityFlags.add('no_lens_distortion_correction');
   }
 
   if (
@@ -692,6 +852,7 @@ export function computeServerMeasurement(
     )
   ) {
     highTiltOrEdge = true;
+    collectedQualityFlags.add('high_perspective_tilt_or_edge');
     warnings.push(
       'Measurement points fall near image edges without radial lens distortion correction.'
     );
@@ -712,6 +873,7 @@ export function computeServerMeasurement(
     const maxAnisotropy = Math.max(...samples.map((s) => s.anisotropy));
     if (maxAnisotropy > 2.5) {
       highTiltOrEdge = true;
+      collectedQualityFlags.add('high_perspective_tilt_or_edge');
       warnings.push(
         `High perspective tilt / foreshortening anisotropy (${maxAnisotropy.toFixed(2)}x) increases localization uncertainty.`
       );
@@ -760,6 +922,17 @@ export function computeServerMeasurement(
     relUncertaintyPct = physicalValue > 1e-9 ? (absUncertainty / physicalValue) * 100 : null;
   }
 
+  const uncertaintyObj = {
+    abs_uncertainty: Number(absUncertainty.toFixed(4)),
+    relative_uncertainty_pct:
+      relUncertaintyPct !== null ? Number(relUncertaintyPct.toFixed(3)) : null,
+    unit: physicalUnit,
+    pixel_localization_sigma_px: sigmaPx,
+    quality_inflation_factor: qualityInflationFactor,
+    scale_relative_uncertainty: scaleRelSigma,
+    homography_rms_residual_mm: homographyResidualMm
+  };
+
   return {
     value: Number(physicalValue.toFixed(4)),
     unit: physicalUnit,
@@ -775,15 +948,7 @@ export function computeServerMeasurement(
         y: Number(p.y.toFixed(3))
       }))
     },
-    uncertainty: {
-      abs_uncertainty: Number(absUncertainty.toFixed(4)),
-      relative_uncertainty_pct:
-        relUncertaintyPct !== null ? Number(relUncertaintyPct.toFixed(3)) : null,
-      unit: physicalUnit,
-      pixel_localization_sigma_px: sigmaPx,
-      scale_relative_uncertainty: scaleRelSigma,
-      homography_rms_residual_mm: homographyResidualMm
-    },
+    uncertainty: uncertaintyObj,
     provenance: {
       coordinate_space: 'planar_mm',
       calibration_profile_id: calibrationProfile.id,
@@ -795,7 +960,12 @@ export function computeServerMeasurement(
       reference_target: calibrationProfile.referenceTarget,
       coplanar_verified: coplanarVerified,
       intrinsics_undistortion_applied: hasIntrinsics,
-      limitations: baseLimitations
+      estimated_uncertainty: uncertaintyObj,
+      limitations: baseLimitations,
+      ...buildReviewAndGeometryMeta(
+        coplanarVerified || hasHomography ? 'calibrated_planar' : 'planar_2d',
+        hasIntrinsics
+      )
     },
     method: calibrationProfile.method,
     validityStatus: highTiltOrEdge ? 'warning_high_tilt_or_edge' : 'valid',
@@ -869,5 +1039,220 @@ export function assessCalibrationProfileDrift(
     recalibration_recommended: profile.status === 'active' && driftStatus !== 'healthy',
     age_days: ageDays,
     alerts
+  };
+}
+
+export interface PhysicalBenchmarkSampleInputLike {
+  sample_id: string;
+  condition: string;
+  repeat_group?: string | undefined;
+  measured_mm?: number | null | undefined;
+  ground_truth_caliper_mm?: number | null | undefined;
+  uncertainty_mm?: number | null | undefined;
+  invalid_calibration_expected?: boolean | undefined;
+  invalid_calibration_rejected?: boolean | undefined;
+}
+
+export function evaluatePhysicalCalibrationBenchmark(input: {
+  project_id: string;
+  calibration_profile_id?: string | null;
+  synthetic_only: boolean;
+  tolerance_abs_mm?: number;
+  tolerance_rel_pct?: number;
+  samples: PhysicalBenchmarkSampleInputLike[];
+}) {
+  const tolAbsMm = input.tolerance_abs_mm ?? 0.5;
+  const tolRelPct = input.tolerance_rel_pct ?? 3.0;
+
+  let invalidCases = 0;
+  let invalidRejected = 0;
+  const absErrors: number[] = [];
+  const relErrorPcts: number[] = [];
+  const coverageFlags: boolean[] = [];
+  const repeatGroups = new Map<string, number[]>();
+  const conditionBuckets = new Map<
+    string,
+    {
+      sampleCount: number;
+      absErrors: number[];
+      relPcts: number[];
+      coverageFlags: boolean[];
+    }
+  >();
+
+  for (const s of input.samples) {
+    let bucket = conditionBuckets.get(s.condition);
+    if (!bucket) {
+      bucket = { sampleCount: 0, absErrors: [], relPcts: [], coverageFlags: [] };
+      conditionBuckets.set(s.condition, bucket);
+    }
+    bucket.sampleCount += 1;
+
+    if (s.invalid_calibration_expected) {
+      invalidCases += 1;
+      if (s.invalid_calibration_rejected) {
+        invalidRejected += 1;
+      }
+      continue;
+    }
+
+    if (
+      typeof s.measured_mm === 'number' &&
+      Number.isFinite(s.measured_mm) &&
+      typeof s.ground_truth_caliper_mm === 'number' &&
+      Number.isFinite(s.ground_truth_caliper_mm) &&
+      s.ground_truth_caliper_mm > 0
+    ) {
+      const absErr = Math.abs(s.measured_mm - s.ground_truth_caliper_mm);
+      const relPct = (absErr / s.ground_truth_caliper_mm) * 100;
+      absErrors.push(absErr);
+      relErrorPcts.push(relPct);
+      bucket.absErrors.push(absErr);
+      bucket.relPcts.push(relPct);
+
+      if (
+        typeof s.uncertainty_mm === 'number' &&
+        Number.isFinite(s.uncertainty_mm) &&
+        s.uncertainty_mm > 0
+      ) {
+        const covered = absErr <= 2.0 * s.uncertainty_mm;
+        coverageFlags.push(covered);
+        bucket.coverageFlags.push(covered);
+      }
+      if (s.repeat_group) {
+        const arr = repeatGroups.get(s.repeat_group) ?? [];
+        arr.push(s.measured_mm);
+        repeatGroups.set(s.repeat_group, arr);
+      }
+    }
+  }
+
+  const computeStats = (errs: number[], rels: number[], cov: boolean[]) => {
+    if (errs.length === 0) {
+      return {
+        mae_mm: null as number | null,
+        rmse_mm: null as number | null,
+        relative_error_pct: null as number | null,
+        max_abs_error_mm: null as number | null,
+        within_2sigma_rate: null as number | null
+      };
+    }
+    const n = errs.length;
+    const mae = errs.reduce((a, b) => a + b, 0) / n;
+    const rmse = Math.sqrt(errs.reduce((a, b) => a + b * b, 0) / n);
+    const meanRel = rels.reduce((a, b) => a + b, 0) / n;
+    const maxAbs = Math.max(...errs);
+    const within2Sigma =
+      cov.length > 0 ? Number((cov.filter(Boolean).length / cov.length).toFixed(4)) : null;
+    return {
+      mae_mm: Number(mae.toFixed(4)),
+      rmse_mm: Number(rmse.toFixed(4)),
+      relative_error_pct: Number(meanRel.toFixed(3)),
+      max_abs_error_mm: Number(maxAbs.toFixed(4)),
+      within_2sigma_rate: within2Sigma
+    };
+  };
+
+  const overall = computeStats(absErrors, relErrorPcts, coverageFlags);
+  const groupVariances: number[] = [];
+  for (const vals of repeatGroups.values()) {
+    if (vals.length >= 2) {
+      const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+      const variance = vals.reduce((acc, v) => acc + (v - mean) ** 2, 0) / (vals.length - 1);
+      groupVariances.push(variance);
+    }
+  }
+  const repeatabilitySdMm =
+    groupVariances.length > 0
+      ? Number(
+          Math.sqrt(groupVariances.reduce((a, b) => a + b, 0) / groupVariances.length).toFixed(4)
+        )
+      : null;
+
+  const invalidRejectionRate =
+    invalidCases > 0 ? Number((invalidRejected / invalidCases).toFixed(4)) : null;
+  const rejectionOk = invalidCases === 0 || invalidRejected === invalidCases;
+  const accuracyOk =
+    overall.mae_mm !== null &&
+    overall.relative_error_pct !== null &&
+    overall.mae_mm <= tolAbsMm &&
+    overall.relative_error_pct <= tolRelPct;
+  const withinTolerance = absErrors.length > 0 && accuracyOk && rejectionOk;
+  const qualifiesPhysicalGate = !input.synthetic_only && withinTolerance;
+
+  let classification:
+    | 'PASS_PHYSICAL_VALIDATION'
+    | 'FAIL_TOLERANCE_OR_REJECTION'
+    | 'SYNTHETIC_DEBUG_ONLY'
+    | 'BLOCKED_BY_EXTERNAL_INPUT';
+  if (input.synthetic_only) {
+    classification = 'SYNTHETIC_DEBUG_ONLY';
+  } else if (absErrors.length === 0 && invalidCases === 0) {
+    classification = 'BLOCKED_BY_EXTERNAL_INPUT';
+  } else if (withinTolerance) {
+    classification = 'PASS_PHYSICAL_VALIDATION';
+  } else {
+    classification = 'FAIL_TOLERANCE_OR_REJECTION';
+  }
+
+  const byCondition: Record<
+    string,
+    {
+      sample_count: number;
+      valid_measurement_count: number;
+      mae_mm: number | null;
+      rmse_mm: number | null;
+      relative_error_pct: number | null;
+      max_abs_error_mm: number | null;
+      within_2sigma_rate: number | null;
+    }
+  > = {};
+  for (const [cond, bucket] of conditionBuckets.entries()) {
+    const condStats = computeStats(bucket.absErrors, bucket.relPcts, bucket.coverageFlags);
+    byCondition[cond] = {
+      sample_count: bucket.sampleCount,
+      valid_measurement_count: bucket.absErrors.length,
+      ...condStats
+    };
+  }
+
+  const notes: string[] = [];
+  if (input.synthetic_only) {
+    notes.push(
+      'Synthetic calibration benchmark run is excluded from physical P34 acceptance per Section 6.4.5.'
+    );
+  }
+  if (!rejectionOk) {
+    notes.push(
+      `Invalid calibration rejection rate ${(invalidRejectionRate ?? 0) * 100}% is below 100%.`
+    );
+  }
+  if (absErrors.length === 0) {
+    notes.push('No valid caliper ground-truth measurement pairs were supplied.');
+  }
+
+  return {
+    benchmark_version: 'p34.calibration_benchmark.v1' as const,
+    project_id: input.project_id,
+    calibration_profile_id: input.calibration_profile_id ?? null,
+    sample_count: input.samples.length,
+    valid_measurement_count: absErrors.length,
+    invalid_calibration_cases: invalidCases,
+    invalid_calibration_rejected_count: invalidRejected,
+    invalid_calibration_rejection_rate: invalidRejectionRate,
+    mae_mm: overall.mae_mm,
+    rmse_mm: overall.rmse_mm,
+    relative_error_pct: overall.relative_error_pct,
+    max_abs_error_mm: overall.max_abs_error_mm,
+    repeatability_sd_mm: repeatabilitySdMm,
+    within_2sigma_rate: overall.within_2sigma_rate,
+    tolerance_abs_mm: tolAbsMm,
+    tolerance_rel_pct: tolRelPct,
+    within_tolerance: withinTolerance,
+    synthetic_only: input.synthetic_only,
+    qualifies_p34_physical_gate: qualifiesPhysicalGate,
+    classification,
+    by_condition: byCondition,
+    notes
   };
 }

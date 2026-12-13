@@ -177,11 +177,35 @@ def test_declarative_onnx_detector_segmenter_anomaly_and_guards() -> None:
         byte_size=len(png_bytes),
     )
 
-    out = execute_trusted_task_pack(
+    # Raw client scale without calibration_profile_id must refuse physical units
+    raw_out = execute_trusted_task_pack(
         "custom-multi-stage",
         "1.0.0",
         [(item, png_bytes)],
         {"calibration": {"scale_mm_per_px": 0.1}},
+        max_pixels=10_000_000,
+        worker_id="wrk_p26_unit",
+        task_pack_spec=spec,
+        model_loader=lambda _art: relu_bytes,
+    )
+    assert raw_out.status == "complete"
+    assert raw_out.payload["coordinate_space"] == "pixel"
+    assert (
+        raw_out.payload["stage_outputs"]["postprocess_metrology"]["physical_units_refused"] is True
+    )
+
+    # Verified server calibration profile enables calibrated planar metrology
+    out = execute_trusted_task_pack(
+        "custom-multi-stage",
+        "1.0.0",
+        [(item, png_bytes)],
+        {
+            "calibration": {
+                "calibration_profile_id": "cal_p34_decl",
+                "scale_mm_per_px": 0.1,
+                "calibration_verified_server": True,
+            }
+        },
         max_pixels=10_000_000,
         worker_id="wrk_p26_unit",
         task_pack_spec=spec,
@@ -192,6 +216,12 @@ def test_declarative_onnx_detector_segmenter_anomaly_and_guards() -> None:
     assert out.payload["segmentation"]["mask_shape"] == [16, 16]
     assert out.payload["anomaly"]["requires_human_verification"] is True
     assert "classical_cv" in out.payload
+    assert (
+        out.payload["stage_outputs"]["postprocess_metrology"]["calibration_provenance"][
+            "calibration_profile_id"
+        ]
+        == "cal_p34_decl"
+    )
 
     # Checksum mismatch must fail cleanly
     with pytest.raises(ProcessingError) as mismatch_exc:

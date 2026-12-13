@@ -32,6 +32,14 @@ export type MeasurementKind = Static<typeof MeasurementKindSchema>;
 export const CoordinateSpaceSchema = Type.Union([Type.Literal('pixel'), Type.Literal('planar_mm')]);
 export type CoordinateSpace = Static<typeof CoordinateSpaceSchema>;
 
+export const MeasurementCoordinateSystemSchema = Type.Union([
+  Type.Literal('pixel_space'),
+  Type.Literal('planar_2d'),
+  Type.Literal('calibrated_planar'),
+  Type.Literal('reconstructed_3d')
+]);
+export type MeasurementCoordinateSystem = Static<typeof MeasurementCoordinateSystemSchema>;
+
 export const MeasurementValiditySchema = Type.Union([
   Type.Literal('valid'),
   Type.Literal('uncalibrated_pixel_only'),
@@ -111,7 +119,13 @@ export const CreateMeasurementRequestSchema = Type.Object({
   label: Type.Optional(Type.Union([Type.String({ maxLength: 120 }), Type.Null()])),
   out_of_plane: Type.Optional(Type.Boolean()),
   coplanar_verified: Type.Optional(Type.Boolean()),
-  pixel_localization_sigma_px: Type.Optional(Type.Number({ minimum: 0.05, maximum: 50 }))
+  pixel_localization_sigma_px: Type.Optional(Type.Number({ minimum: 0.05, maximum: 50 })),
+  working_distance_mm: Type.Optional(
+    Type.Union([Type.Number({ exclusiveMinimum: 0 }), Type.Null()])
+  ),
+  viewing_angle_deg: Type.Optional(
+    Type.Union([Type.Number({ minimum: 0, maximum: 90 }), Type.Null()])
+  )
 });
 export type CreateMeasurementRequest = Static<typeof CreateMeasurementRequestSchema>;
 
@@ -142,3 +156,88 @@ export const MeasurementListResponseSchema = Type.Object({
   measurements: Type.Array(MeasurementSchema)
 });
 export type MeasurementListResponse = Static<typeof MeasurementListResponseSchema>;
+
+export const PhysicalBenchmarkConditionSchema = Type.Union([
+  Type.Literal('center'),
+  Type.Literal('edge'),
+  Type.Literal('perspective_tilt'),
+  Type.Literal('multiple_devices'),
+  Type.Literal('multiple_distances'),
+  Type.Literal('out_of_plane'),
+  Type.Literal('degraded_quality'),
+  Type.Literal('other')
+]);
+export type PhysicalBenchmarkCondition = Static<typeof PhysicalBenchmarkConditionSchema>;
+
+export const PhysicalBenchmarkSampleInputSchema = Type.Object({
+  sample_id: Type.String({ minLength: 1, maxLength: 120 }),
+  condition: PhysicalBenchmarkConditionSchema,
+  repeat_group: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
+  measured_mm: Type.Optional(Type.Union([Type.Number({ minimum: 0 }), Type.Null()])),
+  ground_truth_caliper_mm: Type.Optional(
+    Type.Union([Type.Number({ exclusiveMinimum: 0 }), Type.Null()])
+  ),
+  uncertainty_mm: Type.Optional(Type.Union([Type.Number({ minimum: 0 }), Type.Null()])),
+  invalid_calibration_expected: Type.Optional(Type.Boolean()),
+  invalid_calibration_rejected: Type.Optional(Type.Boolean()),
+  device_id: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
+  working_distance_mm: Type.Optional(Type.Number({ exclusiveMinimum: 0 }))
+});
+export type PhysicalBenchmarkSampleInput = Static<typeof PhysicalBenchmarkSampleInputSchema>;
+
+export const PhysicalCalibrationBenchmarkRequestSchema = Type.Object({
+  calibration_profile_id: Type.Optional(Type.Union([Type.String({ minLength: 1 }), Type.Null()])),
+  synthetic_only: Type.Boolean(),
+  tolerance_abs_mm: Type.Optional(Type.Number({ exclusiveMinimum: 0 })),
+  tolerance_rel_pct: Type.Optional(Type.Number({ exclusiveMinimum: 0 })),
+  samples: Type.Array(PhysicalBenchmarkSampleInputSchema, { minItems: 1, maxItems: 500 })
+});
+export type PhysicalCalibrationBenchmarkRequest = Static<
+  typeof PhysicalCalibrationBenchmarkRequestSchema
+>;
+
+export const PhysicalCalibrationConditionMetricsSchema = Type.Object({
+  sample_count: Type.Integer({ minimum: 0 }),
+  valid_measurement_count: Type.Integer({ minimum: 0 }),
+  mae_mm: Type.Union([Type.Number(), Type.Null()]),
+  rmse_mm: Type.Union([Type.Number(), Type.Null()]),
+  relative_error_pct: Type.Union([Type.Number(), Type.Null()]),
+  max_abs_error_mm: Type.Union([Type.Number(), Type.Null()]),
+  within_2sigma_rate: Type.Union([Type.Number(), Type.Null()])
+});
+export type PhysicalCalibrationConditionMetrics = Static<
+  typeof PhysicalCalibrationConditionMetricsSchema
+>;
+
+export const PhysicalCalibrationBenchmarkReportSchema = Type.Object({
+  benchmark_version: Type.Literal('p34.calibration_benchmark.v1'),
+  project_id: Type.String(),
+  calibration_profile_id: Type.Union([Type.String(), Type.Null()]),
+  sample_count: Type.Integer({ minimum: 0 }),
+  valid_measurement_count: Type.Integer({ minimum: 0 }),
+  invalid_calibration_cases: Type.Integer({ minimum: 0 }),
+  invalid_calibration_rejected_count: Type.Integer({ minimum: 0 }),
+  invalid_calibration_rejection_rate: Type.Union([Type.Number(), Type.Null()]),
+  mae_mm: Type.Union([Type.Number(), Type.Null()]),
+  rmse_mm: Type.Union([Type.Number(), Type.Null()]),
+  relative_error_pct: Type.Union([Type.Number(), Type.Null()]),
+  max_abs_error_mm: Type.Union([Type.Number(), Type.Null()]),
+  repeatability_sd_mm: Type.Union([Type.Number(), Type.Null()]),
+  within_2sigma_rate: Type.Union([Type.Number(), Type.Null()]),
+  tolerance_abs_mm: Type.Number(),
+  tolerance_rel_pct: Type.Number(),
+  within_tolerance: Type.Boolean(),
+  synthetic_only: Type.Boolean(),
+  qualifies_p34_physical_gate: Type.Boolean(),
+  classification: Type.Union([
+    Type.Literal('PASS_PHYSICAL_VALIDATION'),
+    Type.Literal('FAIL_TOLERANCE_OR_REJECTION'),
+    Type.Literal('SYNTHETIC_DEBUG_ONLY'),
+    Type.Literal('BLOCKED_BY_EXTERNAL_INPUT')
+  ]),
+  by_condition: Type.Record(Type.String(), PhysicalCalibrationConditionMetricsSchema),
+  notes: Type.Array(Type.String())
+});
+export type PhysicalCalibrationBenchmarkReport = Static<
+  typeof PhysicalCalibrationBenchmarkReportSchema
+>;

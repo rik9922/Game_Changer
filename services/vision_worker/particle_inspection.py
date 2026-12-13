@@ -10,7 +10,10 @@ import cv2
 import numpy as np
 from numpy.typing import NDArray
 
-from vision_worker.calibration import measure_planar_distance
+from vision_worker.calibration import (
+    measure_planar_distance,
+    validate_runtime_calibration_payload,
+)
 from vision_worker.contracts import AnalysisResultEnvelope, JobInputManifestItem
 from vision_worker.processors import ProcessingError, get_process_rss_mb
 from vision_worker.runtime_providers import detect_runtime_capabilities
@@ -318,9 +321,12 @@ def analyze_particle_image(
         median_lab = np.zeros(3, dtype=np.float64)
         median_area = 1.0
 
-    has_planar_cal = calibration_cfg is not None and (
-        "pixels_per_mm" in calibration_cfg or "homography_px_to_mm" in calibration_cfg
+    has_planar_cal, cal_refusal_reason, valid_calibration_cfg = (
+        validate_runtime_calibration_payload(calibration_cfg)
     )
+    active_calibration = valid_calibration_cfg if has_planar_cal else None
+    if calibration_cfg is not None and not has_planar_cal and cal_refusal_reason:
+        quality_flags.append(f"calibration_refused:{cal_refusal_reason}")
 
     clean_instances: list[dict[str, Any]] = []
     for inst in raw_instances:
@@ -341,14 +347,14 @@ def analyze_particle_image(
         else:
             granular_count += 1
 
-        if has_planar_cal and calibration_cfg is not None:
+        if has_planar_cal and active_calibration is not None:
             cx_f = float(inst["centroid_px"]["x"])
             cy_f = float(inst["centroid_px"]["y"])
             eq_d = float(inst["equivalent_diameter_px"])
             meas_d = measure_planar_distance(
                 (cx_f - eq_d * 0.5, cy_f),
                 (cx_f + eq_d * 0.5, cy_f),
-                calibration=calibration_cfg,
+                calibration=active_calibration,
             )
             if meas_d["coordinate_space"] == "planar_mm":
                 coordinate_space = "planar_mm"

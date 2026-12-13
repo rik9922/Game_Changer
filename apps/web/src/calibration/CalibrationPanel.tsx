@@ -4,6 +4,7 @@ import type {
   Measurement,
   MeasurementKind,
   MediaAsset,
+  PhysicalCalibrationBenchmarkReport,
   Point2D
 } from '@camera-intel/api-contracts';
 import { type FormEvent, useCallback, useEffect, useId, useMemo, useState } from 'react';
@@ -23,7 +24,8 @@ import {
   createProjectMeasurement,
   listCalibrationProfiles,
   listProjectMeasurements,
-  revokeCalibrationProfile
+  revokeCalibrationProfile,
+  runPhysicalCalibrationBenchmark
 } from '../lib/api.js';
 
 export interface CalibrationPanelProps {
@@ -117,7 +119,10 @@ export function CalibrationPanel({
   const measCalId = useId();
   const measAssetId = useId();
   const measLabelId = useId();
+  const measDistId = useId();
+  const measAngleId = useId();
   const pointsInputId = useId();
+  const benchmarkJsonId = useId();
 
   const [profiles, setProfiles] = useState<CalibrationProfile[]>([]);
   const [measurements, setMeasurements] = useState<Measurement[]>([]);
@@ -143,12 +148,67 @@ export function CalibrationPanel({
   const [selectedCalibrationId, setSelectedCalibrationId] = useState('');
   const [selectedAssetId, setSelectedAssetId] = useState('');
   const [measurementLabel, setMeasurementLabel] = useState('');
+  const [workingDistanceMm, setWorkingDistanceMm] = useState('');
+  const [viewingAngleDeg, setViewingAngleDeg] = useState('');
   const [pointsText, setPointsText] = useState('100,100; 350,100');
   const [usingPresetPoints, setUsingPresetPoints] = useState(true);
   const [coplanarVerified, setCoplanarVerified] = useState(true);
   const [outOfPlane, setOutOfPlane] = useState(false);
   const [creatingProfile, setCreatingProfile] = useState(false);
   const [creatingMeasurement, setCreatingMeasurement] = useState(false);
+  const [benchmarkSamplesText, setBenchmarkSamplesText] = useState(
+    JSON.stringify(
+      [
+        {
+          sample_id: 'syn-cal-center-1',
+          condition: 'center',
+          repeat_group: 'center-25mm',
+          measured_mm: 25.05,
+          ground_truth_caliper_mm: 25.0,
+          uncertainty_mm: 0.15
+        },
+        {
+          sample_id: 'syn-cal-oop-1',
+          condition: 'out_of_plane',
+          invalid_calibration_expected: true,
+          invalid_calibration_rejected: true
+        }
+      ],
+      null,
+      2
+    )
+  );
+  const [benchmarkSyntheticOnly, setBenchmarkSyntheticOnly] = useState(true);
+  const [benchmarkReport, setBenchmarkReport] = useState<PhysicalCalibrationBenchmarkReport | null>(
+    null
+  );
+  const [runningBenchmark, setRunningBenchmark] = useState(false);
+  const [benchmarkSamplesText, setBenchmarkSamplesText] = useState(
+    JSON.stringify(
+      [
+        {
+          sample_id: 'syn-cal-center-1',
+          condition: 'center',
+          repeat_group: 'center-25mm',
+          measured_mm: 25.05,
+          ground_truth_caliper_mm: 25.0,
+          uncertainty_mm: 0.15
+        },
+        {
+          sample_id: 'syn-cal-oop-1',
+          condition: 'out_of_plane',
+          invalid_calibration_expected: true,
+          invalid_calibration_rejected: true
+        }
+      ],
+      null,
+      2
+    )
+  );
+  const [benchmarkSyntheticOnly, setBenchmarkSyntheticOnly] = useState(true);
+  const [benchmarkReport, setBenchmarkReport] =
+    useState<PhysicalCalibrationBenchmarkReport | null>(null);
+  const [runningBenchmark, setRunningBenchmark] = useState(false);
 
   const readyImageAssets = useMemo(
     () =>
@@ -328,6 +388,8 @@ export function CalibrationPanel({
     setStatusMessage(null);
     try {
       const points = parsePoints(pointsText);
+      const parsedWorkingDist = workingDistanceMm.trim() ? Number(workingDistanceMm) : null;
+      const parsedViewingAngle = viewingAngleDeg.trim() ? Number(viewingAngleDeg) : null;
       const created = await createProjectMeasurement(projectId, {
         measurement_kind: measurementKind,
         points_px: points,
@@ -335,7 +397,15 @@ export function CalibrationPanel({
         media_asset_id: selectedAssetId || null,
         label: measurementLabel.trim() || null,
         coplanar_verified: coplanarVerified,
-        out_of_plane: outOfPlane
+        out_of_plane: outOfPlane,
+        working_distance_mm:
+          parsedWorkingDist !== null && Number.isFinite(parsedWorkingDist)
+            ? parsedWorkingDist
+            : null,
+        viewing_angle_deg:
+          parsedViewingAngle !== null && Number.isFinite(parsedViewingAngle)
+            ? parsedViewingAngle
+            : null
       });
       setMeasurementLabel('');
       setStatusMessage(
@@ -346,6 +416,28 @@ export function CalibrationPanel({
       setError(getErrorText(err));
     } finally {
       setCreatingMeasurement(false);
+    }
+  }
+
+  async function handleRunBenchmark(e: FormEvent) {
+    e.preventDefault();
+    setRunningBenchmark(true);
+    setError(null);
+    try {
+      const parsedSamples = JSON.parse(benchmarkSamplesText) as unknown;
+      if (!Array.isArray(parsedSamples) || parsedSamples.length === 0) {
+        throw new Error('Benchmark samples must be a non-empty JSON array.');
+      }
+      const report = await runPhysicalCalibrationBenchmark(projectId, {
+        calibration_profile_id: selectedCalibrationId || null,
+        synthetic_only: benchmarkSyntheticOnly,
+        samples: parsedSamples
+      });
+      setBenchmarkReport(report);
+    } catch (err) {
+      setError(getErrorText(err));
+    } finally {
+      setRunningBenchmark(false);
     }
   }
 
@@ -766,6 +858,33 @@ export function CalibrationPanel({
                   placeholder="e.g. Sample width"
                 />
               </label>
+
+              <label htmlFor={measDistId}>
+                Working Distance mm (optional)
+                <input
+                  id={measDistId}
+                  type="number"
+                  step="0.1"
+                  min="0.1"
+                  value={workingDistanceMm}
+                  onChange={(e) => setWorkingDistanceMm(e.target.value)}
+                  placeholder="e.g. 320"
+                />
+              </label>
+
+              <label htmlFor={measAngleId}>
+                Viewing Angle deg (optional)
+                <input
+                  id={measAngleId}
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  max="90"
+                  value={viewingAngleDeg}
+                  onChange={(e) => setViewingAngleDeg(e.target.value)}
+                  placeholder="0 = normal"
+                />
+              </label>
             </div>
 
             <label htmlFor={pointsInputId}>
@@ -848,7 +967,23 @@ export function CalibrationPanel({
                       )}
                       {m.measurement_kind} · {m.method}
                       {m.calibration_profile_id ? ' · calibrated' : ' · uncalibrated'}
+                      {typeof m.provenance.measurement_coordinate_system === 'string'
+                        ? ` · ${m.provenance.measurement_coordinate_system}`
+                        : ''}
+                      {typeof m.provenance.review_status === 'string'
+                        ? ` · ${m.provenance.review_status}`
+                        : ''}
                     </div>
+                    {Array.isArray(m.provenance.quality_flags) &&
+                      m.provenance.quality_flags.length > 0 && (
+                        <div className="row" style={{ flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
+                          {(m.provenance.quality_flags as string[]).map((flag) => (
+                            <StatusPill key={`${m.id}-${flag}`} tone="warning">
+                              {flag}
+                            </StatusPill>
+                          ))}
+                        </div>
+                      )}
                     {m.warnings.length > 0 && (
                       <ul className="muted small" style={{ margin: '4px 0 0 16px' }}>
                         {m.warnings.map((w, idx) => (
@@ -863,6 +998,116 @@ export function CalibrationPanel({
           )}
         </Card>
       </div>
+
+      <Card>
+        <SectionHeading
+          title="Physical calibration benchmark (P34)"
+          action={
+            <StatusPill tone={benchmarkReport?.qualifies_p34_physical_gate ? 'success' : 'warning'}>
+              {benchmarkReport ? benchmarkReport.classification : 'BLOCKED_BY_EXTERNAL_INPUT'}
+            </StatusPill>
+          }
+        />
+        <p className="small muted" style={{ marginTop: 0 }}>
+          Evaluate calibrated measurements against physical caliper ground truth (tolerance ±0.5 mm
+          / ±3.0%). Single-view 3D reconstruction (`reconstructed_3d`) is unsupported and
+          out-of-plane captures must fall back to `pixel_space`. Synthetic runs stay excluded from
+          physical acceptance.
+        </p>
+        <form className="cip-calibration-form" onSubmit={(e) => void handleRunBenchmark(e)}>
+          <label htmlFor={benchmarkJsonId}>
+            Caliper Benchmark Samples (JSON)
+            <textarea
+              id={benchmarkJsonId}
+              rows={5}
+              value={benchmarkSamplesText}
+              onChange={(e) => setBenchmarkSamplesText(e.target.value)}
+            />
+          </label>
+          <div className="row-between" style={{ flexWrap: 'wrap', gap: 12 }}>
+            <label className="cip-checkbox-row">
+              <input
+                type="checkbox"
+                checked={benchmarkSyntheticOnly}
+                onChange={(e) => setBenchmarkSyntheticOnly(e.target.checked)}
+              />
+              Synthetic debug fixture (excluded from physical gate)
+            </label>
+            <Button type="submit" variant="secondary" size="md" disabled={runningBenchmark}>
+              {runningBenchmark ? 'Evaluating...' : 'Evaluate Calibration Benchmark'}
+            </Button>
+          </div>
+        </form>
+        {benchmarkReport && (
+          <div className="small" style={{ marginTop: 12 }}>
+            <strong>
+              Samples: {benchmarkReport.valid_measurement_count}/{benchmarkReport.sample_count}
+            </strong>
+            {' · '}
+            MAE: {benchmarkReport.mae_mm ?? '—'} mm · RMSE: {benchmarkReport.rmse_mm ?? '—'} mm ·
+            Rel: {benchmarkReport.relative_error_pct ?? '—'}% · Repeatability SD:{' '}
+            {benchmarkReport.repeatability_sd_mm ?? '—'} mm · Rejection rate:{' '}
+            {benchmarkReport.invalid_calibration_rejection_rate ?? '—'} · Physical Gate:{' '}
+            <strong>
+              {benchmarkReport.qualifies_p34_physical_gate ? 'PASS' : 'EXCLUDED/FAIL'}
+            </strong>
+          </div>
+        )}
+      </Card>
+
+      <Card>
+        <SectionHeading
+          title="Physical calibration benchmark (P34)"
+          action={
+            <StatusPill tone={benchmarkReport?.qualifies_p34_physical_gate ? 'success' : 'warning'}>
+              {benchmarkReport ? benchmarkReport.classification : 'BLOCKED_BY_EXTERNAL_INPUT'}
+            </StatusPill>
+          }
+        />
+        <p className="small muted" style={{ marginTop: 0 }}>
+          Evaluate calibrated measurements against physical caliper ground truth (tolerance ±0.5
+          mm / ±3.0%). Single-view 3D reconstruction (`reconstructed_3d`) is unsupported and
+          out-of-plane captures must fall back to `pixel_space`. Synthetic runs stay excluded from
+          physical acceptance.
+        </p>
+        <form className="cip-calibration-form" onSubmit={(e) => void handleRunBenchmark(e)}>
+          <label htmlFor={benchmarkJsonId}>
+            Caliper Benchmark Samples (JSON)
+            <textarea
+              id={benchmarkJsonId}
+              rows={5}
+              value={benchmarkSamplesText}
+              onChange={(e) => setBenchmarkSamplesText(e.target.value)}
+            />
+          </label>
+          <div className="row-between" style={{ flexWrap: 'wrap', gap: 12 }}>
+            <label className="cip-checkbox-row">
+              <input
+                type="checkbox"
+                checked={benchmarkSyntheticOnly}
+                onChange={(e) => setBenchmarkSyntheticOnly(e.target.checked)}
+              />
+              Synthetic debug fixture (excluded from physical gate)
+            </label>
+            <Button type="submit" variant="secondary" size="md" disabled={runningBenchmark}>
+              {runningBenchmark ? 'Evaluating...' : 'Evaluate Calibration Benchmark'}
+            </Button>
+          </div>
+        </form>
+        {benchmarkReport && (
+          <div className="small" style={{ marginTop: 12 }}>
+            <strong>
+              Samples: {benchmarkReport.valid_measurement_count}/{benchmarkReport.sample_count}
+            </strong>
+            {' · '}
+            MAE: {benchmarkReport.mae_mm ?? '—'} mm · RMSE: {benchmarkReport.rmse_mm ?? '—'} mm ·
+            Rel: {benchmarkReport.relative_error_pct ?? '—'}% · Repeatability SD:{' '}
+            {benchmarkReport.repeatability_sd_mm ?? '—'} mm · Rejection rate:{' '}
+            {benchmarkReport.invalid_calibration_rejection_rate ?? '—'} · Physical Gate:{' '}
+            <strong>{benchmarkReport.qualifies_p34_physical_gate ? 'PASS' : 'EXCLUDED/FAIL'}</strong>
+          </div>
+        )}
+      </Card>
     </div>
   );
 }

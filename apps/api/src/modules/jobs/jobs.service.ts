@@ -19,10 +19,15 @@ import {
   analysisResults,
   auditEvents,
   calibrationProfiles,
+  captureSessions,
   jobEvents,
   jobInputs,
   mediaAssets
 } from '../../db/schema.js';
+import {
+  assessCalibrationProfileDrift,
+  extractNormalizedImageSize
+} from '../calibration/calibration.math.js';
 import type { TransferEventHub } from '../devices/transfer-events.js';
 import type { MediaLifecycleService } from '../media/media-lifecycle.service.js';
 import type { QualityService } from '../quality/quality.service.js';
@@ -325,14 +330,19 @@ export class JobOrchestrationService {
       });
     }
 
-    const effectiveParameters: Record<string, unknown> = { ...(input.body.parameters ?? {}) };
-    if (input.body.calibration_profile_id && input.body.calibration_profile_id.trim().length > 0) {
+    const {
+      calibration: _strippedCalibration,
+      calibration_profile_id: _strippedProfileId,
+      ...sanitizedBaseParameters
+    } = input.body.parameters ?? {};
+    const effectiveParameters: Record<string, unknown> = { ...sanitizedBaseParameters };
+    if (requestedCalibrationProfileId) {
       const calRows = await this.db
         .select()
         .from(calibrationProfiles)
         .where(
           and(
-            eq(calibrationProfiles.id, input.body.calibration_profile_id.trim()),
+            eq(calibrationProfiles.id, requestedCalibrationProfileId),
             eq(calibrationProfiles.workspaceId, input.workspaceId)
           )
         )
@@ -341,15 +351,80 @@ export class JobOrchestrationService {
       if (!calRow) {
         throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Calibration profile not found in workspace');
       }
-      if (calRow.status !== 'active') {
-        throw new AppError(409, 'CALIBRATION_NOT_ACTIVE', 'Calibration profile must be active');
+      const isExpired = calRow.validUntil !== null && calRow.validUntil.getTime() <= Date.now();
+      if (calRow.status !== 'active' || isExpired) {
+        throw new AppError(
+          409,
+          'CALIBRATION_NOT_ACTIVE',
+          isExpired ? 'Calibration profile is expired' : 'Calibration profile must be active'
+        );
       }
+
+      if (calRow.deviceId) {
+        const sessionIds = Array.from(
+          new Set(
+            assetRows
+              .map((a) => a.captureSessionId)
+              .filter((sid): sid is string => typeof sid === 'string' && sid.length > 0)
+          )
+        );
+        if (sessionIds.length > 0) {
+          const sessions = await this.db
+            .select({ id: captureSessions.id, deviceId: captureSessions.deviceId })
+            .from(captureSessions)
+            .where(inArray(captureSessions.id, sessionIds));
+          const mismatched = sessions.find(
+            (s) => s.deviceId !== null && s.deviceId !== calRow.deviceId
+          );
+          if (mismatched) {
+            throw new AppError(
+              422,
+              'INVALID_CALIBRATION',
+              `Calibration profile '${calRow.id}' targets device '${calRow.deviceId}', mismatching asset device '${mismatched.deviceId}'`
+            );
+          }
+        }
+      }
+
+      let profileImageSize: { width: number; height: number } | null = null;
+      try {
+        profileImageSize = extractNormalizedImageSize(calRow.parametersJson);
+      } catch {
+        profileImageSize = null;
+      }
+      if (profileImageSize) {
+        const badAsset = assetRows.find(
+          (a) =>
+            a.width !== null &&
+            a.height !== null &&
+            (a.width !== profileImageSize.width || a.height !== profileImageSize.height)
+        );
+        if (badAsset) {
+          throw new AppError(
+            422,
+            'INVALID_CALIBRATION',
+            `Calibration profile '${calRow.id}' expects ${profileImageSize.width}x${profileImageSize.height}, mismatching asset '${badAsset.id}' (${badAsset.width}x${badAsset.height})`
+          );
+        }
+      }
+
       effectiveParameters.calibration = {
         calibration_profile_id: calRow.id,
+        calibration_version: calRow.version,
         method: calRow.method,
+        device_id: calRow.deviceId,
         camera_model: calRow.cameraModel,
+        camera_mode: calRow.cameraMode,
+        reference_target: calRow.referenceTargetJson,
+        calibration_verified_server: true,
+        drift_assessment: assessCalibrationProfileDrift(calRow),
         ...calRow.parametersJson,
         uncertainty: calRow.uncertaintyJson
+      };
+    } else if (paramCalObj?.out_of_plane === true) {
+      effectiveParameters.calibration = {
+        out_of_plane: true,
+        calibration_verified_server: false
       };
     }
 

@@ -78,6 +78,8 @@ import type {
   OpenCvGrabCutAssistResponse,
   PairingSessionResponse,
   PatchAnnotationRequest,
+  PhysicalCalibrationBenchmarkReport,
+  PhysicalCalibrationBenchmarkRequest,
   PilotDatasetReadinessReport,
   Project,
   ProjectListResponse,
@@ -661,6 +663,20 @@ export async function createProjectMeasurement(
 ): Promise<Measurement> {
   const res = await requestJson<Measurement>(
     `/api/v1/projects/${encodeURIComponent(projectId)}/measurements`,
+    {
+      method: 'POST',
+      body: JSON.stringify(body)
+    }
+  );
+  return res.data;
+}
+
+export async function runPhysicalCalibrationBenchmark(
+  projectId: string,
+  body: PhysicalCalibrationBenchmarkRequest
+): Promise<PhysicalCalibrationBenchmarkReport> {
+  const res = await requestJson<PhysicalCalibrationBenchmarkReport>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/calibration-benchmark`,
     {
       method: 'POST',
       body: JSON.stringify(body)
