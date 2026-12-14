@@ -3,10 +3,19 @@ import fs from 'node:fs/promises';
 import type {
   ArtifactKind,
   AttachModelSignatureRequest,
+  CreateEvaluationProtocolRequest,
   CreateTrainingJobRequest,
+  DatasetProblemType,
+  EvaluationSplit,
+  ModelCard,
   ModelEvaluation,
+  ModelEvaluationProtocol,
   ModelLifecycleStatus,
+  ModelQualificationReport,
+  QualificationStatus,
+  QualificationVerdict,
   RegisterSigningKeyRequest,
+  RunIndependentQualificationRequest,
   TrainedModelDetailResponse,
   TrainedModelSummary,
   TrainingArchitecture,
@@ -19,15 +28,20 @@ import type {
   WorkerCompleteTrainingJobRequest,
   WorkerFailTrainingJobRequest
 } from '@camera-intel/api-contracts';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { AppError } from '../../common/errors.js';
 import type { AppDb } from '../../db/client.js';
 import {
+  assetAnnotationVersions,
+  assetAnnotations,
   auditEvents,
   datasetComplianceEvents,
   datasetComplianceStatus,
+  mediaAssets,
   modelArtifacts,
+  modelEvaluationProtocols,
   modelEvaluations,
+  modelQualificationReports,
   trainingDatasetSamples,
   trainingDatasetVersions,
   trainingDatasets,
@@ -36,8 +50,18 @@ import {
   trustedSigningKeys
 } from '../../db/schema.js';
 import type { MediaStorageAdapter } from '../../storage/media-storage.js';
+import {
+  extractRegressionTarget,
+  extractSpatialDetectionBoxes,
+  extractSpatialSegmentationInstances,
+  getTaskTypeForArchitecture,
+  normalizeAnomalyLabel,
+  validateAnnotationPayloadForProblem
+} from '../datasets/annotation-validation.js';
 import { canonicalJsonSha256 } from '../datasets/snapshot-hash.js';
+import { classifyAssetVerification } from '../media/media-lifecycle.service.js';
 import type { ResourceSlotsService } from '../runtime/resource-slots.service.js';
+import { buildStructuredModelCard } from './model-card.js';
 import {
   evaluateSignatureStatus,
   validateEd25519PublicKeyPem,
@@ -47,7 +71,11 @@ import {
   getPreprocessingVersionForArchitecture,
   loadVerifiedPublishedSnapshotForTraining
 } from './snapshot-loader.js';
-import { PythonTrainingEngineRunner, type TrainingEngineRunner } from './training.runner.js';
+import {
+  PythonTrainingEngineRunner,
+  type TrainingEngineRunner,
+  type TrainingManifestSample
+} from './training.runner.js';
 
 function serializeTrainingJob(row: typeof trainingJobs.$inferSelect): TrainingJob {
   return {
@@ -101,11 +129,62 @@ function serializeEvaluation(row: typeof modelEvaluations.$inferSelect): ModelEv
     model_artifact_id: row.modelArtifactId,
     training_run_id: row.trainingRunId,
     dataset_version_id: row.datasetVersionId,
-    evaluated_split: row.evaluatedSplit as 'val' | 'test',
+    evaluated_split: row.evaluatedSplit as EvaluationSplit,
     metrics: row.metricsJson ?? {},
     confusion_or_error: row.confusionOrErrorJson ?? {},
     latency_benchmark: row.latencyBenchmarkJson ?? {},
+    evaluation_protocol_id: row.evaluationProtocolId ?? null,
+    robustness_report: row.robustnessReportJson ?? {},
+    statistical_report: row.statisticalReportJson ?? {},
+    failure_cases: row.failureCasesJson ?? [],
+    qualification_verdict: (row.qualificationVerdict ?? 'not_run') as QualificationVerdict,
+    is_synthetic_only: Boolean(row.isSyntheticOnly),
     evaluated_by_worker_id: row.evaluatedByWorkerId,
+    created_at: row.createdAt.toISOString()
+  };
+}
+
+function serializeEvaluationProtocol(
+  row: typeof modelEvaluationProtocols.$inferSelect
+): ModelEvaluationProtocol {
+  return {
+    id: row.id,
+    workspace_id: row.workspaceId,
+    name: row.name,
+    task_type: row.taskType,
+    operating_envelope: row.operatingEnvelopeJson ?? {},
+    thresholds: row.thresholdsJson ?? {},
+    require_real_non_synthetic: Boolean(row.requireRealNonSynthetic),
+    require_cross_device_or_external: Boolean(row.requireCrossDeviceOrExternal),
+    require_negative_oos: Boolean(row.requireNegativeOos),
+    protocol_sha256: row.protocolSha256,
+    created_by_user_id: row.createdByUserId,
+    created_at: row.createdAt.toISOString()
+  };
+}
+
+function serializeQualificationReport(
+  row: typeof modelQualificationReports.$inferSelect
+): ModelQualificationReport {
+  return {
+    id: row.id,
+    workspace_id: row.workspaceId,
+    model_artifact_id: row.modelArtifactId,
+    model_sha256: row.modelSha256,
+    protocol_id: row.protocolId ?? null,
+    protocol_sha256: row.protocolSha256,
+    dataset_version_id: row.datasetVersionId ?? null,
+    evaluation_id: row.evaluationId ?? null,
+    evaluated_split: row.evaluatedSplit as EvaluationSplit,
+    is_synthetic_only: Boolean(row.isSyntheticOnly),
+    acceptance_gate_passed: Boolean(row.acceptanceGatePassed),
+    qualification_verdict: row.qualificationVerdict as QualificationVerdict,
+    blocking_reasons: row.blockingReasonsJson ?? [],
+    statistical_report: row.statisticalReportJson ?? {},
+    robustness_report: row.robustnessReportJson ?? {},
+    failure_cases: row.failureCasesJson ?? [],
+    model_card_snapshot: row.modelCardSnapshotJson ?? {},
+    created_by_user_id: row.createdByUserId,
     created_at: row.createdAt.toISOString()
   };
 }
@@ -191,6 +270,10 @@ export class TrainingService {
       input_spec: row.inputSpecJson ?? {},
       output_spec: row.outputSpecJson ?? {},
       provenance: row.provenanceJson ?? {},
+      qualification_status: (row.qualificationStatus ?? 'unqualified') as QualificationStatus,
+      qualification_protocol_id: row.qualificationProtocolId ?? null,
+      qualification_summary: row.qualificationSummaryJson ?? {},
+      model_card: row.modelCardJson ?? {},
       created_at: row.createdAt.toISOString()
     };
   }
@@ -852,59 +935,82 @@ export class TrainingService {
           artifactSha256: promoted.sha256
         });
 
-        await tx.insert(modelArtifacts).values({
-          id: modelId,
-          name: modelName,
-          version: modelVersion,
-          framework: input.backend_used,
-          storageKey: weightKey,
-          sha256: promoted.sha256,
-          licenceJson: { model_licence: 'workspace-trained', proprietary_api: false },
-          provenanceJson: {
-            training_job_id: freshJob.id,
-            training_run_id: runId,
-            dataset_version_id: freshJob.datasetVersionId,
-            dataset_snapshot_sha256: dsMeta.snapshotSha256,
-            preprocessing_version: preprocessingVersion,
-            hyperparameters: freshJob.hyperparametersJson ?? {},
-            seed,
-            annotation_version_ids: annotationVersionIds,
-            annotation_payload_sha256s: annotationPayloadSha256s,
-            asset_sha256s: assetSha256s,
-            ...(freshJob.architecture === 'transfer_mobilenet_onnx'
-              ? { deprecated_alias_of: 'classical_multiscale_mlp_onnx' }
-              : {})
-          },
-          runtimeRequirementsJson: {
-            cpu_fallback: true,
-            max_memory_mb: Number(freshJob.resourceBudgetJson?.max_memory_mb ?? 2048)
-          },
-          status: 'active',
-          artifactKind: isOnnxArtifact ? 'ml_weight_model' : 'classical_trained_model',
-          lifecycleStatus: 'awaiting_approval',
-          architecture: freshJob.architecture,
-          trainingRunId: runId,
-          datasetVersionId: freshJob.datasetVersionId,
-          inputSpecJson: input.input_spec,
-          outputSpecJson: input.output_spec
-        });
+        const [insertedModel] = await tx
+          .insert(modelArtifacts)
+          .values({
+            id: modelId,
+            name: modelName,
+            version: modelVersion,
+            framework: input.backend_used,
+            storageKey: weightKey,
+            sha256: promoted.sha256,
+            licenceJson: { model_licence: 'workspace-trained', proprietary_api: false },
+            provenanceJson: {
+              training_job_id: freshJob.id,
+              training_run_id: runId,
+              dataset_version_id: freshJob.datasetVersionId,
+              dataset_snapshot_sha256: dsMeta.snapshotSha256,
+              preprocessing_version: preprocessingVersion,
+              hyperparameters: freshJob.hyperparametersJson ?? {},
+              seed,
+              annotation_version_ids: annotationVersionIds,
+              annotation_payload_sha256s: annotationPayloadSha256s,
+              asset_sha256s: assetSha256s,
+              ...(freshJob.architecture === 'transfer_mobilenet_onnx'
+                ? { deprecated_alias_of: 'classical_multiscale_mlp_onnx' }
+                : {})
+            },
+            runtimeRequirementsJson: {
+              cpu_fallback: true,
+              max_memory_mb: Number(freshJob.resourceBudgetJson?.max_memory_mb ?? 2048)
+            },
+            status: 'active',
+            artifactKind: isOnnxArtifact ? 'ml_weight_model' : 'classical_trained_model',
+            lifecycleStatus: 'awaiting_approval',
+            architecture: freshJob.architecture,
+            trainingRunId: runId,
+            datasetVersionId: freshJob.datasetVersionId,
+            inputSpecJson: input.input_spec,
+            outputSpecJson: input.output_spec
+          })
+          .returning();
 
+        const insertedEvals: Array<typeof modelEvaluations.$inferSelect> = [];
         for (const [splitName, evalObj] of [
           ['val', input.val_evaluation],
           ['test', input.test_evaluation]
         ] as const) {
-          await tx.insert(modelEvaluations).values({
-            id: `meval_${crypto.randomUUID()}`,
-            workspaceId: freshJob.workspaceId,
-            modelArtifactId: modelId,
-            trainingRunId: runId,
-            datasetVersionId: freshJob.datasetVersionId,
-            evaluatedSplit: splitName,
-            metricsJson: (evalObj.metrics as Record<string, unknown>) ?? {},
-            confusionOrErrorJson: (evalObj.confusion_or_error as Record<string, unknown>) ?? {},
-            latencyBenchmarkJson: (evalObj.latency_benchmark as Record<string, unknown>) ?? {},
-            evaluatedByWorkerId: input.worker_id
+          const [evRow] = await tx
+            .insert(modelEvaluations)
+            .values({
+              id: `meval_${crypto.randomUUID()}`,
+              workspaceId: freshJob.workspaceId,
+              modelArtifactId: modelId,
+              trainingRunId: runId,
+              datasetVersionId: freshJob.datasetVersionId,
+              evaluatedSplit: splitName,
+              metricsJson: (evalObj.metrics as Record<string, unknown>) ?? {},
+              confusionOrErrorJson: (evalObj.confusion_or_error as Record<string, unknown>) ?? {},
+              latencyBenchmarkJson: (evalObj.latency_benchmark as Record<string, unknown>) ?? {},
+              evaluatedByWorkerId: input.worker_id
+            })
+            .returning();
+          if (evRow) insertedEvals.push(evRow);
+        }
+
+        if (insertedModel) {
+          const initialCard = buildStructuredModelCard({
+            model: insertedModel,
+            checksumIntact: true,
+            signatureStatus: 'unsigned_checksum_only',
+            run: null,
+            evaluations: insertedEvals.map(serializeEvaluation),
+            qualificationReports: []
           });
+          await tx
+            .update(modelArtifacts)
+            .set({ modelCardJson: initialCard as unknown as Record<string, unknown> })
+            .where(eq(modelArtifacts.id, modelId));
         }
 
         await tx
@@ -1377,13 +1483,609 @@ export class TrainingService {
     const evalRows = await this.db
       .select()
       .from(modelEvaluations)
-      .where(eq(modelEvaluations.modelArtifactId, modelRow.id));
+      .where(eq(modelEvaluations.modelArtifactId, modelRow.id))
+      .orderBy(desc(modelEvaluations.createdAt));
+
+    const qualRows = await this.db
+      .select()
+      .from(modelQualificationReports)
+      .where(eq(modelQualificationReports.modelArtifactId, modelRow.id))
+      .orderBy(desc(modelQualificationReports.createdAt));
+
+    const verifiedSummary = await this.verifyLiveModelIntegrity(modelRow);
+    const evalsSerialized = evalRows.map(serializeEvaluation);
+    const qualsSerialized = qualRows.map(serializeQualificationReport);
+    const modelCard = buildStructuredModelCard({
+      model: modelRow,
+      checksumIntact: verifiedSummary.checksum_intact,
+      signatureStatus: verifiedSummary.signature_status,
+      run: runRow,
+      evaluations: evalsSerialized,
+      qualificationReports: qualsSerialized
+    });
 
     return {
-      model: await this.verifyLiveModelIntegrity(modelRow),
+      model: verifiedSummary,
       training_run: runRow ? serializeTrainingRun(runRow) : null,
-      evaluations: evalRows.map(serializeEvaluation)
+      evaluations: evalsSerialized,
+      qualification_reports: qualsSerialized,
+      model_card: modelCard
     };
+  }
+
+  async createEvaluationProtocol(
+    workspaceId: string,
+    input: CreateEvaluationProtocolRequest,
+    actorUserId: string
+  ): Promise<ModelEvaluationProtocol> {
+    const id = `mprot_${crypto.randomUUID()}`;
+    const canonicalBody = {
+      workspace_id: workspaceId,
+      name: input.name.trim(),
+      task_type: input.task_type.trim(),
+      operating_envelope: input.operating_envelope ?? {},
+      thresholds: input.thresholds ?? {},
+      require_real_non_synthetic: input.require_real_non_synthetic ?? true,
+      require_cross_device_or_external: input.require_cross_device_or_external ?? false,
+      require_negative_oos: input.require_negative_oos ?? false
+    };
+    const protocolSha256 = canonicalJsonSha256(canonicalBody);
+
+    const [created] = await this.db
+      .insert(modelEvaluationProtocols)
+      .values({
+        id,
+        workspaceId,
+        name: canonicalBody.name,
+        taskType: canonicalBody.task_type,
+        operatingEnvelopeJson: canonicalBody.operating_envelope,
+        thresholdsJson: canonicalBody.thresholds as Record<string, unknown>,
+        requireRealNonSynthetic: canonicalBody.require_real_non_synthetic,
+        requireCrossDeviceOrExternal: canonicalBody.require_cross_device_or_external,
+        requireNegativeOos: canonicalBody.require_negative_oos,
+        protocolSha256,
+        createdByUserId: actorUserId
+      })
+      .returning();
+    return serializeEvaluationProtocol(created!);
+  }
+
+  async listEvaluationProtocols(workspaceIds: Set<string>): Promise<ModelEvaluationProtocol[]> {
+    if (workspaceIds.size === 0) return [];
+    const rows = await this.db
+      .select()
+      .from(modelEvaluationProtocols)
+      .where(inArray(modelEvaluationProtocols.workspaceId, Array.from(workspaceIds)))
+      .orderBy(desc(modelEvaluationProtocols.createdAt));
+    return rows.map(serializeEvaluationProtocol);
+  }
+
+  async listModelQualificationReports(
+    modelId: string,
+    workspaceIds: Set<string>
+  ): Promise<ModelQualificationReport[]> {
+    const detail = await this.getTrainedModelDetail(modelId, workspaceIds);
+    return detail.qualification_reports ?? [];
+  }
+
+  async getModelCard(modelId: string, workspaceIds: Set<string>): Promise<ModelCard> {
+    const detail = await this.getTrainedModelDetail(modelId, workspaceIds);
+    if (!detail.model_card) {
+      throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Model card unavailable');
+    }
+    return detail.model_card;
+  }
+
+  private async loadLabeledExternalAssetsForQualification(input: {
+    workspaceId: string;
+    assetIds: string[];
+    architecture: string;
+    problemType: string;
+    split: EvaluationSplit;
+  }): Promise<{ samples: TrainingManifestSample[]; syntheticFlags: boolean[] }> {
+    if (input.assetIds.length === 0) {
+      return { samples: [], syntheticFlags: [] };
+    }
+    const assets = await this.db
+      .select()
+      .from(mediaAssets)
+      .where(
+        and(inArray(mediaAssets.id, input.assetIds), eq(mediaAssets.workspaceId, input.workspaceId))
+      );
+    const assetById = new Map(assets.map((a) => [a.id, a]));
+    const taskType = getTaskTypeForArchitecture(input.architecture);
+
+    const annRows = await this.db
+      .select()
+      .from(assetAnnotations)
+      .where(inArray(assetAnnotations.assetId, input.assetIds))
+      .orderBy(desc(assetAnnotations.updatedAt));
+    const annByAsset = new Map<string, typeof assetAnnotations.$inferSelect>();
+    for (const a of annRows) {
+      if (!annByAsset.has(a.assetId) && a.verificationStatus !== 'rejected') {
+        annByAsset.set(a.assetId, a);
+      }
+    }
+
+    const samples: TrainingManifestSample[] = [];
+    const syntheticFlags: boolean[] = [];
+
+    for (const aid of input.assetIds) {
+      const asset = assetById.get(aid);
+      if (!asset || classifyAssetVerification(asset) !== 'verified') {
+        throw new AppError(
+          422,
+          'INVALID_QUALIFICATION_ASSET',
+          `Asset '${aid}' is missing, belongs to another workspace, or is not structurally verified`
+        );
+      }
+      const pilotMeta = (asset.metadataJson ?? {}) as Record<string, unknown>;
+      const isSyn = Boolean(pilotMeta.is_synthetic_debug) || Boolean(pilotMeta.synthetic_only);
+      syntheticFlags.push(isSyn);
+
+      const deviceLabel =
+        typeof pilotMeta.device_label === 'string' && pilotMeta.device_label.trim().length > 0
+          ? pilotMeta.device_label.trim()
+          : typeof pilotMeta.camera_device === 'string' && pilotMeta.camera_device.trim().length > 0
+            ? pilotMeta.camera_device.trim()
+            : asset.assetKind;
+
+      const ann = annByAsset.get(aid);
+      if (!ann) {
+        throw new AppError(
+          422,
+          'MISSING_ANNOTATION_VERSION',
+          `External qualification asset '${aid}' has no verified/approved annotation`
+        );
+      }
+      const val = validateAnnotationPayloadForProblem({
+        problemType: input.problemType as DatasetProblemType,
+        annotationType: ann.annotationType,
+        payload: ann.payloadJson
+      });
+      if (!val.valid) {
+        throw new AppError(422, val.code, val.reason);
+      }
+
+      let label = val.normalized_label;
+      if (taskType === 'anomaly') {
+        label = normalizeAnomalyLabel(label) ?? label;
+      }
+      const regTarget = taskType === 'regression' ? extractRegressionTarget(ann.payloadJson) : null;
+      const boxes =
+        taskType === 'detection'
+          ? extractSpatialDetectionBoxes(ann.payloadJson, ann.annotationType)
+          : undefined;
+      const instances =
+        taskType === 'segmentation'
+          ? extractSpatialSegmentationInstances(ann.payloadJson)
+          : undefined;
+
+      samples.push({
+        asset_id: asset.id,
+        split: input.split === 'val' || input.split === 'test' ? input.split : 'test',
+        label,
+        path: this.mediaStorage.resolveAbsolutePath(asset.storageKey),
+        asset_sha256: asset.sha256,
+        annotation_type: ann.annotationType,
+        device_label: deviceLabel,
+        image_width: asset.width ?? null,
+        image_height: asset.height ?? null,
+        ...(regTarget
+          ? {
+              numeric_target: regTarget.target_value,
+              target_variable: regTarget.target_variable,
+              target_unit: regTarget.target_unit
+            }
+          : {}),
+        ...(boxes ? { spatial_targets: { boxes } } : {}),
+        ...(instances
+          ? {
+              spatial_targets: {
+                instances: instances.map((i) => ({
+                  label: i.label,
+                  polygons: i.polygons,
+                  ...(i.mask_storage_key
+                    ? { mask_path: this.mediaStorage.resolveAbsolutePath(i.mask_storage_key) }
+                    : {})
+                }))
+              }
+            }
+          : {})
+      });
+    }
+    return { samples, syntheticFlags };
+  }
+
+  private async loadUnlabeledAssetSamples(
+    workspaceId: string,
+    assetIds: string[]
+  ): Promise<TrainingManifestSample[]> {
+    if (assetIds.length === 0) return [];
+    const assets = await this.db
+      .select()
+      .from(mediaAssets)
+      .where(and(inArray(mediaAssets.id, assetIds), eq(mediaAssets.workspaceId, workspaceId)));
+    const byId = new Map(assets.map((a) => [a.id, a]));
+    return assetIds.map((aid) => {
+      const asset = byId.get(aid);
+      if (!asset || classifyAssetVerification(asset) !== 'verified') {
+        throw new AppError(
+          422,
+          'INVALID_QUALIFICATION_ASSET',
+          `Asset '${aid}' is missing or not verified`
+        );
+      }
+      const pilotMeta = (asset.metadataJson ?? {}) as Record<string, unknown>;
+      const dev =
+        typeof pilotMeta.device_label === 'string' && pilotMeta.device_label.trim().length > 0
+          ? pilotMeta.device_label.trim()
+          : typeof pilotMeta.camera_device === 'string' && pilotMeta.camera_device.trim().length > 0
+            ? pilotMeta.camera_device.trim()
+            : asset.assetKind;
+      return {
+        asset_id: asset.id,
+        split: 'test' as const,
+        label: 'negative_oos',
+        path: this.mediaStorage.resolveAbsolutePath(asset.storageKey),
+        asset_sha256: asset.sha256,
+        device_label: dev
+      };
+    });
+  }
+
+  async runIndependentQualification(
+    modelId: string,
+    writableWorkspaceIds: Set<string>,
+    input: RunIndependentQualificationRequest,
+    actorUserId: string
+  ): Promise<ModelQualificationReport> {
+    if (!this.runner.runQualification) {
+      throw new AppError(500, 'RUNNER_NOT_SUPPORTED', 'Qualification runner unavailable');
+    }
+
+    const detail = await this.getTrainedModelDetail(modelId, writableWorkspaceIds);
+    const modelRow = await this.db
+      .select()
+      .from(modelArtifacts)
+      .where(eq(modelArtifacts.id, modelId))
+      .limit(1)
+      .then((rows) => rows[0]);
+    if (!modelRow) {
+      throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Model artifact not found');
+    }
+    if (modelRow.artifactKind === 'builtin_adapter' || !modelRow.storageKey) {
+      throw new AppError(
+        422,
+        'INVALID_MODEL_KIND',
+        'Independent weight qualification applies only to trained weight-backed models'
+      );
+    }
+    if (!detail.model.checksum_intact) {
+      throw new AppError(
+        409,
+        'ARTIFACT_CHECKSUM_MISMATCH',
+        'Cannot qualify model weights: live SHA-256 verification failed'
+      );
+    }
+
+    const workspaceId =
+      detail.training_run?.workspace_id ?? Array.from(writableWorkspaceIds)[0] ?? '';
+    if (!workspaceId || !writableWorkspaceIds.has(workspaceId)) {
+      throw new AppError(403, 'FORBIDDEN', 'Workspace access denied for qualification');
+    }
+
+    let protocolRow: typeof modelEvaluationProtocols.$inferSelect | null = null;
+    if (input.protocol_id) {
+      const pRows = await this.db
+        .select()
+        .from(modelEvaluationProtocols)
+        .where(
+          and(
+            eq(modelEvaluationProtocols.id, input.protocol_id),
+            eq(modelEvaluationProtocols.workspaceId, workspaceId)
+          )
+        )
+        .limit(1);
+      protocolRow = pRows[0] ?? null;
+      if (!protocolRow) {
+        throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Evaluation protocol not found');
+      }
+    }
+
+    const thresholds = protocolRow ? (protocolRow.thresholdsJson ?? {}) : (input.thresholds ?? {});
+    const requireRealNonSynthetic = protocolRow
+      ? Boolean(protocolRow.requireRealNonSynthetic)
+      : (input.require_real_non_synthetic ?? true);
+    const requireCrossDeviceOrExternal = protocolRow
+      ? Boolean(protocolRow.requireCrossDeviceOrExternal)
+      : (input.require_cross_device_or_external ?? false);
+    const requireNegativeOos = protocolRow
+      ? Boolean(protocolRow.requireNegativeOos)
+      : (input.require_negative_oos ?? false);
+    const protocolSha = protocolRow
+      ? protocolRow.protocolSha256
+      : canonicalJsonSha256({
+          thresholds,
+          requireRealNonSynthetic,
+          requireCrossDeviceOrExternal,
+          requireNegativeOos
+        });
+
+    const dsVersionId = input.dataset_version_id ?? modelRow.datasetVersionId;
+    const arch = modelRow.architecture ?? 'classical_logreg_features';
+    const outSpec = (modelRow.outputSpecJson ?? {}) as Record<string, unknown>;
+    const evalSplit: EvaluationSplit =
+      input.evaluated_split ?? ((input.external_asset_ids?.length ?? 0) > 0 ? 'external' : 'test');
+
+    let evalSamples: TrainingManifestSample[] = [];
+    const syntheticFlags: boolean[] = [];
+    let resolvedProblemType = String(outSpec.task_type ?? 'classification');
+
+    if ((input.external_asset_ids?.length ?? 0) > 0) {
+      if (dsVersionId) {
+        const dsVer = await this.db
+          .select({ problemType: trainingDatasets.problemType })
+          .from(trainingDatasetVersions)
+          .innerJoin(trainingDatasets, eq(trainingDatasets.id, trainingDatasetVersions.datasetId))
+          .where(eq(trainingDatasetVersions.id, dsVersionId))
+          .limit(1);
+        if (dsVer[0]) resolvedProblemType = dsVer[0].problemType;
+      }
+      const extLoaded = await this.loadLabeledExternalAssetsForQualification({
+        workspaceId,
+        assetIds: input.external_asset_ids!,
+        architecture: arch,
+        problemType: resolvedProblemType,
+        split: evalSplit
+      });
+      evalSamples = extLoaded.samples;
+      syntheticFlags.push(...extLoaded.syntheticFlags);
+    } else if (dsVersionId) {
+      const dsVerRows = await this.db
+        .select({
+          version: trainingDatasetVersions,
+          projectId: trainingDatasets.projectId,
+          problemType: trainingDatasets.problemType
+        })
+        .from(trainingDatasetVersions)
+        .innerJoin(trainingDatasets, eq(trainingDatasets.id, trainingDatasetVersions.datasetId))
+        .where(eq(trainingDatasetVersions.id, dsVersionId))
+        .limit(1);
+      const dsTarget = dsVerRows[0];
+      if (!dsTarget) {
+        throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Dataset version not found');
+      }
+      resolvedProblemType = dsTarget.problemType;
+      const snap = await loadVerifiedPublishedSnapshotForTraining({
+        db: this.db,
+        mediaStorage: this.mediaStorage,
+        workspaceId,
+        projectId: dsTarget.projectId,
+        datasetVersionId: dsVersionId,
+        architecture: arch,
+        allowWithdrawalOverride: true,
+        verifyDiskMedia: true
+      });
+      const targetSplit = evalSplit === 'val' ? 'val' : 'test';
+      const splitSamples = snap.samples.filter((s) => s.split === targetSplit);
+      evalSamples = splitSamples.length > 0 ? splitSamples : snap.samples;
+
+      const assetIds = Array.from(new Set(evalSamples.map((s) => s.asset_id)));
+      const aRows =
+        assetIds.length > 0
+          ? await this.db.select().from(mediaAssets).where(inArray(mediaAssets.id, assetIds))
+          : [];
+      const aMap = new Map(aRows.map((a) => [a.id, a]));
+      for (const s of evalSamples) {
+        const asset = aMap.get(s.asset_id);
+        const pilotMeta = (asset?.metadataJson ?? {}) as Record<string, unknown>;
+        syntheticFlags.push(
+          Boolean(pilotMeta.is_synthetic_debug) || Boolean(pilotMeta.synthetic_only)
+        );
+        if (asset) {
+          s.device_label =
+            typeof pilotMeta.device_label === 'string' && pilotMeta.device_label.trim().length > 0
+              ? pilotMeta.device_label.trim()
+              : typeof pilotMeta.camera_device === 'string' &&
+                  pilotMeta.camera_device.trim().length > 0
+                ? pilotMeta.camera_device.trim()
+                : asset.assetKind;
+        }
+      }
+    } else {
+      throw new AppError(
+        422,
+        'MISSING_EVALUATION_DATA',
+        'Provide either dataset_version_id or external_asset_ids to qualify model'
+      );
+    }
+
+    const negOosSamples = await this.loadUnlabeledAssetSamples(
+      workspaceId,
+      input.negative_oos_asset_ids ?? []
+    );
+    const qualFailSamples = await this.loadUnlabeledAssetSamples(
+      workspaceId,
+      input.quality_failure_asset_ids ?? []
+    );
+
+    const isSyntheticOnly =
+      syntheticFlags.length > 0 && syntheticFlags.every((flag) => flag === true);
+
+    if (
+      modelRow.lifecycleStatus === 'experimental' ||
+      modelRow.lifecycleStatus === 'awaiting_approval'
+    ) {
+      await this.db
+        .update(modelArtifacts)
+        .set({ lifecycleStatus: 'evaluating', qualificationStatus: 'evaluating' })
+        .where(eq(modelArtifacts.id, modelRow.id));
+    }
+
+    const qualRes = await this.runner.runQualification(
+      {
+        weights_path: this.mediaStorage.resolveAbsolutePath(modelRow.storageKey),
+        expected_sha256: modelRow.sha256,
+        samples: evalSamples,
+        negative_oos_samples: negOosSamples,
+        quality_failure_samples: qualFailSamples,
+        thresholds,
+        confidence_threshold: input.confidence_threshold ?? 0.5,
+        run_robustness_suite: input.run_robustness_suite ?? true
+      },
+      this.mediaStorage.resolveAbsolutePath('temporary/processing')
+    );
+
+    const blockingReasons = [...qualRes.blocking_reasons];
+    if (requireCrossDeviceOrExternal && evalSplit !== 'external' && evalSplit !== 'cross_device') {
+      blockingReasons.push(
+        'EXTERNAL_OR_CROSS_DEVICE_SET_REQUIRED: protocol requires external or cross_device validation assets'
+      );
+    }
+    if (requireNegativeOos && negOosSamples.length === 0) {
+      blockingReasons.push(
+        'NEGATIVE_OOS_SET_REQUIRED: protocol requires explicit negative / out-of-scope examples'
+      );
+    }
+
+    let qualificationVerdict: 'pass' | 'fail' | 'blocked_synthetic_only';
+    let nextQualStatus: QualificationStatus;
+    let gatePassed = false;
+
+    if (blockingReasons.length > 0) {
+      qualificationVerdict = 'fail';
+      nextQualStatus = 'failed_qualification';
+    } else if (requireRealNonSynthetic && isSyntheticOnly) {
+      qualificationVerdict = 'blocked_synthetic_only';
+      nextQualStatus = 'unqualified';
+      blockingReasons.push(
+        'SYNTHETIC_ONLY_QUALIFICATION_PROHIBITED: evaluation used synthetic-only assets; supply real physical captures to qualify'
+      );
+    } else {
+      qualificationVerdict = 'pass';
+      nextQualStatus = 'qualified';
+      gatePassed = true;
+    }
+
+    const evalId = `meval_${crypto.randomUUID()}`;
+    const reportId = `mqual_${crypto.randomUUID()}`;
+
+    const savedReport = await this.db.transaction(async (tx) => {
+      await tx.insert(modelEvaluations).values({
+        id: evalId,
+        workspaceId,
+        modelArtifactId: modelRow.id,
+        trainingRunId: modelRow.trainingRunId,
+        datasetVersionId: dsVersionId,
+        evaluatedSplit: evalSplit,
+        metricsJson: qualRes.metrics,
+        confusionOrErrorJson: qualRes.confusion_or_error,
+        latencyBenchmarkJson: qualRes.latency_benchmark,
+        evaluationProtocolId: protocolRow?.id ?? null,
+        robustnessReportJson: qualRes.robustness_report,
+        statisticalReportJson: qualRes.statistical_report,
+        failureCasesJson: qualRes.failure_cases,
+        qualificationVerdict,
+        isSyntheticOnly,
+        evaluatedByWorkerId: 'p38_independent_evaluator'
+      });
+
+      const allEvals = await tx
+        .select()
+        .from(modelEvaluations)
+        .where(eq(modelEvaluations.modelArtifactId, modelRow.id))
+        .orderBy(desc(modelEvaluations.createdAt));
+
+      const nextLifecycle =
+        modelRow.lifecycleStatus === 'approved' || modelRow.lifecycleStatus === 'deployed'
+          ? modelRow.lifecycleStatus
+          : 'awaiting_approval';
+
+      const [updatedModel] = await tx
+        .update(modelArtifacts)
+        .set({
+          lifecycleStatus: nextLifecycle,
+          qualificationStatus: nextQualStatus,
+          qualificationProtocolId: protocolRow?.id ?? null,
+          qualificationSummaryJson: {
+            latest_report_id: reportId,
+            qualification_verdict: qualificationVerdict,
+            acceptance_gate_passed: gatePassed,
+            is_synthetic_only: isSyntheticOnly,
+            blocking_reasons: blockingReasons,
+            sample_count: qualRes.sample_count,
+            wilson_ci_95: qualRes.statistical_report.wilson_ci_95,
+            min_robustness_retention: qualRes.robustness_report.min_robustness_retention
+          }
+        })
+        .where(eq(modelArtifacts.id, modelRow.id))
+        .returning();
+
+      const draftReport: ModelQualificationReport = {
+        id: reportId,
+        workspace_id: workspaceId,
+        model_artifact_id: modelRow.id,
+        model_sha256: modelRow.sha256,
+        protocol_id: protocolRow?.id ?? null,
+        protocol_sha256: protocolSha,
+        dataset_version_id: dsVersionId ?? null,
+        evaluation_id: evalId,
+        evaluated_split: evalSplit,
+        is_synthetic_only: isSyntheticOnly,
+        acceptance_gate_passed: gatePassed,
+        qualification_verdict: qualificationVerdict,
+        blocking_reasons: blockingReasons,
+        statistical_report: qualRes.statistical_report,
+        robustness_report: qualRes.robustness_report,
+        failure_cases: qualRes.failure_cases,
+        model_card_snapshot: {},
+        created_by_user_id: actorUserId,
+        created_at: new Date().toISOString()
+      };
+
+      const builtCard = buildStructuredModelCard({
+        model: updatedModel!,
+        checksumIntact: true,
+        signatureStatus: detail.model.signature_status,
+        run: null,
+        evaluations: allEvals.map(serializeEvaluation),
+        qualificationReports: [draftReport, ...(detail.qualification_reports ?? [])]
+      });
+
+      await tx
+        .update(modelArtifacts)
+        .set({ modelCardJson: builtCard as unknown as Record<string, unknown> })
+        .where(eq(modelArtifacts.id, modelRow.id));
+
+      const [insertedReport] = await tx
+        .insert(modelQualificationReports)
+        .values({
+          id: reportId,
+          workspaceId,
+          modelArtifactId: modelRow.id,
+          modelSha256: modelRow.sha256,
+          protocolId: protocolRow?.id ?? null,
+          protocolSha256: protocolSha,
+          datasetVersionId: dsVersionId ?? null,
+          evaluationId: evalId,
+          evaluatedSplit: evalSplit,
+          isSyntheticOnly,
+          acceptanceGatePassed: gatePassed,
+          qualificationVerdict,
+          blockingReasonsJson: blockingReasons,
+          statisticalReportJson: qualRes.statistical_report,
+          robustnessReportJson: qualRes.robustness_report,
+          failureCasesJson: qualRes.failure_cases,
+          modelCardSnapshotJson: builtCard as unknown as Record<string, unknown>,
+          createdByUserId: actorUserId
+        })
+        .returning();
+
+      return serializeQualificationReport(insertedReport!);
+    });
+
+    return savedReport;
   }
 }
 

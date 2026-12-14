@@ -1,9 +1,14 @@
 import crypto from 'node:crypto';
 import {
   AttachModelSignatureRequestSchema,
+  CreateEvaluationProtocolRequestSchema,
   CreateTrainingJobRequestSchema,
   ErrorEnvelopeSchema,
+  ModelCardSchema,
+  ModelEvaluationProtocolSchema,
+  ModelQualificationReportSchema,
   RegisterSigningKeyRequestSchema,
+  RunIndependentQualificationRequestSchema,
   TrainedModelDetailResponseSchema,
   TrainedModelSummarySchema,
   TrainingJobDetailResponseSchema,
@@ -331,6 +336,168 @@ export const trainingRoutes: FastifyPluginAsync<TrainingRoutesOptions> = async (
       const auth = getAuthContext(request);
       const ws = await getMemberWorkspaceIds(opts.db, auth.user.id);
       return opts.trainingService.getTrainedModelDetail(request.params.modelId, ws);
+    }
+  );
+
+  app.get(
+    '/api/v1/workspaces/:workspaceId/evaluation-protocols',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        params: Type.Object({ workspaceId: Type.String({ minLength: 1 }) }),
+        response: {
+          200: Type.Object({ protocols: Type.Array(ModelEvaluationProtocolSchema) }),
+          401: ErrorEnvelopeSchema,
+          403: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const ws = await getMemberWorkspaceIds(opts.db, auth.user.id);
+      if (!ws.has(request.params.workspaceId)) {
+        throw new AppError(403, 'FORBIDDEN', 'Workspace access required');
+      }
+      return {
+        protocols: await opts.trainingService.listEvaluationProtocols(
+          new Set([request.params.workspaceId])
+        )
+      };
+    }
+  );
+
+  app.post(
+    '/api/v1/workspaces/:workspaceId/evaluation-protocols',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        params: Type.Object({ workspaceId: Type.String({ minLength: 1 }) }),
+        body: CreateEvaluationProtocolRequestSchema,
+        response: {
+          201: ModelEvaluationProtocolSchema,
+          400: ErrorEnvelopeSchema,
+          401: ErrorEnvelopeSchema,
+          403: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request, reply) => {
+      const auth = getAuthContext(request);
+      const writableRows = await opts.db
+        .select({ workspaceId: memberships.workspaceId, role: memberships.role })
+        .from(memberships)
+        .where(
+          and(
+            eq(memberships.userId, auth.user.id),
+            eq(memberships.workspaceId, request.params.workspaceId),
+            eq(memberships.status, 'active')
+          )
+        )
+        .limit(1);
+      const member = writableRows[0];
+      if (!member || !canCreateProject(normalizeRole(member.role))) {
+        throw new AppError(
+          403,
+          'FORBIDDEN',
+          'Viewers cannot declare evaluation qualification protocols'
+        );
+      }
+      const created = await opts.trainingService.createEvaluationProtocol(
+        request.params.workspaceId,
+        request.body,
+        auth.user.id
+      );
+      reply.code(201);
+      return created;
+    }
+  );
+
+  app.post(
+    '/api/v1/trained-models/:modelId/qualify',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        params: Type.Object({ modelId: Type.String({ minLength: 1 }) }),
+        body: RunIndependentQualificationRequestSchema,
+        response: {
+          200: ModelQualificationReportSchema,
+          400: ErrorEnvelopeSchema,
+          401: ErrorEnvelopeSchema,
+          403: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema,
+          409: ErrorEnvelopeSchema,
+          422: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const writableWs = new Set<string>();
+      const rows = await opts.db
+        .select({ workspaceId: memberships.workspaceId, role: memberships.role })
+        .from(memberships)
+        .where(and(eq(memberships.userId, auth.user.id), eq(memberships.status, 'active')));
+      for (const r of rows) {
+        if (canCreateProject(normalizeRole(r.role))) writableWs.add(r.workspaceId);
+      }
+      if (writableWs.size === 0) {
+        throw new AppError(
+          403,
+          'FORBIDDEN',
+          'Viewers cannot execute independent model qualification'
+        );
+      }
+      return opts.trainingService.runIndependentQualification(
+        request.params.modelId,
+        writableWs,
+        request.body,
+        auth.user.id
+      );
+    }
+  );
+
+  app.get(
+    '/api/v1/trained-models/:modelId/model-card',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        params: Type.Object({ modelId: Type.String({ minLength: 1 }) }),
+        response: {
+          200: ModelCardSchema,
+          401: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const ws = await getMemberWorkspaceIds(opts.db, auth.user.id);
+      return opts.trainingService.getModelCard(request.params.modelId, ws);
+    }
+  );
+
+  app.get(
+    '/api/v1/trained-models/:modelId/qualification-reports',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        params: Type.Object({ modelId: Type.String({ minLength: 1 }) }),
+        response: {
+          200: Type.Object({ reports: Type.Array(ModelQualificationReportSchema) }),
+          401: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const ws = await getMemberWorkspaceIds(opts.db, auth.user.id);
+      return {
+        reports: await opts.trainingService.listModelQualificationReports(
+          request.params.modelId,
+          ws
+        )
+      };
     }
   );
 

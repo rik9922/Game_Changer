@@ -25,6 +25,7 @@ import {
   listProjectTrainingJobs,
   listTrainedModels,
   resumeTrainingJob,
+  runIndependentQualification,
   runTrainingJobLocally,
   submitTrainingJob
 } from '../lib/api.js';
@@ -241,6 +242,25 @@ export function ModelStudioPanel({ projectId, userRole, view = 'all' }: ModelStu
       await loadWorkspaceTraining();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed resuming training job');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRunQualification(modelId: string) {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const report = await runIndependentQualification(modelId, {
+        run_robustness_suite: true
+      });
+      await loadWorkspaceTraining();
+      setNotice(
+        `Qualification ${report.qualification_verdict} (${report.acceptance_gate_passed ? 'PASS' : 'BLOCKED'}${report.is_synthetic_only ? ' · synthetic-only' : ''})`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed running independent qualification');
     } finally {
       setBusy(false);
     }
@@ -530,11 +550,34 @@ export function ModelStudioPanel({ projectId, userRole, view = 'all' }: ModelStu
                     >
                       {inspectedDetail.model.signature_status}
                     </StatusPill>
+                    <StatusPill
+                      tone={
+                        inspectedDetail.model.qualification_status === 'qualified'
+                          ? 'success'
+                          : inspectedDetail.model.qualification_status === 'failed_qualification'
+                            ? 'danger'
+                            : 'warning'
+                      }
+                    >
+                      qual:{inspectedDetail.model.qualification_status ?? 'unqualified'}
+                    </StatusPill>
                   </div>
                   <p className="small mono" style={{ color: 'var(--cip-ink-100)', margin: 0 }}>
                     sha256:{inspectedDetail.model.sha256.slice(0, 16)}… ·{' '}
                     {inspectedDetail.model.checksum_intact ? 'checksum intact' : 'mismatch'}
                   </p>
+                  {canWrite && (
+                    <div style={{ marginTop: 10 }}>
+                      <button
+                        type="button"
+                        className="ml-btn-secondary"
+                        disabled={busy}
+                        onClick={() => void handleRunQualification(inspectedDetail.model.id)}
+                      >
+                        Run P38 Qualification &amp; Robustness
+                      </button>
+                    </div>
+                  )}
                 </>
               ) : (
                 <p className="small" style={{ color: 'var(--cip-ink-100)', margin: '8px 0 0 0' }}>
@@ -605,6 +648,60 @@ export function ModelStudioPanel({ projectId, userRole, view = 'all' }: ModelStu
                       {String(activeEval.latency_benchmark.p50_ms ?? '—')} ms
                     </strong>
                   </div>
+                  {inspectedDetail?.qualification_reports &&
+                    inspectedDetail.qualification_reports.length > 0 && (
+                      <div className="stack small" style={{ gap: 4, paddingTop: 6 }}>
+                        <span className="muted">
+                          Qualification:{' '}
+                          <strong className="mono">
+                            {inspectedDetail.qualification_reports[0]!.qualification_verdict} (
+                            {inspectedDetail.qualification_reports[0]!.is_synthetic_only
+                              ? 'synthetic-only'
+                              : 'real-data'}
+                            )
+                          </strong>
+                        </span>
+                        {Array.isArray(
+                          inspectedDetail.qualification_reports[0]!.statistical_report.wilson_ci_95
+                        ) && (
+                          <span className="muted">
+                            95% Wilson CI:{' '}
+                            <strong className="mono">
+                              [
+                              {(
+                                inspectedDetail.qualification_reports[0]!.statistical_report
+                                  .wilson_ci_95 as number[]
+                              ).join(', ')}
+                              ]
+                            </strong>
+                          </span>
+                        )}
+                        {inspectedDetail.qualification_reports[0]!.robustness_report
+                          .min_robustness_retention !== undefined && (
+                          <span className="muted">
+                            Robustness Retention:{' '}
+                            <strong className="mono">
+                              {String(
+                                inspectedDetail.qualification_reports[0]!.robustness_report
+                                  .min_robustness_retention
+                              )}
+                            </strong>
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  {inspectedDetail?.model_card && (
+                    <div className="stack small" style={{ gap: 4, paddingTop: 6 }}>
+                      <span className="muted">
+                        Model Card:{' '}
+                        <strong className="mono">{inspectedDetail.model_card.intended_use}</strong>
+                      </span>
+                      <span className="muted">
+                        Known Limitations:{' '}
+                        <span>{inspectedDetail.model_card.known_limitations[0] ?? '—'}</span>
+                      </span>
+                    </div>
+                  )}
                   {inspectedDetail?.model.output_spec &&
                     typeof inspectedDetail.model.output_spec.model_specification === 'object' &&
                     inspectedDetail.model.output_spec.model_specification !== null && (
@@ -614,8 +711,10 @@ export function ModelStudioPanel({ projectId, userRole, view = 'all' }: ModelStu
                           <strong className="mono">
                             {String(
                               (
-                                inspectedDetail.model.output_spec
-                                  .model_specification as Record<string, unknown>
+                                inspectedDetail.model.output_spec.model_specification as Record<
+                                  string,
+                                  unknown
+                                >
                               ).target_variable ?? '—'
                             )}
                           </strong>
@@ -625,8 +724,10 @@ export function ModelStudioPanel({ projectId, userRole, view = 'all' }: ModelStu
                           <strong className="mono">
                             {String(
                               (
-                                inspectedDetail.model.output_spec
-                                  .model_specification as Record<string, unknown>
+                                inspectedDetail.model.output_spec.model_specification as Record<
+                                  string,
+                                  unknown
+                                >
                               ).threshold_selection ?? '—'
                             )}
                           </strong>
@@ -636,8 +737,109 @@ export function ModelStudioPanel({ projectId, userRole, view = 'all' }: ModelStu
                           <strong className="mono">
                             {String(
                               (
-                                inspectedDetail.model.output_spec
-                                  .model_specification as Record<string, unknown>
+                                inspectedDetail.model.output_spec.model_specification as Record<
+                                  string,
+                                  unknown
+                                >
+                              ).uncertainty ?? '—'
+                            )}
+                          </strong>
+                        </span>
+                      </div>
+                    )}
+                  {inspectedDetail?.qualification_reports &&
+                    inspectedDetail.qualification_reports.length > 0 && (
+                      <div className="stack small" style={{ gap: 4, paddingTop: 6 }}>
+                        <span className="muted">
+                          Qualification:{' '}
+                          <strong className="mono">
+                            {inspectedDetail.qualification_reports[0]!.qualification_verdict} (
+                            {inspectedDetail.qualification_reports[0]!.is_synthetic_only
+                              ? 'synthetic-only'
+                              : 'real-data'}
+                            )
+                          </strong>
+                        </span>
+                        {Array.isArray(
+                          inspectedDetail.qualification_reports[0]!.statistical_report.wilson_ci_95
+                        ) && (
+                          <span className="muted">
+                            95% Wilson CI:{' '}
+                            <strong className="mono">
+                              [
+                              {(
+                                inspectedDetail.qualification_reports[0]!.statistical_report
+                                  .wilson_ci_95 as number[]
+                              ).join(', ')}
+                              ]
+                            </strong>
+                          </span>
+                        )}
+                        {inspectedDetail.qualification_reports[0]!.robustness_report
+                          .min_robustness_retention !== undefined && (
+                          <span className="muted">
+                            Robustness Retention:{' '}
+                            <strong className="mono">
+                              {String(
+                                inspectedDetail.qualification_reports[0]!.robustness_report
+                                  .min_robustness_retention
+                              )}
+                            </strong>
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  {inspectedDetail?.model_card && (
+                    <div className="stack small" style={{ gap: 4, paddingTop: 6 }}>
+                      <span className="muted">
+                        Model Card:{' '}
+                        <strong className="mono">{inspectedDetail.model_card.intended_use}</strong>
+                      </span>
+                      <span className="muted">
+                        Known Limitations:{' '}
+                        <span>{inspectedDetail.model_card.known_limitations[0] ?? '—'}</span>
+                      </span>
+                    </div>
+                  )}
+                  {inspectedDetail?.model.output_spec &&
+                    typeof inspectedDetail.model.output_spec.model_specification === 'object' &&
+                    inspectedDetail.model.output_spec.model_specification !== null && (
+                      <div className="stack small" style={{ gap: 4, paddingTop: 6 }}>
+                        <span className="muted">
+                          Target:{' '}
+                          <strong className="mono">
+                            {String(
+                              (
+                                inspectedDetail.model.output_spec.model_specification as Record<
+                                  string,
+                                  unknown
+                                >
+                              ).target_variable ?? '—'
+                            )}
+                          </strong>
+                        </span>
+                        <span className="muted">
+                          Threshold / Envelope:{' '}
+                          <strong className="mono">
+                            {String(
+                              (
+                                inspectedDetail.model.output_spec.model_specification as Record<
+                                  string,
+                                  unknown
+                                >
+                              ).threshold_selection ?? '—'
+                            )}
+                          </strong>
+                        </span>
+                        <span className="muted">
+                          Uncertainty:{' '}
+                          <strong className="mono">
+                            {String(
+                              (
+                                inspectedDetail.model.output_spec.model_specification as Record<
+                                  string,
+                                  unknown
+                                >
                               ).uncertainty ?? '—'
                             )}
                           </strong>

@@ -18,6 +18,7 @@ import cv2
 import numpy as np
 import onnxruntime as ort
 
+from vision_worker.evaluation_p38 import evaluate_independent_qualification
 from vision_worker.preprocessing import (
     PREPROCESSING_CONTRACTS as PREPROCESSING_CONTRACTS,
 )
@@ -2502,32 +2503,18 @@ def run_training_pipeline(manifest: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def predict_with_weights(
-    weights_path: str | Path,
-    expected_sha256: str,
-    image_path: str | Path,
+def _predict_decoded_bgr(
+    handle: dict[str, Any] | _OnnxModelHandle,
+    bgr: np.ndarray,
+    *,
+    actual_sha: str,
+    classes: list[str],
+    extractor_id: str,
+    arch: str,
+    render_overlay: bool = True,
 ) -> dict[str, Any]:
-    """Verify SHA-256 of JSON or ONNX weight file, preprocess deterministically, and predict."""
-    w_path = Path(weights_path)
-    raw_bytes = w_path.read_bytes()
-    actual_sha = hashlib.sha256(raw_bytes).hexdigest()
-    if actual_sha != expected_sha256:
-        raise ValueError(
-            f"WEIGHT_CHECKSUM_MISMATCH: expected {expected_sha256}, observed {actual_sha}"
-        )
-
-    handle = _load_model_handle(raw_bytes)
-    if isinstance(handle, _OnnxModelHandle):
-        classes = handle.classes
-        extractor_id = handle.feature_extractor
-        arch = handle.architecture
-    else:
-        classes = [str(c) for c in handle["classes"]]
-        extractor_id = str(handle.get("preprocessing_version", "p18.hsv_spatial_quality.v1"))
-        arch = str(handle["architecture"])
-
+    """Run deterministic preprocessing + forward decode on an already-decoded BGR array."""
     t0 = time.perf_counter()
-    bgr = decode_bounded_bgr_file(image_path)
     orig_h, orig_w = int(bgr.shape[0]), int(bgr.shape[1])
     model_input = extract_model_input_by_contract(bgr, extractor_id)
 
@@ -2574,7 +2561,7 @@ def predict_with_weights(
             orig_h,
             classes,
             mask_threshold=mask_thresh,
-            render_overlay=True,
+            render_overlay=render_overlay,
             bgr=bgr,
         )
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 4)
@@ -2616,7 +2603,7 @@ def predict_with_weights(
             bgr,
             threshold=thresh,
             abstain_margin=abstain_m,
-            render_overlay=True,
+            render_overlay=render_overlay,
         )
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 4)
         abstained = bool(dec["abstained"])
@@ -2733,6 +2720,89 @@ def predict_with_weights(
     }
 
 
+def predict_with_weights(
+    weights_path: str | Path,
+    expected_sha256: str,
+    image_path: str | Path,
+) -> dict[str, Any]:
+    """Verify SHA-256 of JSON or ONNX weight file, preprocess deterministically, and predict."""
+    w_path = Path(weights_path)
+    raw_bytes = w_path.read_bytes()
+    actual_sha = hashlib.sha256(raw_bytes).hexdigest()
+    if actual_sha != expected_sha256:
+        raise ValueError(
+            f"WEIGHT_CHECKSUM_MISMATCH: expected {expected_sha256}, observed {actual_sha}"
+        )
+
+    handle = _load_model_handle(raw_bytes)
+    if isinstance(handle, _OnnxModelHandle):
+        classes = handle.classes
+        extractor_id = handle.feature_extractor
+        arch = handle.architecture
+    else:
+        classes = [str(c) for c in handle["classes"]]
+        extractor_id = str(handle.get("preprocessing_version", "p18.hsv_spatial_quality.v1"))
+        arch = str(handle["architecture"])
+
+    bgr = decode_bounded_bgr_file(image_path)
+    return _predict_decoded_bgr(
+        handle,
+        bgr,
+        actual_sha=actual_sha,
+        classes=classes,
+        extractor_id=extractor_id,
+        arch=arch,
+        render_overlay=True,
+    )
+
+
+def run_qualification_from_manifest(manifest: dict[str, Any]) -> dict[str, Any]:
+    """Run §6.8 independent qualification suite on frozen weights without retraining."""
+    w_path = Path(str(manifest["weights_path"]))
+    raw_bytes = w_path.read_bytes()
+    actual_sha = hashlib.sha256(raw_bytes).hexdigest()
+    expected_sha = manifest.get("expected_sha256")
+    if isinstance(expected_sha, str) and expected_sha and actual_sha != expected_sha:
+        raise ValueError(
+            f"WEIGHT_CHECKSUM_MISMATCH: expected {expected_sha}, observed {actual_sha}"
+        )
+
+    handle = _load_model_handle(raw_bytes)
+    if isinstance(handle, _OnnxModelHandle):
+        classes = handle.classes
+        extractor_id = handle.feature_extractor
+        arch = handle.architecture
+        task_type = handle.task_type
+    else:
+        classes = [str(c) for c in handle["classes"]]
+        extractor_id = str(handle.get("preprocessing_version", "p18.hsv_spatial_quality.v1"))
+        arch = str(handle["architecture"])
+        task_type = str(resolve_architecture_spec(arch).get("task_type", "classification"))
+
+    max_pixels = int(manifest.get("max_pixels", 12_000_000))
+    return evaluate_independent_qualification(
+        samples=list(manifest.get("samples", [])),
+        negative_oos_samples=list(manifest.get("negative_oos_samples", [])),
+        quality_failure_samples=list(manifest.get("quality_failure_samples", [])),
+        task_type=task_type,
+        classes=classes,
+        predict_bgr_fn=lambda bgr, render: _predict_decoded_bgr(
+            handle,
+            bgr,
+            actual_sha=actual_sha,
+            classes=classes,
+            extractor_id=extractor_id,
+            arch=arch,
+            render_overlay=render,
+        ),
+        evaluate_frozen_fn=lambda smp: evaluate_weights_on_samples(handle, smp),
+        thresholds=dict(manifest.get("thresholds", {})),
+        confidence_threshold=float(manifest.get("confidence_threshold", 0.5)),
+        run_robustness_suite=bool(manifest.get("run_robustness_suite", True)),
+        max_pixels=max_pixels,
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="P18 classical ML training and evaluation CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -2742,6 +2812,11 @@ def main(argv: list[str] | None = None) -> int:
 
     eval_cmd = sub.add_parser("evaluate", help="Evaluate frozen model weights on split samples")
     eval_cmd.add_argument("--manifest", required=True)
+
+    qual_cmd = sub.add_parser(
+        "qualify", help="Run §6.8 independent qualification, robustness, and OOS evaluation"
+    )
+    qual_cmd.add_argument("--manifest", required=True)
 
     pred_cmd = sub.add_parser(
         "predict", help="Predict on an input image with checksum verification"
@@ -2759,6 +2834,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "train":
         print(json.dumps(run_training_pipeline(manifest)))
+        return 0
+
+    if args.command == "qualify":
+        print(json.dumps(run_qualification_from_manifest(manifest)))
         return 0
 
     weights = Path(str(manifest["weights_path"])).read_bytes()

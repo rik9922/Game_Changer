@@ -249,20 +249,155 @@ export const TrainingRunSchema = Type.Object({
 });
 export type TrainingRun = Static<typeof TrainingRunSchema>;
 
+export const EvaluationSplitSchema = Type.Union([
+  Type.Literal('val'),
+  Type.Literal('test'),
+  Type.Literal('external'),
+  Type.Literal('cross_device'),
+  Type.Literal('negative_oos'),
+  Type.Literal('robustness')
+]);
+export type EvaluationSplit = Static<typeof EvaluationSplitSchema>;
+
+export const QualificationStatusSchema = Type.Union([
+  Type.Literal('unqualified'),
+  Type.Literal('evaluating'),
+  Type.Literal('failed_qualification'),
+  Type.Literal('qualified')
+]);
+export type QualificationStatus = Static<typeof QualificationStatusSchema>;
+
+export const QualificationVerdictSchema = Type.Union([
+  Type.Literal('not_run'),
+  Type.Literal('pass'),
+  Type.Literal('fail'),
+  Type.Literal('blocked_synthetic_only')
+]);
+export type QualificationVerdict = Static<typeof QualificationVerdictSchema>;
+
+export const EvaluationThresholdsSchema = Type.Object({
+  min_accuracy: Type.Optional(Type.Number({ minimum: 0, maximum: 1 })),
+  min_macro_f1: Type.Optional(Type.Number({ minimum: 0, maximum: 1 })),
+  max_false_positive_rate: Type.Optional(Type.Number({ minimum: 0, maximum: 1 })),
+  max_false_negative_rate: Type.Optional(Type.Number({ minimum: 0, maximum: 1 })),
+  min_selective_accuracy: Type.Optional(Type.Number({ minimum: 0, maximum: 1 })),
+  min_robustness_retention: Type.Optional(Type.Number({ minimum: 0, maximum: 1 })),
+  max_oos_false_positive_rate: Type.Optional(Type.Number({ minimum: 0, maximum: 1 })),
+  min_capture_quality_abstention_rate: Type.Optional(Type.Number({ minimum: 0, maximum: 1 })),
+  max_mae: Type.Optional(Type.Number({ minimum: 0 })),
+  min_r2: Type.Optional(Type.Number({ minimum: -10, maximum: 1 })),
+  min_auroc: Type.Optional(Type.Number({ minimum: 0, maximum: 1 }))
+});
+export type EvaluationThresholds = Static<typeof EvaluationThresholdsSchema>;
+
+export const ModelEvaluationProtocolSchema = Type.Object({
+  id: Type.String(),
+  workspace_id: Type.String(),
+  name: Type.String(),
+  task_type: Type.String(),
+  operating_envelope: Type.Record(Type.String(), Type.Unknown()),
+  thresholds: Type.Partial(EvaluationThresholdsSchema),
+  require_real_non_synthetic: Type.Boolean(),
+  require_cross_device_or_external: Type.Boolean(),
+  require_negative_oos: Type.Boolean(),
+  protocol_sha256: Type.String(),
+  created_by_user_id: Type.String(),
+  created_at: Type.String({ format: 'date-time' })
+});
+export type ModelEvaluationProtocol = Static<typeof ModelEvaluationProtocolSchema>;
+
+export const CreateEvaluationProtocolRequestSchema = Type.Object({
+  name: Type.String({ minLength: 2, maxLength: 120 }),
+  task_type: Type.String({ minLength: 2, maxLength: 60 }),
+  operating_envelope: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+  thresholds: Type.Partial(EvaluationThresholdsSchema),
+  require_real_non_synthetic: Type.Optional(Type.Boolean()),
+  require_cross_device_or_external: Type.Optional(Type.Boolean()),
+  require_negative_oos: Type.Optional(Type.Boolean())
+});
+export type CreateEvaluationProtocolRequest = Static<typeof CreateEvaluationProtocolRequestSchema>;
+
+export const RunIndependentQualificationRequestSchema = Type.Object({
+  protocol_id: Type.Optional(Type.String({ minLength: 1 })),
+  thresholds: Type.Optional(Type.Partial(EvaluationThresholdsSchema)),
+  require_real_non_synthetic: Type.Optional(Type.Boolean()),
+  require_cross_device_or_external: Type.Optional(Type.Boolean()),
+  require_negative_oos: Type.Optional(Type.Boolean()),
+  evaluated_split: Type.Optional(EvaluationSplitSchema),
+  dataset_version_id: Type.Optional(Type.String({ minLength: 1 })),
+  external_asset_ids: Type.Optional(Type.Array(Type.String({ minLength: 1 }))),
+  negative_oos_asset_ids: Type.Optional(Type.Array(Type.String({ minLength: 1 }))),
+  quality_failure_asset_ids: Type.Optional(Type.Array(Type.String({ minLength: 1 }))),
+  run_robustness_suite: Type.Optional(Type.Boolean()),
+  confidence_threshold: Type.Optional(Type.Number({ minimum: 0, maximum: 1 }))
+});
+export type RunIndependentQualificationRequest = Static<
+  typeof RunIndependentQualificationRequestSchema
+>;
+
+export const ModelCardSchema = Type.Object({
+  schema_version: Type.Literal('p38.model_card.v1'),
+  model_id: Type.String(),
+  name: Type.String(),
+  version: Type.String(),
+  architecture: Type.Union([Type.String(), Type.Null()]),
+  intended_use: Type.String(),
+  non_goals: Type.Array(Type.String()),
+  dataset_source: Type.Record(Type.String(), Type.Unknown()),
+  dataset_hashes: Type.Record(Type.String(), Type.Unknown()),
+  training_configuration: Type.Record(Type.String(), Type.Unknown()),
+  weight_provenance: Type.Record(Type.String(), Type.Unknown()),
+  evaluation_results: Type.Array(Type.Record(Type.String(), Type.Unknown())),
+  known_limitations: Type.Array(Type.String()),
+  hardware_requirements: Type.Record(Type.String(), Type.Unknown()),
+  licence: Type.Record(Type.String(), Type.Unknown()),
+  approval_status: Type.Record(Type.String(), Type.Unknown())
+});
+export type ModelCard = Static<typeof ModelCardSchema>;
+
 export const ModelEvaluationSchema = Type.Object({
   id: Type.String(),
   workspace_id: Type.String(),
   model_artifact_id: Type.String(),
-  training_run_id: Type.String(),
-  dataset_version_id: Type.String(),
-  evaluated_split: Type.Union([Type.Literal('val'), Type.Literal('test')]),
+  training_run_id: Type.Union([Type.String(), Type.Null()]),
+  dataset_version_id: Type.Union([Type.String(), Type.Null()]),
+  evaluated_split: EvaluationSplitSchema,
   metrics: Type.Record(Type.String(), Type.Unknown()),
   confusion_or_error: Type.Record(Type.String(), Type.Unknown()),
   latency_benchmark: Type.Record(Type.String(), Type.Unknown()),
+  evaluation_protocol_id: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+  robustness_report: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+  statistical_report: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+  failure_cases: Type.Optional(Type.Array(Type.Record(Type.String(), Type.Unknown()))),
+  qualification_verdict: Type.Optional(QualificationVerdictSchema),
+  is_synthetic_only: Type.Optional(Type.Boolean()),
   evaluated_by_worker_id: Type.Union([Type.String(), Type.Null()]),
   created_at: Type.String({ format: 'date-time' })
 });
 export type ModelEvaluation = Static<typeof ModelEvaluationSchema>;
+
+export const ModelQualificationReportSchema = Type.Object({
+  id: Type.String(),
+  workspace_id: Type.String(),
+  model_artifact_id: Type.String(),
+  model_sha256: Type.String(),
+  protocol_id: Type.Union([Type.String(), Type.Null()]),
+  protocol_sha256: Type.String(),
+  dataset_version_id: Type.Union([Type.String(), Type.Null()]),
+  evaluation_id: Type.Union([Type.String(), Type.Null()]),
+  evaluated_split: EvaluationSplitSchema,
+  is_synthetic_only: Type.Boolean(),
+  acceptance_gate_passed: Type.Boolean(),
+  qualification_verdict: QualificationVerdictSchema,
+  blocking_reasons: Type.Array(Type.String()),
+  statistical_report: Type.Record(Type.String(), Type.Unknown()),
+  robustness_report: Type.Record(Type.String(), Type.Unknown()),
+  failure_cases: Type.Array(Type.Record(Type.String(), Type.Unknown())),
+  model_card_snapshot: Type.Record(Type.String(), Type.Unknown()),
+  created_by_user_id: Type.String(),
+  created_at: Type.String({ format: 'date-time' })
+});
+export type ModelQualificationReport = Static<typeof ModelQualificationReportSchema>;
 
 export const TrustedSigningKeySchema = Type.Object({
   id: Type.String(),
@@ -309,6 +444,10 @@ export const TrainedModelSummarySchema = Type.Object({
   input_spec: Type.Record(Type.String(), Type.Unknown()),
   output_spec: Type.Record(Type.String(), Type.Unknown()),
   provenance: Type.Record(Type.String(), Type.Unknown()),
+  qualification_status: Type.Optional(QualificationStatusSchema),
+  qualification_protocol_id: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+  qualification_summary: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+  model_card: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
   created_at: Type.String({ format: 'date-time' })
 });
 export type TrainedModelSummary = Static<typeof TrainedModelSummarySchema>;
@@ -316,7 +455,9 @@ export type TrainedModelSummary = Static<typeof TrainedModelSummarySchema>;
 export const TrainedModelDetailResponseSchema = Type.Object({
   model: TrainedModelSummarySchema,
   training_run: Type.Union([TrainingRunSchema, Type.Null()]),
-  evaluations: Type.Array(ModelEvaluationSchema)
+  evaluations: Type.Array(ModelEvaluationSchema),
+  qualification_reports: Type.Optional(Type.Array(ModelQualificationReportSchema)),
+  model_card: Type.Optional(Type.Union([ModelCardSchema, Type.Null()]))
 });
 export type TrainedModelDetailResponse = Static<typeof TrainedModelDetailResponseSchema>;
 

@@ -175,6 +175,53 @@ export class DeploymentsService {
 
     const integrity = await this.trainingService.verifyLiveModelIntegrity(modelRow);
 
+    if (input.decision === 'start_evaluation') {
+      if (
+        modelRow.lifecycleStatus !== 'experimental' &&
+        modelRow.lifecycleStatus !== 'evaluating' &&
+        modelRow.lifecycleStatus !== 'awaiting_approval'
+      ) {
+        throw new AppError(
+          409,
+          'INVALID_LIFECYCLE_TRANSITION',
+          `Cannot start evaluation from lifecycle state '${modelRow.lifecycleStatus}'`
+        );
+      }
+      const [updated] = await this.db
+        .update(modelArtifacts)
+        .set({
+          lifecycleStatus: 'evaluating',
+          qualificationStatus: 'evaluating',
+          approvalRationale: input.rationale.trim()
+        })
+        .where(eq(modelArtifacts.id, modelRow.id))
+        .returning();
+      return this.trainingService.verifyLiveModelIntegrity(updated!);
+    }
+
+    if (input.decision === 'mark_awaiting_approval') {
+      if (
+        modelRow.lifecycleStatus !== 'evaluating' &&
+        modelRow.lifecycleStatus !== 'experimental' &&
+        modelRow.lifecycleStatus !== 'awaiting_approval'
+      ) {
+        throw new AppError(
+          409,
+          'INVALID_LIFECYCLE_TRANSITION',
+          `Cannot move to awaiting_approval from lifecycle state '${modelRow.lifecycleStatus}'`
+        );
+      }
+      const [updated] = await this.db
+        .update(modelArtifacts)
+        .set({
+          lifecycleStatus: 'awaiting_approval',
+          approvalRationale: input.rationale.trim()
+        })
+        .where(eq(modelArtifacts.id, modelRow.id))
+        .returning();
+      return this.trainingService.verifyLiveModelIntegrity(updated!);
+    }
+
     if (input.decision === 'approve') {
       if (!integrity.checksum_intact) {
         throw new AppError(
@@ -192,6 +239,40 @@ export class DeploymentsService {
           'INVALID_MODEL_SIGNATURE',
           `Cannot approve model with signature status ${integrity.signature_status}`
         );
+      }
+      if (modelRow.qualificationStatus === 'failed_qualification') {
+        const blockers = Array.isArray(modelRow.qualificationSummaryJson?.blocking_reasons)
+          ? (modelRow.qualificationSummaryJson.blocking_reasons as string[]).join('; ')
+          : 'Predeclared qualification thresholds failed';
+        throw new AppError(
+          422,
+          'QUALIFICATION_GATE_FAILED',
+          `Cannot approve model that failed qualification gate: ${blockers}`
+        );
+      }
+      if (input.strict_qualification || input.protocol_id) {
+        const qVerdict = String(modelRow.qualificationSummaryJson?.qualification_verdict ?? '');
+        if (qVerdict === 'blocked_synthetic_only') {
+          throw new AppError(
+            422,
+            'SYNTHETIC_ONLY_QUALIFICATION_PROHIBITED',
+            'Cannot qualify or approve a model for production deployment from synthetic-only evaluations'
+          );
+        }
+        if (modelRow.qualificationStatus !== 'qualified') {
+          throw new AppError(
+            422,
+            'QUALIFICATION_GATE_REQUIRED',
+            'Strict qualification requires passing an independent P38 qualification run before approval'
+          );
+        }
+        if (input.protocol_id && modelRow.qualificationProtocolId !== input.protocol_id) {
+          throw new AppError(
+            422,
+            'QUALIFICATION_PROTOCOL_MISMATCH',
+            `Model was qualified under protocol '${modelRow.qualificationProtocolId ?? 'none'}', not '${input.protocol_id}'`
+          );
+        }
       }
       const evals = await this.db
         .select({ id: modelEvaluations.id })
@@ -218,13 +299,26 @@ export class DeploymentsService {
         );
       }
 
+      const cardWithApproval = {
+        ...(modelRow.modelCardJson ?? {}),
+        approval_status: {
+          ...((modelRow.modelCardJson?.approval_status as Record<string, unknown> | undefined) ??
+            {}),
+          lifecycle_status: 'approved',
+          qualification_status: modelRow.qualificationStatus,
+          approved_by_user_id: actorUserId,
+          approval_rationale: input.rationale.trim()
+        }
+      };
+
       const [updated] = await this.db
         .update(modelArtifacts)
         .set({
           lifecycleStatus: 'approved',
           approvedByUserId: actorUserId,
           approvedAt: sql`NOW()`,
-          approvalRationale: input.rationale.trim()
+          approvalRationale: input.rationale.trim(),
+          modelCardJson: cardWithApproval
         })
         .where(eq(modelArtifacts.id, modelRow.id))
         .returning();
@@ -298,6 +392,13 @@ export class DeploymentsService {
         422,
         'INVALID_MODEL_KIND',
         'Built-in OpenCV adapters cannot be deployed as weight-backed models'
+      );
+    }
+    if (modelRow.qualificationStatus === 'failed_qualification') {
+      throw new AppError(
+        422,
+        'QUALIFICATION_GATE_FAILED',
+        'Model failed P38 qualification gate and cannot be deployed'
       );
     }
     if (modelRow.lifecycleStatus !== 'approved' && modelRow.lifecycleStatus !== 'deployed') {

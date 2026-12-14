@@ -414,6 +414,13 @@ export const modelArtifacts = pgTable('model_artifacts', {
   }),
   approvedAt: timestamp('approved_at', { withTimezone: true }),
   approvalRationale: text('approval_rationale'),
+  qualificationStatus: text('qualification_status').notNull().default('unqualified'),
+  qualificationProtocolId: text('qualification_protocol_id'),
+  qualificationSummaryJson: jsonb('qualification_summary_json')
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
+  modelCardJson: jsonb('model_card_json').$type<Record<string, unknown>>().notNull().default({}),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 });
 
@@ -1213,6 +1220,30 @@ export const trustedSigningKeys = pgTable('trusted_signing_keys', {
   revokedAt: timestamp('revoked_at', { withTimezone: true })
 });
 
+export const modelEvaluationProtocols = pgTable('model_evaluation_protocols', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .notNull()
+    .references(() => workspaces.id, { onDelete: 'restrict' }),
+  name: text('name').notNull(),
+  taskType: text('task_type').notNull(),
+  operatingEnvelopeJson: jsonb('operating_envelope_json')
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
+  thresholdsJson: jsonb('thresholds_json').$type<Record<string, unknown>>().notNull().default({}),
+  requireRealNonSynthetic: boolean('require_real_non_synthetic').notNull().default(true),
+  requireCrossDeviceOrExternal: boolean('require_cross_device_or_external')
+    .notNull()
+    .default(false),
+  requireNegativeOos: boolean('require_negative_oos').notNull().default(false),
+  protocolSha256: text('protocol_sha256').notNull(),
+  createdByUserId: text('created_by_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'restrict' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});
+
 export const modelEvaluations = pgTable('model_evaluations', {
   id: text('id').primaryKey(),
   workspaceId: text('workspace_id')
@@ -1221,12 +1252,12 @@ export const modelEvaluations = pgTable('model_evaluations', {
   modelArtifactId: text('model_artifact_id')
     .notNull()
     .references(() => modelArtifacts.id, { onDelete: 'restrict' }),
-  trainingRunId: text('training_run_id')
-    .notNull()
-    .references(() => trainingRuns.id, { onDelete: 'restrict' }),
-  datasetVersionId: text('dataset_version_id')
-    .notNull()
-    .references(() => trainingDatasetVersions.id, { onDelete: 'restrict' }),
+  trainingRunId: text('training_run_id').references(() => trainingRuns.id, {
+    onDelete: 'restrict'
+  }),
+  datasetVersionId: text('dataset_version_id').references(() => trainingDatasetVersions.id, {
+    onDelete: 'restrict'
+  }),
   evaluatedSplit: text('evaluated_split').notNull(),
   metricsJson: jsonb('metrics_json').$type<Record<string, unknown>>().notNull().default({}),
   confusionOrErrorJson: jsonb('confusion_or_error_json')
@@ -1237,7 +1268,68 @@ export const modelEvaluations = pgTable('model_evaluations', {
     .$type<Record<string, unknown>>()
     .notNull()
     .default({}),
+  evaluationProtocolId: text('evaluation_protocol_id'),
+  robustnessReportJson: jsonb('robustness_report_json')
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
+  statisticalReportJson: jsonb('statistical_report_json')
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
+  failureCasesJson: jsonb('failure_cases_json')
+    .$type<Array<Record<string, unknown>>>()
+    .notNull()
+    .default([]),
+  qualificationVerdict: text('qualification_verdict').notNull().default('not_run'),
+  isSyntheticOnly: boolean('is_synthetic_only').notNull().default(false),
   evaluatedByWorkerId: text('evaluated_by_worker_id'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const modelQualificationReports = pgTable('model_qualification_reports', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .notNull()
+    .references(() => workspaces.id, { onDelete: 'restrict' }),
+  modelArtifactId: text('model_artifact_id')
+    .notNull()
+    .references(() => modelArtifacts.id, { onDelete: 'restrict' }),
+  modelSha256: text('model_sha256').notNull(),
+  protocolId: text('protocol_id').references(() => modelEvaluationProtocols.id, {
+    onDelete: 'restrict'
+  }),
+  protocolSha256: text('protocol_sha256').notNull(),
+  datasetVersionId: text('dataset_version_id').references(() => trainingDatasetVersions.id, {
+    onDelete: 'restrict'
+  }),
+  evaluationId: text('evaluation_id').references(() => modelEvaluations.id, {
+    onDelete: 'restrict'
+  }),
+  evaluatedSplit: text('evaluated_split').notNull(),
+  isSyntheticOnly: boolean('is_synthetic_only').notNull().default(false),
+  acceptanceGatePassed: boolean('acceptance_gate_passed').notNull(),
+  qualificationVerdict: text('qualification_verdict').notNull(),
+  blockingReasonsJson: jsonb('blocking_reasons_json').$type<string[]>().notNull().default([]),
+  statisticalReportJson: jsonb('statistical_report_json')
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
+  robustnessReportJson: jsonb('robustness_report_json')
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
+  failureCasesJson: jsonb('failure_cases_json')
+    .$type<Array<Record<string, unknown>>>()
+    .notNull()
+    .default([]),
+  modelCardSnapshotJson: jsonb('model_card_snapshot_json')
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
+  createdByUserId: text('created_by_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'restrict' }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 });
 

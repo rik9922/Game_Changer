@@ -671,7 +671,8 @@ def _handle_onnx_regressor(
     ctx: PipelineContext, state: PipelineState, stage: TaskPackPipelineStage
 ) -> dict[str, Any]:
     outputs, exec_meta, art = _load_and_run_onnx(ctx, state, stage)
-    emb = exec_meta.get("embedded_meta") if isinstance(exec_meta.get("embedded_meta"), dict) else {}
+    raw_emb = exec_meta.get("embedded_meta")
+    emb: dict[str, Any] = raw_emb if isinstance(raw_emb, dict) else {}
     pred_val = round(float(outputs[0].reshape(-1)[0]), 6)
     res_std = float(stage.params.get("residual_std", emb.get("val_residual_std", 0.1)))
     target_var = str(
@@ -688,7 +689,8 @@ def _handle_onnx_regressor(
     reasons: list[str] = []
     if sep["is_capture_quality_failure"]:
         abstained = True
-        reasons.append(f"CAPTURE_QUALITY_FAIL_NOT_PRODUCT_DEFECT: {', '.join(sep['warning_codes'])}")
+        codes = ", ".join(sep["warning_codes"])
+        reasons.append(f"CAPTURE_QUALITY_FAIL_NOT_PRODUCT_DEFECT: {codes}")
     if pred_val < low_lim or pred_val > high_lim:
         abstained = True
         reasons.append(

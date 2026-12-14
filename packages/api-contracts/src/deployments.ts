@@ -18,11 +18,15 @@ export type DeploymentStatus = Static<typeof DeploymentStatusSchema>;
 
 export const ModelLifecycleDecisionRequestSchema = Type.Object({
   decision: Type.Union([
+    Type.Literal('start_evaluation'),
+    Type.Literal('mark_awaiting_approval'),
     Type.Literal('approve'),
     Type.Literal('reject'),
     Type.Literal('deprecate')
   ]),
-  rationale: Type.String({ minLength: 3, maxLength: 1000 })
+  rationale: Type.String({ minLength: 3, maxLength: 1000 }),
+  strict_qualification: Type.Optional(Type.Boolean()),
+  protocol_id: Type.Optional(Type.String({ minLength: 1 }))
 });
 export type ModelLifecycleDecisionRequest = Static<typeof ModelLifecycleDecisionRequestSchema>;
 

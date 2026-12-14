@@ -24,6 +24,7 @@ export interface TrainingManifestSample {
   numeric_target?: number;
   target_variable?: string;
   target_unit?: string;
+  device_label?: string;
   spatial_targets?: {
     boxes?: Array<{ x: number; y: number; width: number; height: number; label: string }>;
     instances?: Array<{ label: string; polygons: number[][][]; mask_path?: string }>;
@@ -81,6 +82,31 @@ export interface PredictWithWeightsResult {
   overlay_png_base64?: string | null;
 }
 
+export interface QualificationManifestInput {
+  weights_path: string;
+  expected_sha256: string;
+  samples: TrainingManifestSample[];
+  negative_oos_samples: TrainingManifestSample[];
+  quality_failure_samples: TrainingManifestSample[];
+  thresholds: Record<string, unknown>;
+  confidence_threshold: number;
+  run_robustness_suite: boolean;
+  max_pixels?: number;
+}
+
+export interface QualificationEngineResult {
+  ok: true;
+  sample_count: number;
+  metrics: Record<string, unknown>;
+  confusion_or_error: Record<string, unknown>;
+  latency_benchmark: Record<string, unknown>;
+  statistical_report: Record<string, unknown>;
+  robustness_report: Record<string, unknown>;
+  failure_cases: Array<Record<string, unknown>>;
+  threshold_gate_passed: boolean;
+  blocking_reasons: string[];
+}
+
 export interface TrainingEngineRunner {
   runTraining(manifest: RunTrainingManifestInput, tempDir: string): Promise<TrainingEngineResult>;
   predictWithWeights?(
@@ -88,6 +114,10 @@ export interface TrainingEngineRunner {
     expectedSha256: string,
     imagePath: string
   ): Promise<PredictWithWeightsResult>;
+  runQualification?(
+    manifest: QualificationManifestInput,
+    tempDir: string
+  ): Promise<QualificationEngineResult>;
 }
 
 function resolvePythonExecutable(repoRoot: string): string {
@@ -267,5 +297,39 @@ export class PythonTrainingEngineRunner implements TrainingEngineRunner {
       }
     );
     return JSON.parse(stdout.trim()) as PredictWithWeightsResult;
+  }
+
+  async runQualification(
+    manifest: QualificationManifestInput,
+    tempDir: string
+  ): Promise<QualificationEngineResult> {
+    await fsPromises.mkdir(tempDir, { recursive: true });
+    const manifestPath = path.join(tempDir, `qualify-${crypto.randomUUID()}.json`);
+    await fsPromises.writeFile(manifestPath, JSON.stringify(manifest), 'utf8');
+
+    const servicesDir = path.join(this.repoRoot, 'services');
+    const existingPyPath = process.env.PYTHONPATH;
+    const pythonPath = existingPyPath
+      ? `${servicesDir}${path.delimiter}${existingPyPath}`
+      : servicesDir;
+
+    try {
+      const { stdout } = await execFileAsync(
+        this.pythonBin,
+        ['-m', 'vision_worker.training_engine', 'qualify', '--manifest', manifestPath],
+        {
+          cwd: this.repoRoot,
+          env: {
+            ...process.env,
+            PYTHONPATH: pythonPath
+          },
+          timeout: 120_000,
+          maxBuffer: 8 * 1024 * 1024
+        }
+      );
+      return JSON.parse(stdout.trim()) as QualificationEngineResult;
+    } finally {
+      await fsPromises.unlink(manifestPath).catch(() => undefined);
+    }
   }
 }

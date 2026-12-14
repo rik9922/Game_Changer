@@ -26,6 +26,7 @@ import type {
   CreateCalibrationProfileRequest,
   CreateCaptureSessionRequest,
   CreateDatasetVersionRequest,
+  CreateEvaluationProtocolRequest,
   CreateExportRequest,
   CreateMeasurementRequest,
   CreateModelDeploymentRequest,
@@ -67,9 +68,12 @@ import type {
   MediaVerifyResponse,
   ModelArtifact,
   ModelArtifactListResponse,
+  ModelCard,
   ModelDeployment,
   ModelDeploymentEvent,
+  ModelEvaluationProtocol,
   ModelLifecycleDecisionRequest,
+  ModelQualificationReport,
   NodeDiagnosticsResponse,
   NodeSummaryResponse,
   OfflineSyncBatchRequest,
@@ -107,6 +111,7 @@ import type {
   ReviewListResponse,
   ReviewRecord,
   RollbackDeploymentRequest,
+  RunIndependentQualificationRequest,
   RunQualityAssessmentRequest,
   RunRestorationRequest,
   RuntimeResourceSlot,
@@ -1476,6 +1481,41 @@ export async function listTrainedModels(includeBuiltin = false): Promise<Trained
 export async function getTrainedModelDetail(modelId: string): Promise<TrainedModelDetailResponse> {
   const res = await requestJson<TrainedModelDetailResponse>(
     `/api/v1/trained-models/${encodeURIComponent(modelId)}`
+  );
+  return res.data;
+}
+
+export async function runIndependentQualification(
+  modelId: string,
+  payload: RunIndependentQualificationRequest
+): Promise<ModelQualificationReport> {
+  const res = await requestJson<ModelQualificationReport>(
+    `/api/v1/trained-models/${encodeURIComponent(modelId)}/qualify`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }
+  );
+  return res.data;
+}
+
+export async function createEvaluationProtocol(
+  workspaceId: string,
+  payload: CreateEvaluationProtocolRequest
+): Promise<ModelEvaluationProtocol> {
+  const res = await requestJson<ModelEvaluationProtocol>(
+    `/api/v1/workspaces/${encodeURIComponent(workspaceId)}/evaluation-protocols`,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }
+  );
+  return res.data;
+}
+
+export async function getModelCard(modelId: string): Promise<ModelCard> {
+  const res = await requestJson<ModelCard>(
+    `/api/v1/trained-models/${encodeURIComponent(modelId)}/model-card`
   );
   return res.data;
 }
