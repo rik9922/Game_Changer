@@ -211,10 +211,34 @@ export const ResultProvenanceManifestSchema = Type.Object({
         model_sha256: Type.Union([Type.String(), Type.Null()]),
         model_signature_status: Type.Union([Type.String(), Type.Null()]),
         training_run_id: Type.Union([Type.String(), Type.Null()]),
-        dataset_version_id: Type.Union([Type.String(), Type.Null()])
+        dataset_version_id: Type.Union([Type.String(), Type.Null()]),
+        dataset_name: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+        dataset_version: Type.Optional(Type.Union([Type.Integer(), Type.Null()])),
+        dataset_snapshot_sha256: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+        qualification_verdict: Type.Optional(Type.Union([Type.String(), Type.Null()])),
+        model_licence: Type.Optional(Type.Record(Type.String(), Type.Unknown()))
       }),
       Type.Null()
     ])
+  ),
+  sample_identification: Type.Optional(
+    Type.Object({
+      sample_id: Type.Union([Type.String(), Type.Null()]),
+      specimen_id: Type.Union([Type.String(), Type.Null()]),
+      batch_id: Type.Union([Type.String(), Type.Null()]),
+      material_name: Type.Union([Type.String(), Type.Null()]),
+      project_name: Type.Union([Type.String(), Type.Null()]),
+      workspace_name: Type.Union([Type.String(), Type.Null()])
+    })
+  ),
+  algorithm_or_model: Type.Optional(
+    Type.Object({
+      kind: Type.String(),
+      name: Type.String(),
+      version: Type.String(),
+      sha256: Type.Union([Type.String(), Type.Null()]),
+      licence: Type.Record(Type.String(), Type.Unknown())
+    })
   )
 });
 export type ResultProvenanceManifest = Static<typeof ResultProvenanceManifestSchema>;

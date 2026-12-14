@@ -2881,6 +2881,7 @@ export class DatasetsService {
   private extractPilotMetadataFields(asset: typeof mediaAssets.$inferSelect): {
     specimenId: string | null;
     batchId: string | null;
+    materialName: string | null;
     sceneId: string | null;
     protocolId: string | null;
     physicalReference: PhysicalReferenceRecord | null;
@@ -2937,6 +2938,7 @@ export class DatasetsService {
     return {
       specimenId: strOrNull(meta.specimen_id),
       batchId: strOrNull(meta.batch_id),
+      materialName: strOrNull(meta.material_name),
       sceneId: strOrNull(meta.scene_id),
       protocolId: strOrNull(meta.acquisition_protocol_id),
       physicalReference,
@@ -2979,6 +2981,7 @@ export class DatasetsService {
       asset_id: asset.id,
       specimen_id: extracted.specimenId ?? group.specimen_id,
       batch_id: extracted.batchId,
+      material_name: extracted.materialName,
       scene_id: extracted.sceneId ?? group.scene_id,
       capture_session_id: asset.captureSessionId,
       device_id: deviceId,
@@ -3011,6 +3014,7 @@ export class DatasetsService {
 
     assignOrClear('specimen_id', input.specimen_id);
     assignOrClear('batch_id', input.batch_id);
+    assignOrClear('material_name', input.material_name);
     assignOrClear('scene_id', input.scene_id);
     assignOrClear('acquisition_protocol_id', input.acquisition_protocol_id);
     assignOrClear('reuse_basis', input.reuse_basis);
@@ -3046,6 +3050,7 @@ export class DatasetsService {
         detailsJson: {
           specimen_id: nextMeta.specimen_id ?? null,
           batch_id: nextMeta.batch_id ?? null,
+          material_name: nextMeta.material_name ?? null,
           acquisition_protocol_id: nextMeta.acquisition_protocol_id ?? null,
           data_source: nextMeta.data_source ?? null,
           is_synthetic_debug: Boolean(nextMeta.is_synthetic_debug)

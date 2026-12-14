@@ -99,6 +99,9 @@ export function JobsQueuePanel({
   taskPacks
 }: JobsQueuePanelProps) {
   const packInputId = useId();
+  const sampleIdInputId = useId();
+  const batchIdInputId = useId();
+  const materialNameInputId = useId();
   const calibrationSelectId = useId();
   const derivativeSelectId = useId();
   const derivativeCautionId = useId();
@@ -112,6 +115,9 @@ export function JobsQueuePanel({
 
   const [selectedAssetIds, setSelectedAssetIds] = useState<string[]>([]);
   const [taskPackId, setTaskPackId] = useState('baseline-inspection');
+  const [sampleIdInput, setSampleIdInput] = useState('');
+  const [batchIdInput, setBatchIdInput] = useState('');
+  const [materialNameInput, setMaterialNameInput] = useState('');
   const [paramValues, setParamValues] = useState<Record<string, string>>({});
   const [calibrationProfiles, setCalibrationProfiles] = useState<CalibrationProfile[]>([]);
   const [selectedCalibrationId, setSelectedCalibrationId] = useState('');
@@ -317,6 +323,15 @@ export function JobsQueuePanel({
         }
       }
 
+      const sampleMetadataPayload =
+        sampleIdInput.trim() || batchIdInput.trim() || materialNameInput.trim()
+          ? {
+              ...(sampleIdInput.trim() ? { sample_id: sampleIdInput.trim() } : {}),
+              ...(batchIdInput.trim() ? { batch_id: batchIdInput.trim() } : {}),
+              ...(materialNameInput.trim() ? { material_name: materialNameInput.trim() } : {})
+            }
+          : undefined;
+
       const created = await createAnalysisJob(projectId, {
         task_pack_id: taskPackId.trim(),
         task_pack_version: selectedPack?.latest_version?.version ?? '0.1.0',
@@ -326,6 +341,7 @@ export function JobsQueuePanel({
         ...(supportsCalibration && selectedCalibrationId
           ? { calibration_profile_id: selectedCalibrationId }
           : {}),
+        ...(sampleMetadataPayload ? { sample_metadata: sampleMetadataPayload } : {}),
         ...(Object.keys(builtParameters).length > 0 ? { parameters: builtParameters } : {}),
         client_request_id: makeClientRequestId()
       });
@@ -728,6 +744,42 @@ export function JobsQueuePanel({
                 </div>
               </div>
             )}
+
+            <div className="visual-schema-grid">
+              <label htmlFor={materialNameInputId} className="small">
+                Material Name (optional)
+                <input
+                  id={materialNameInputId}
+                  data-testid="job-sample-material"
+                  type="text"
+                  placeholder="e.g. Dry Silica Sand 0.4-1.2mm"
+                  value={materialNameInput}
+                  onChange={(e) => setMaterialNameInput(e.target.value)}
+                />
+              </label>
+              <label htmlFor={batchIdInputId} className="small">
+                Batch ID (optional)
+                <input
+                  id={batchIdInputId}
+                  data-testid="job-sample-batch"
+                  type="text"
+                  placeholder="e.g. BATCH-2026-Q4"
+                  value={batchIdInput}
+                  onChange={(e) => setBatchIdInput(e.target.value)}
+                />
+              </label>
+              <label htmlFor={sampleIdInputId} className="small">
+                Sample / Specimen ID (optional)
+                <input
+                  id={sampleIdInputId}
+                  data-testid="job-sample-id"
+                  type="text"
+                  placeholder="e.g. SPEC-TRAY-001"
+                  value={sampleIdInput}
+                  onChange={(e) => setSampleIdInput(e.target.value)}
+                />
+              </label>
+            </div>
 
             <div className="visual-schema-grid">
               {supportsCalibration && (

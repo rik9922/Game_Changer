@@ -24,11 +24,16 @@ import {
   mediaAssets,
   mediaDerivatives,
   modelArtifacts,
+  modelQualificationReports,
+  projects,
   qualityAssessments,
   restorationRuns,
   resultCorrections,
   reviewRecords,
-  taskPackVersions
+  taskPackVersions,
+  trainingDatasetVersions,
+  trainingDatasets,
+  workspaces
 } from '../../db/schema.js';
 import type { MediaStorageAdapter } from '../../storage/media-storage.js';
 import { classifyAssetVerification } from '../media/media-lifecycle.service.js';
@@ -416,10 +421,37 @@ export async function buildResultProvenance(
     const modRows = await db
       .select({
         trainingRunId: modelArtifacts.trainingRunId,
-        datasetVersionId: modelArtifacts.datasetVersionId
+        datasetVersionId: modelArtifacts.datasetVersionId,
+        licenceJson: modelArtifacts.licenceJson,
+        qualificationStatus: modelArtifacts.qualificationStatus
       })
       .from(modelArtifacts)
       .where(eq(modelArtifacts.id, resultRow.modelArtifactId))
+      .limit(1);
+    const modMeta = modRows[0];
+    let dsName: string | null = null;
+    let dsVerNum: number | null = null;
+    let dsSnapSha: string | null = null;
+    if (modMeta?.datasetVersionId) {
+      const dsRows = await db
+        .select({
+          version: trainingDatasetVersions.version,
+          snapshotSha256: trainingDatasetVersions.snapshotSha256,
+          datasetName: trainingDatasets.name
+        })
+        .from(trainingDatasetVersions)
+        .innerJoin(trainingDatasets, eq(trainingDatasets.id, trainingDatasetVersions.datasetId))
+        .where(eq(trainingDatasetVersions.id, modMeta.datasetVersionId))
+        .limit(1);
+      dsName = dsRows[0]?.datasetName ?? null;
+      dsVerNum = dsRows[0]?.version ?? null;
+      dsSnapSha = dsRows[0]?.snapshotSha256 ?? null;
+    }
+    const qualRows = await db
+      .select({ qualificationVerdict: modelQualificationReports.qualificationVerdict })
+      .from(modelQualificationReports)
+      .where(eq(modelQualificationReports.modelArtifactId, resultRow.modelArtifactId))
+      .orderBy(desc(modelQualificationReports.createdAt))
       .limit(1);
     modelDeploymentProv = {
       model_deployment_id: resultRow.modelDeploymentId ?? null,
@@ -429,10 +461,93 @@ export async function buildResultProvenance(
       model_version: resultRow.modelVersion ?? null,
       model_sha256: resultRow.modelSha256 ?? null,
       model_signature_status: resultRow.modelSignatureStatus ?? null,
-      training_run_id: modRows[0]?.trainingRunId ?? null,
-      dataset_version_id: modRows[0]?.datasetVersionId ?? null
+      training_run_id: modMeta?.trainingRunId ?? null,
+      dataset_version_id: modMeta?.datasetVersionId ?? null,
+      dataset_name: dsName,
+      dataset_version: dsVerNum,
+      dataset_snapshot_sha256: dsSnapSha,
+      qualification_verdict:
+        qualRows[0]?.qualificationVerdict ?? modMeta?.qualificationStatus ?? null,
+      model_licence: redactSensitiveMetadata(modMeta?.licenceJson ?? {}, redact)
     };
   }
+
+  const [wsRow, prjRow] = await Promise.all([
+    db
+      .select({ name: workspaces.name })
+      .from(workspaces)
+      .where(eq(workspaces.id, resultRow.workspaceId))
+      .limit(1)
+      .then((rows) => rows[0] ?? null),
+    db
+      .select({ name: projects.name })
+      .from(projects)
+      .where(eq(projects.id, resultRow.projectId))
+      .limit(1)
+      .then((rows) => rows[0] ?? null)
+  ]);
+
+  const rawJobSample =
+    jobRow.parametersJson.sample_metadata &&
+    typeof jobRow.parametersJson.sample_metadata === 'object' &&
+    !Array.isArray(jobRow.parametersJson.sample_metadata)
+      ? (jobRow.parametersJson.sample_metadata as Record<string, unknown>)
+      : null;
+  const pickStr = (v: unknown): string | null =>
+    typeof v === 'string' && v.trim().length > 0 ? v.trim() : null;
+  const firstAssetMeta =
+    sourceMedia[0]?.capture_context.asset_metadata &&
+    typeof sourceMedia[0].capture_context.asset_metadata === 'object' &&
+    !Array.isArray(sourceMedia[0].capture_context.asset_metadata)
+      ? (sourceMedia[0].capture_context.asset_metadata as Record<string, unknown>)
+      : null;
+  const firstCapCtx = sourceMedia[0]?.capture_context ?? null;
+
+  const sampleIdentification: NonNullable<ResultProvenanceManifest['sample_identification']> = {
+    sample_id:
+      pickStr(rawJobSample?.sample_id) ??
+      pickStr(firstAssetMeta?.specimen_id) ??
+      pickStr(firstCapCtx?.sample_id) ??
+      null,
+    specimen_id: pickStr(firstAssetMeta?.specimen_id) ?? pickStr(rawJobSample?.sample_id) ?? null,
+    batch_id:
+      pickStr(rawJobSample?.batch_id) ??
+      pickStr(firstAssetMeta?.batch_id) ??
+      pickStr(firstCapCtx?.batch_id) ??
+      null,
+    material_name:
+      pickStr(rawJobSample?.material_name) ??
+      pickStr(firstAssetMeta?.material_name) ??
+      pickStr(firstAssetMeta?.material) ??
+      null,
+    project_name: prjRow?.name ?? null,
+    workspace_name: wsRow?.name ?? null
+  };
+
+  const execMeta = (resultRow.executionJson ?? {}) as Record<string, unknown>;
+  const modelRefs = Array.isArray(taskPackRow?.manifestJson?.model_references)
+    ? (taskPackRow.manifestJson.model_references as Array<Record<string, unknown>>)
+    : [];
+  const primaryRef = modelRefs[0];
+  const algorithmOrModel: NonNullable<ResultProvenanceManifest['algorithm_or_model']> =
+    modelDeploymentProv
+      ? {
+          kind: modelDeploymentProv.model_artifact_kind ?? 'trained_model',
+          name: modelDeploymentProv.model_name ?? modelDeploymentProv.model_artifact_id,
+          version: modelDeploymentProv.model_version ?? 'unknown',
+          sha256: modelDeploymentProv.model_sha256,
+          licence: modelDeploymentProv.model_licence ?? taskPackRow?.licenceJson ?? {}
+        }
+      : {
+          kind: 'builtin_algorithm',
+          name:
+            pickStr(execMeta.adapter) ??
+            pickStr(primaryRef?.name) ??
+            `${jobRow.taskPackId}-baseline`,
+          version: pickStr(execMeta.algorithm_version) ?? pickStr(primaryRef?.version) ?? '0.1.0',
+          sha256: taskPackRow?.manifestSha256 ?? jobRow.manifestSha256 ?? null,
+          licence: redactSensitiveMetadata(taskPackRow?.licenceJson ?? {}, redact)
+        };
 
   const coreWithoutTimestamp = {
     provenance_version: 'p12.provenance.v1',
@@ -494,6 +609,8 @@ export async function buildResultProvenance(
       review_history_count: reviewsList.length,
       original_result_immutable: true as const
     },
+    sample_identification: sampleIdentification,
+    algorithm_or_model: algorithmOrModel,
     ...(modelDeploymentProv ? { model_deployment: modelDeploymentProv } : {})
   };
 
@@ -587,8 +704,52 @@ export function renderExportDocument(input: RenderExportInput): {
     };
   }
   if (input.format === 'json') {
+    const abstained = Boolean(input.resultPayload.abstained);
+    const abstentionReasons = Array.isArray(input.resultPayload.abstention_reasons)
+      ? input.resultPayload.abstention_reasons
+      : [];
     const doc = {
       export_schema: 'p12.export.v1',
+      reproducible_report: {
+        report_schema: 'p39.reproducible_inspection_report.v1',
+        inspection_identity: {
+          result_id: input.manifest.result.id,
+          job_id: input.manifest.job.id,
+          project_id: input.manifest.result.project_id,
+          workspace_id: input.manifest.result.workspace_id,
+          inspected_at: input.manifest.result.created_at,
+          generated_at: input.manifest.generated_at
+        },
+        sample_identification: input.manifest.sample_identification ?? null,
+        capture_devices: input.manifest.source_media.map((s) => ({
+          media_asset_id: s.media_asset_id,
+          original_filename: s.original_filename,
+          recorded_sha256: s.recorded_sha256,
+          device_id: s.device_id,
+          captured_at: s.captured_at,
+          integrity_status: s.integrity_status
+        })),
+        task_pack: input.manifest.task_pack,
+        model_and_lineage: {
+          algorithm_or_model: input.manifest.algorithm_or_model ?? null,
+          model_deployment: input.manifest.model_deployment ?? null
+        },
+        calibration_profiles: input.manifest.calibrations,
+        quality_and_abstentions: {
+          result_quality: input.resultQuality,
+          abstained,
+          abstention_reasons: abstentionReasons
+        },
+        measurement_summary: input.manifest.measurement_summary,
+        reviewer_decision: input.manifest.human_layer.latest_review,
+        limitations: input.resultLimitations,
+        licence_and_provenance: {
+          task_pack_licence: input.manifest.task_pack?.licence ?? null,
+          model_licence: input.manifest.model_deployment?.model_licence ?? null,
+          provenance_sha256: input.manifest.provenance_sha256,
+          provenance_version: input.manifest.provenance_version
+        }
+      },
       provenance_manifest: input.manifest,
       original_ai_result: {
         id: input.manifest.result.id,
@@ -695,6 +856,52 @@ export function renderExportDocument(input: RenderExportInput): {
       }
     }
 
+    if (input.manifest.sample_identification) {
+      const si = input.manifest.sample_identification;
+      rows.push([
+        'sample_identification',
+        si.sample_id ?? si.specimen_id ?? '',
+        si.batch_id ?? '',
+        si.material_name ?? '',
+        '',
+        '',
+        si.project_name ?? '',
+        input.manifest.result.created_at,
+        `workspace=${si.workspace_name ?? ''}`
+      ]);
+    }
+    if (input.manifest.algorithm_or_model || input.manifest.model_deployment) {
+      const md = input.manifest.model_deployment;
+      const am = input.manifest.algorithm_or_model;
+      rows.push([
+        'model_or_algorithm',
+        md?.model_artifact_id ?? '',
+        am?.kind ?? md?.model_artifact_kind ?? 'builtin',
+        `${am?.name ?? md?.model_name ?? ''}@${am?.version ?? md?.model_version ?? ''}`,
+        '',
+        md?.dataset_version !== null && md?.dataset_version !== undefined
+          ? `ds_v${md.dataset_version}`
+          : '',
+        md?.qualification_verdict ?? '',
+        input.manifest.result.created_at,
+        `dataset_snapshot=${md?.dataset_snapshot_sha256 ?? ''};sha256=${am?.sha256 ?? md?.model_sha256 ?? ''}`
+      ]);
+    }
+
+    for (const cal of input.manifest.calibrations) {
+      rows.push([
+        'calibration_profile',
+        cal.id,
+        cal.status,
+        `${cal.name} v${cal.version}`,
+        '',
+        cal.method,
+        cal.camera_model ?? '',
+        input.manifest.result.created_at,
+        ''
+      ]);
+    }
+
     if (input.includeReviews) {
       for (const rev of input.reviews) {
         rows.push([
@@ -719,13 +926,48 @@ export function renderExportDocument(input: RenderExportInput): {
   }
 
   const metrics = (input.resultPayload.metrics as Record<string, unknown> | undefined) ?? {};
+  const sampleIdent = input.manifest.sample_identification;
+  const algOrModel = input.manifest.algorithm_or_model;
+  const modelDep = input.manifest.model_deployment;
+  const abstained = Boolean(input.resultPayload.abstained);
+  const abstentionReasons = Array.isArray(input.resultPayload.abstention_reasons)
+    ? input.resultPayload.abstention_reasons.map((r) => String(r))
+    : [];
+
   const mediaRowsHtml = input.manifest.source_media
     .map(
       (src) => `<tr>
         <td>${escapeHtml(src.original_filename)}</td>
+        <td>${escapeHtml(src.device_id ?? 'unknown')}</td>
+        <td>${escapeHtml(src.captured_at ?? 'n/a')}</td>
         <td><code>${escapeHtml(src.recorded_sha256)}</code></td>
         <td><code>${escapeHtml(src.live_sha256 ?? 'missing')}</code></td>
         <td>${escapeHtml(src.integrity_status)}</td>
+      </tr>`
+    )
+    .join('\n');
+
+  const calibrationRowsHtml = input.manifest.calibrations
+    .map(
+      (cal) => `<tr>
+        <td><code>${escapeHtml(cal.id)}</code></td>
+        <td>${escapeHtml(cal.name)} (v${escapeHtml(cal.version)})</td>
+        <td>${escapeHtml(cal.method)}</td>
+        <td>${escapeHtml(cal.camera_model ?? 'n/a')}</td>
+        <td>${escapeHtml(cal.status)}</td>
+      </tr>`
+    )
+    .join('\n');
+
+  const measurementRowsHtml = input.measurements
+    .map(
+      (m) => `<tr>
+        <td>${escapeHtml(m.label ?? m.measurement_kind)}</td>
+        <td>${escapeHtml(m.value)}</td>
+        <td>${escapeHtml(m.unit)}</td>
+        <td>${escapeHtml(m.coordinate_space)}</td>
+        <td>${escapeHtml(m.validity_status)}</td>
+        <td>${escapeHtml(m.method)}</td>
       </tr>`
     )
     .join('\n');
@@ -787,17 +1029,44 @@ export function renderExportDocument(input: RenderExportInput): {
     <span class="badge">Redacted: ${escapeHtml(input.manifest.redacted)}</span>
   </p>
   <p><strong>Provenance SHA-256:</strong> <code>${escapeHtml(input.manifest.provenance_sha256)}</code></p>
-  <p><strong>Source Media Verified:</strong> ${escapeHtml(input.manifest.all_source_media_verified)}</p>
+  <p><strong>Inspection Date:</strong> ${escapeHtml(input.manifest.result.created_at)} | <strong>Project:</strong> ${escapeHtml(sampleIdent?.project_name ?? input.manifest.result.project_id)} | <strong>Source Media Verified:</strong> ${escapeHtml(input.manifest.all_source_media_verified)}</p>
 
-  <h2>Original AI Output (Immutable)</h2>
-  <p>Summary: ${escapeHtml(input.resultPayload.summary ?? 'n/a')}</p>
+  <h2>Sample, Material &amp; Batch Identification</h2>
+  <p>
+    <strong>Sample ID:</strong> ${escapeHtml(sampleIdent?.sample_id ?? sampleIdent?.specimen_id ?? 'n/a')} |
+    <strong>Batch ID:</strong> ${escapeHtml(sampleIdent?.batch_id ?? 'n/a')} |
+    <strong>Material:</strong> ${escapeHtml(sampleIdent?.material_name ?? 'n/a')}
+  </p>
+
+  <h2>Model, Algorithm &amp; Dataset Lineage</h2>
+  <p>
+    <strong>Execution Engine:</strong> ${escapeHtml(algOrModel ? `${algOrModel.name}@${algOrModel.version} (${algOrModel.kind})` : `${input.manifest.job.task_pack_id}@${input.manifest.job.task_pack_version}`)}<br />
+    <strong>Artifact / Manifest SHA-256:</strong> <code>${escapeHtml(algOrModel?.sha256 ?? input.manifest.job.manifest_sha256 ?? 'n/a')}</code><br />
+    <strong>Dataset Lineage:</strong> ${escapeHtml(modelDep?.dataset_name ? `${modelDep.dataset_name} v${modelDep.dataset_version ?? '?'} (snapshot=${modelDep.dataset_snapshot_sha256 ?? 'n/a'})` : 'n/a (classical baseline / no training snapshot)')} |
+    <strong>Qualification:</strong> ${escapeHtml(modelDep?.qualification_verdict ?? 'baseline_adapter')}
+  </p>
+
+  <h2>Original AI Output, Quality &amp; Abstentions (Immutable)</h2>
+  <p>Summary: ${escapeHtml(input.resultPayload.summary ?? 'n/a')} | Visible Particles: ${escapeHtml(input.resultPayload.visible_particle_count ?? 'n/a')} | Foreign Objects: ${escapeHtml(input.resultPayload.foreign_object_count ?? 'n/a')} | Coordinate Space: ${escapeHtml(input.resultPayload.coordinate_space ?? 'pixel')}</p>
   <p>Metrics: <code>${escapeHtml(JSON.stringify(metrics))}</code></p>
+  <p>Quality Flags: <code>${escapeHtml(JSON.stringify(input.resultQuality))}</code> | <strong>Abstained:</strong> ${escapeHtml(abstained)}${abstentionReasons.length > 0 ? ` (${escapeHtml(abstentionReasons.join('; '))})` : ''}</p>
   <p>Limitations: ${escapeHtml(input.resultLimitations.join(' | ') || 'none recorded')}</p>
+  <p><strong>Licence &amp; Attribution:</strong> Task Pack <code>${escapeHtml(JSON.stringify(input.manifest.task_pack?.licence ?? {}))}</code>${modelDep?.model_licence ? ` | Model <code>${escapeHtml(JSON.stringify(modelDep.model_licence))}</code>` : ''}</p>
 
   <h2>Source Media Integrity</h2>
   <table>
-    <thead><tr><th>Filename</th><th>Recorded SHA-256</th><th>Live SHA-256</th><th>Status</th></tr></thead>
-    <tbody>${mediaRowsHtml || '<tr><td colspan="4">No source media attached</td></tr>'}</tbody>
+    <thead><tr><th>Filename</th><th>Device</th><th>Captured At</th><th>Recorded SHA-256</th><th>Live SHA-256</th><th>Status</th></tr></thead>
+    <tbody>${mediaRowsHtml || '<tr><td colspan="6">No source media attached</td></tr>'}</tbody>
+  </table>
+
+  <h2>Calibration Profiles &amp; Measurements</h2>
+  <table>
+    <thead><tr><th>Calibration ID</th><th>Profile</th><th>Method</th><th>Camera Model</th><th>Status</th></tr></thead>
+    <tbody>${calibrationRowsHtml || '<tr><td colspan="5">Uncalibrated (pixel space only)</td></tr>'}</tbody>
+  </table>
+  <table>
+    <thead><tr><th>Kind / Label</th><th>Value</th><th>Unit</th><th>Coordinate Space</th><th>Validity</th><th>Method</th></tr></thead>
+    <tbody>${measurementRowsHtml || '<tr><td colspan="6">No geometric measurements recorded</td></tr>'}</tbody>
   </table>
 
   <h2>Official Reviews</h2>

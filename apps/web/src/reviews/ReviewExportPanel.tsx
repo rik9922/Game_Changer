@@ -579,7 +579,40 @@ export function ReviewExportPanel({
                         <span className="small muted">Result status</span>
                         <strong>{activeOption.result.status}</strong>
                       </div>
+                      {modelPayload.shape_statistics &&
+                      typeof modelPayload.shape_statistics === 'object' ? (
+                        <div>
+                          <span className="small muted">Mean circularity</span>
+                          <strong>
+                            {String(
+                              (
+                                (modelPayload.shape_statistics as Record<string, unknown>)
+                                  .circularity as Record<string, unknown> | undefined
+                              )?.mean ?? 'n/a'
+                            )}
+                          </strong>
+                        </div>
+                      ) : null}
+                      {provenance?.sample_identification?.batch_id ||
+                      provenance?.sample_identification?.material_name ? (
+                        <div>
+                          <span className="small muted">Sample / Batch</span>
+                          <strong>
+                            {provenance.sample_identification.material_name ?? 'Material'} ·{' '}
+                            {provenance.sample_identification.batch_id ?? 'No batch'}
+                          </strong>
+                        </div>
+                      ) : null}
                     </div>
+                    {Array.isArray(modelPayload.abstention_reasons) &&
+                    modelPayload.abstention_reasons.length > 0 ? (
+                      <p className="small muted">
+                        Abstention reasons:{' '}
+                        {(modelPayload.abstention_reasons as unknown[])
+                          .map((r) => String(r))
+                          .join(' | ')}
+                      </p>
+                    ) : null}
                   </div>
 
                   <div className="rv-human-decision">
@@ -660,6 +693,12 @@ export function ReviewExportPanel({
                     {' '}
                     · Task Pack SHA-256: <code>{provenance.job.manifest_sha256.slice(0, 16)}</code>
                   </>
+                )}
+                {provenance.sample_identification?.batch_id && (
+                  <> · Batch: {provenance.sample_identification.batch_id}</>
+                )}
+                {provenance.sample_identification?.material_name && (
+                  <> · Material: {provenance.sample_identification.material_name}</>
                 )}
               </p>
               <ul className="list">

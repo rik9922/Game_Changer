@@ -76,7 +76,15 @@ export function renderInspectionPdf(input: {
   pushRow(
     `Generated: ${input.manifest.generated_at} | Redacted: ${String(input.manifest.redacted)}`
   );
-  pushRow(`Result ID: ${input.manifest.result.id} | Job ID: ${input.manifest.job.id}`);
+  pushRow(
+    `Result ID: ${input.manifest.result.id} | Job ID: ${input.manifest.job.id} | Date: ${input.manifest.result.created_at}`
+  );
+  if (input.manifest.sample_identification) {
+    const si = input.manifest.sample_identification;
+    pushRow(
+      `Sample: ${si.sample_id ?? si.specimen_id ?? 'n/a'} | Batch: ${si.batch_id ?? 'n/a'} | Material: ${si.material_name ?? 'n/a'} | Project: ${si.project_name ?? input.manifest.result.project_id}`
+    );
+  }
   pushRow(
     `Task Pack: ${input.manifest.job.task_pack_id}@${input.manifest.job.task_pack_version} (sha256: ${input.manifest.job.manifest_sha256 ?? 'n/a'})`
   );
@@ -84,25 +92,54 @@ export function renderInspectionPdf(input: {
   pushRow(
     `Official Status: ${input.manifest.human_layer.latest_review?.decision ?? 'pending_review'} | All Source Media Verified: ${String(input.manifest.all_source_media_verified)}`
   );
-
-  if (input.manifest.model_deployment) {
-    const md = input.manifest.model_deployment;
-    pushHeading('Model Deployment & Provenance');
-    pushRow(
-      `Model: ${md.model_name ?? md.model_artifact_id}@${md.model_version ?? 'n/a'} (${md.model_artifact_kind ?? 'unknown'})`
-    );
-    pushRow(
-      `SHA-256: ${md.model_sha256 ?? 'n/a'} | Signature: ${md.model_signature_status ?? 'n/a'}`
-    );
+  if (input.manifest.task_pack?.licence) {
+    pushRow(`Licence: ${JSON.stringify(input.manifest.task_pack.licence)}`);
   }
 
-  pushHeading('Original AI Output (Immutable)');
+  if (input.manifest.model_deployment || input.manifest.algorithm_or_model) {
+    const md = input.manifest.model_deployment;
+    const am = input.manifest.algorithm_or_model;
+    pushHeading('Model, Algorithm & Dataset Lineage');
+    if (md) {
+      pushRow(
+        `Model: ${md.model_name ?? md.model_artifact_id}@${md.model_version ?? 'n/a'} (${md.model_artifact_kind ?? 'unknown'}) | Qualification: ${md.qualification_verdict ?? 'n/a'}`
+      );
+      pushRow(
+        `Model SHA-256: ${md.model_sha256 ?? 'n/a'} | Signature: ${md.model_signature_status ?? 'n/a'}`
+      );
+      if (md.dataset_version_id || md.dataset_name) {
+        pushRow(
+          `Dataset Lineage: ${md.dataset_name ?? md.dataset_version_id} v${md.dataset_version ?? '?'} | Snapshot SHA-256: ${md.dataset_snapshot_sha256 ?? 'n/a'}`
+        );
+      }
+    } else if (am) {
+      pushRow(
+        `Algorithm: ${am.name}@${am.version} (${am.kind}) | Ref SHA-256: ${am.sha256 ?? 'n/a'}`
+      );
+    }
+  }
+
+  pushHeading('Original AI Output, Quality & Abstentions (Immutable)');
   pushRow(`Status: ${input.manifest.result.status}`);
   pushRow(`Quality: ${JSON.stringify(input.resultQuality)}`);
+  const absReasons = Array.isArray(input.resultPayload.abstention_reasons)
+    ? input.resultPayload.abstention_reasons.map((r) => String(r)).join(' ; ')
+    : '';
+  pushRow(
+    `Abstained: ${String(Boolean(input.resultPayload.abstained))}${absReasons ? ` | Reasons: ${absReasons}` : ''}`
+  );
   const summaryPayload = { ...input.resultPayload };
   if (Array.isArray(summaryPayload.items)) {
     summaryPayload.items_count = summaryPayload.items.length;
     summaryPayload.items = `[${summaryPayload.items.length} item(s)]`;
+  }
+  if (Array.isArray(summaryPayload.detections)) {
+    summaryPayload.detections_count = summaryPayload.detections.length;
+    summaryPayload.detections = `[${summaryPayload.detections.length} detection(s)]`;
+  }
+  if (Array.isArray(summaryPayload.instance_masks)) {
+    summaryPayload.instance_masks_count = summaryPayload.instance_masks.length;
+    summaryPayload.instance_masks = `[${summaryPayload.instance_masks.length} mask(s)]`;
   }
   pushRow(`Payload Summary: ${JSON.stringify(summaryPayload)}`);
   pushRow(
@@ -115,7 +152,10 @@ export function renderInspectionPdf(input: {
   } else {
     for (const src of input.manifest.source_media) {
       pushRow(
-        `- ${src.original_filename} [${src.integrity_status}] | recorded=${src.recorded_sha256.slice(0, 16)} live=${src.live_sha256 ? src.live_sha256.slice(0, 16) : 'missing'}`
+        `- ${src.original_filename} [${src.integrity_status}] | device=${src.device_id ?? 'unknown'} | captured=${src.captured_at ?? 'n/a'}`
+      );
+      pushRow(
+        `  recorded_sha256=${src.recorded_sha256} | live_sha256=${src.live_sha256 ?? 'missing'}`
       );
     }
   }

@@ -459,6 +459,32 @@ export class JobOrchestrationService {
         })
       : null;
 
+    const rawSampleMeta = input.body.sample_metadata;
+    const normalizedSampleMetadata =
+      rawSampleMeta && typeof rawSampleMeta === 'object' && !Array.isArray(rawSampleMeta)
+        ? {
+            ...(typeof rawSampleMeta.sample_id === 'string' && rawSampleMeta.sample_id.trim()
+              ? { sample_id: rawSampleMeta.sample_id.trim() }
+              : {}),
+            ...(typeof rawSampleMeta.batch_id === 'string' && rawSampleMeta.batch_id.trim()
+              ? { batch_id: rawSampleMeta.batch_id.trim() }
+              : {}),
+            ...(typeof rawSampleMeta.material_name === 'string' &&
+            rawSampleMeta.material_name.trim()
+              ? { material_name: rawSampleMeta.material_name.trim() }
+              : {}),
+            ...(typeof rawSampleMeta.operating_notes === 'string' &&
+            rawSampleMeta.operating_notes.trim()
+              ? { operating_notes: rawSampleMeta.operating_notes.trim() }
+              : {})
+          }
+        : null;
+
+    const storedParameters =
+      normalizedSampleMetadata && Object.keys(normalizedSampleMetadata).length > 0
+        ? { ...effectiveParameters, sample_metadata: normalizedSampleMetadata }
+        : effectiveParameters;
+
     const jobId = `job_${crypto.randomUUID()}`;
     const now = new Date();
 
@@ -478,7 +504,7 @@ export class JobOrchestrationService {
             idempotencyKey,
             state: 'queued',
             priority: input.body.priority ?? 0,
-            parametersJson: effectiveParameters,
+            parametersJson: storedParameters,
             inputManifestJson: manifest as unknown as Array<Record<string, unknown>>,
             progressStage: 'queued',
             progressPercent: 0,

@@ -497,6 +497,9 @@ export const UpdateAssetPilotMetadataRequestSchema = Type.Object({
     Type.Union([Type.String({ minLength: 1, maxLength: 160 }), Type.Null()])
   ),
   batch_id: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 160 }), Type.Null()])),
+  material_name: Type.Optional(
+    Type.Union([Type.String({ minLength: 1, maxLength: 200 }), Type.Null()])
+  ),
   scene_id: Type.Optional(Type.Union([Type.String({ minLength: 1, maxLength: 160 }), Type.Null()])),
   acquisition_protocol_id: Type.Optional(
     Type.Union([Type.String({ minLength: 1, maxLength: 160 }), Type.Null()])
@@ -516,6 +519,7 @@ export const AssetPilotMetadataResponseSchema = Type.Object({
   asset_id: Type.String(),
   specimen_id: Type.Union([Type.String(), Type.Null()]),
   batch_id: Type.Union([Type.String(), Type.Null()]),
+  material_name: Type.Optional(Type.Union([Type.String(), Type.Null()])),
   scene_id: Type.Union([Type.String(), Type.Null()]),
   capture_session_id: Type.Union([Type.String(), Type.Null()]),
   device_id: Type.Union([Type.String(), Type.Null()]),

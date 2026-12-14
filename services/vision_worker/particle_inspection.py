@@ -287,6 +287,13 @@ def analyze_particle_image(
         mean_bgr = np.mean(inst_pixels_bgr, axis=0)
         mean_lab = np.mean(inst_pixels_lab, axis=0)
 
+        approx = cv2.approxPolyDP(cnt, max(1.0, 0.015 * perim_px), True)
+        pts = approx.reshape(-1, 2)
+        if len(pts) > 16:
+            step = max(1, len(pts) // 16)
+            pts = pts[::step][:16]
+        contour_polygon = [[int(pt[0]), int(pt[1])] for pt in pts]
+
         entry: dict[str, Any] = {
             "instance_id": f"pt_{len(raw_instances) + 1}",
             "area_px": area_px,
@@ -300,6 +307,7 @@ def analyze_particle_image(
             "border_touching": border_touch,
             "bbox_px": {"x": int(bx), "y": int(by), "width": int(bw), "height": int(bh)},
             "centroid_px": {"x": round(cx, 2), "y": round(cy, 2)},
+            "contour_polygon_px": contour_polygon,
             "mean_rgb": {
                 "r": round(float(mean_bgr[2]), 1),
                 "g": round(float(mean_bgr[1]), 1),
@@ -412,6 +420,12 @@ def run_particle_inspection(
     all_flags: set[str] = set()
     all_diams_px: list[float] = []
     all_diams_mm: list[float] = []
+    all_circularity: list[float] = []
+    all_aspect_ratios: list[float] = []
+    all_solidity: list[float] = []
+    all_abstention_reasons: list[str] = []
+    detections_summary: list[dict[str, Any]] = []
+    instance_masks_summary: list[dict[str, Any]] = []
     total = len(inputs)
 
     for idx, (manifest, raw_bytes) in enumerate(inputs):
@@ -434,15 +448,57 @@ def run_particle_inspection(
         )
         items.append(res)
         all_flags.update(res["quality_flags"])
+        for reason in res.get("abstention_reasons", []):
+            if reason not in all_abstention_reasons:
+                all_abstention_reasons.append(str(reason))
         for inst in res["instances"]:
             all_diams_px.append(float(inst["equivalent_diameter_px"]))
             if "equivalent_diameter_mm" in inst:
                 all_diams_mm.append(float(inst["equivalent_diameter_mm"]))
+            all_circularity.append(float(inst["circularity"]))
+            all_aspect_ratios.append(float(inst["aspect_ratio"]))
+            all_solidity.append(float(inst["solidity"]))
+            if len(detections_summary) < 100:
+                det_entry: dict[str, Any] = {
+                    "asset_id": res["asset_id"],
+                    "instance_id": inst["instance_id"],
+                    "class_label": inst["class_label"],
+                    "bbox_px": inst["bbox_px"],
+                    "centroid_px": inst["centroid_px"],
+                    "area_px": inst["area_px"],
+                    "equivalent_diameter_px": inst["equivalent_diameter_px"],
+                    "confidence_basis": {
+                        "method": "classical_watershed_lab_delta_e",
+                        "is_calibrated_probability": False,
+                        "foreign_score_features": inst.get("foreign_score_features"),
+                    },
+                }
+                if "equivalent_diameter_mm" in inst:
+                    det_entry["equivalent_diameter_mm"] = inst["equivalent_diameter_mm"]
+                    det_entry["equivalent_diameter_uncertainty_mm"] = inst.get(
+                        "equivalent_diameter_uncertainty_mm"
+                    )
+                    det_entry["area_mm2"] = inst.get("area_mm2")
+                detections_summary.append(det_entry)
+            if len(instance_masks_summary) < 100:
+                instance_masks_summary.append(
+                    {
+                        "asset_id": res["asset_id"],
+                        "instance_id": inst["instance_id"],
+                        "class_label": inst["class_label"],
+                        "bbox_px": inst["bbox_px"],
+                        "area_px": inst["area_px"],
+                        "contour_polygon_px": inst.get("contour_polygon_px", []),
+                    }
+                )
 
     any_abstained = any(bool(item["abstained"]) for item in items)
     all_abstained = all(bool(item["abstained"]) for item in items)
     total_particles = sum(int(item["visible_particle_count"]) for item in items)
     total_foreign = sum(int(item["foreign_object_count"]) for item in items)
+    total_granular = sum(int(item["granular_particle_count"]) for item in items)
+    total_border_touching = sum(int(item["border_touching_count"]) for item in items)
+    total_watershed_splits = sum(int(item["watershed_split_count"]) for item in items)
 
     if all_abstained:
         overall_status = "insufficient_evidence"
@@ -481,6 +537,44 @@ def run_particle_inspection(
         ),
     }
 
+    shape_statistics: dict[str, Any] = {
+        "count": len(all_circularity),
+        "granular_particle_count": total_granular,
+        "foreign_object_count": total_foreign,
+        "border_touching_count": total_border_touching,
+        "watershed_split_count": total_watershed_splits,
+        "circularity": (
+            {
+                "mean": round(float(np.mean(all_circularity)), 3),
+                "median": round(float(np.median(all_circularity)), 3),
+                "min": round(float(np.min(all_circularity)), 3),
+                "max": round(float(np.max(all_circularity)), 3),
+                "std": round(float(np.std(all_circularity)), 3),
+            }
+            if all_circularity
+            else None
+        ),
+        "aspect_ratio": (
+            {
+                "mean": round(float(np.mean(all_aspect_ratios)), 3),
+                "median": round(float(np.median(all_aspect_ratios)), 3),
+                "p90": round(float(np.percentile(all_aspect_ratios, 90)), 3),
+                "max": round(float(np.max(all_aspect_ratios)), 3),
+            }
+            if all_aspect_ratios
+            else None
+        ),
+        "solidity": (
+            {
+                "mean": round(float(np.mean(all_solidity)), 3),
+                "median": round(float(np.median(all_solidity)), 3),
+                "min": round(float(np.min(all_solidity)), 3),
+            }
+            if all_solidity
+            else None
+        ),
+    }
+
     elapsed_ms = round((time.perf_counter() - started) * 1000.0, 2)
     caps = detect_runtime_capabilities()
 
@@ -501,9 +595,44 @@ def run_particle_inspection(
         )
 
     raw_cal_cfg = parameters.get("calibration")
-    has_planar_header, _, valid_cal_header = validate_runtime_calibration_payload(
+    has_planar_header, cal_refusal, valid_cal_header = validate_runtime_calibration_payload(
         raw_cal_cfg if isinstance(raw_cal_cfg, dict) else None
     )
+
+    sample_meta_raw = parameters.get("sample_metadata")
+    sample_ident = sample_meta_raw if isinstance(sample_meta_raw, dict) else None
+
+    observed_evidence = [
+        {
+            "asset_id": item["asset_id"],
+            "sha256": item["sha256"],
+            "original_dimensions_px": item["original_dimensions_px"],
+            "mean_luminance": item["mean_luminance"],
+            "sharpness_score": item["sharpness_score"],
+            "quality_flags": item["quality_flags"],
+        }
+        for item in items
+    ]
+
+    calibrated_physical_summary: dict[str, Any]
+    if coord_space == "planar_mm" and valid_cal_header is not None:
+        calibrated_physical_summary = {
+            "is_calibrated_physical": True,
+            "measurement_unit": "mm",
+            "calibration_profile_id": valid_cal_header.get("calibration_profile_id"),
+            "calibration_version": valid_cal_header.get("calibration_version"),
+            "size_distribution_mm": size_distribution["equivalent_diameter_mm"],
+            "uncertainty": valid_cal_header.get("uncertainty"),
+            "note": "Co-planar physical scale verified against registered calibration profile.",
+        }
+    else:
+        calibrated_physical_summary = {
+            "is_calibrated_physical": False,
+            "measurement_unit": "px_uncalibrated",
+            "calibration_profile_id": None,
+            "reason": cal_refusal or "No active planar calibration profile attached",
+            "note": "Pixel-space estimates only; never treat uncalibrated pixels as physical mm.",
+        }
 
     return AnalysisResultEnvelope(
         schema_version="1.0",
@@ -512,9 +641,37 @@ def run_particle_inspection(
             "coordinate_space": coord_space,
             "evidence_category": "detected_segmented",
             "abstained": all_abstained,
+            "abstention_reasons": all_abstention_reasons,
             "visible_particle_count": total_particles,
+            "granular_particle_count": total_granular,
             "foreign_object_count": total_foreign,
             "size_distribution": size_distribution,
+            "shape_statistics": shape_statistics,
+            "detections": detections_summary,
+            "instance_masks": instance_masks_summary,
+            "confidence_summary": {
+                "method": "classical_watershed_lab_delta_e",
+                "is_calibrated_probability": False,
+                "calibration_applied": coord_space == "planar_mm",
+                "uncertainty_note": (
+                    "Deterministic watershed + Delta-E heuristic; human review required "
+                    "for foreign objects and touching clusters."
+                ),
+            },
+            "evidence_taxonomy": {
+                "observed": observed_evidence,
+                "model_derived": {
+                    "visible_particle_count": total_particles,
+                    "granular_particle_count": total_granular,
+                    "foreign_object_count": total_foreign,
+                    "size_distribution_px": size_distribution["equivalent_diameter_px"],
+                    "shape_statistics": shape_statistics,
+                    "abstained": all_abstained,
+                    "abstention_reasons": all_abstention_reasons,
+                },
+                "calibrated_physical": calibrated_physical_summary,
+            },
+            "sample_identification": sample_ident,
             "calibration_provenance": {
                 "measurement_coordinate_system": (
                     "calibrated_planar" if coord_space == "planar_mm" else "pixel_space"

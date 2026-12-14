@@ -27,6 +27,14 @@ export const JobInputManifestItemSchema = Type.Object({
   quality_assessment_id: Type.Optional(Type.Union([Type.String(), Type.Null()]))
 });
 
+export const JobSampleMetadataSchema = Type.Object({
+  sample_id: Type.Optional(Type.Union([Type.String({ maxLength: 160 }), Type.Null()])),
+  batch_id: Type.Optional(Type.Union([Type.String({ maxLength: 160 }), Type.Null()])),
+  material_name: Type.Optional(Type.Union([Type.String({ maxLength: 200 }), Type.Null()])),
+  operating_notes: Type.Optional(Type.Union([Type.String({ maxLength: 500 }), Type.Null()]))
+});
+export type JobSampleMetadata = Static<typeof JobSampleMetadataSchema>;
+
 export const CreateAnalysisJobRequestSchema = Type.Object({
   task_pack_id: Type.String({ minLength: 1, maxLength: 80 }),
   task_pack_version: Type.String({ minLength: 1, maxLength: 40 }),
@@ -35,6 +43,7 @@ export const CreateAnalysisJobRequestSchema = Type.Object({
   restoration_run_id: Type.Optional(Type.Union([Type.String({ minLength: 1 }), Type.Null()])),
   quality_assessment_id: Type.Optional(Type.Union([Type.String({ minLength: 1 }), Type.Null()])),
   calibration_profile_id: Type.Optional(Type.Union([Type.String({ minLength: 1 }), Type.Null()])),
+  sample_metadata: Type.Optional(JobSampleMetadataSchema),
   parameters: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
   priority: Type.Optional(Type.Integer({ minimum: -10, maximum: 10 })),
   max_attempts: Type.Optional(Type.Integer({ minimum: 1, maximum: 10 })),
