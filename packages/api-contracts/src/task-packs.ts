@@ -24,6 +24,7 @@ export const TaskPackPipelineStageKindSchema = Type.Union([
   Type.Literal('onnx_detector'),
   Type.Literal('onnx_segmenter'),
   Type.Literal('onnx_anomaly'),
+  Type.Literal('onnx_regressor'),
   Type.Literal('postprocess_metrology')
 ]);
 export type TaskPackPipelineStageKind = Static<typeof TaskPackPipelineStageKindSchema>;

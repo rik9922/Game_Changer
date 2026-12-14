@@ -430,3 +430,82 @@ def test_p37_compact_visual_regressor_training_resume_onnx_parity_and_uncertaint
         artifact_path.read_bytes(), [s for s in samples if s["split"] == "test"]
     )
     assert ev_out["metrics"]["r2"] > 0.85
+
+    # Declarative pipeline stage onnx_regressor exercises full Task Pack execution path
+    reg_onnx_bytes = artifact_path.read_bytes()
+    reg_tp_spec = TaskPackExecutionSpec(
+        task_pack_id="tp_p37_reg_pack",
+        task_pack_version="1.0.0",
+        manifest_sha256="8" * 64,
+        adapter="declarative_pipeline",
+        execution_pipeline=[
+            TaskPackPipelineStage(
+                id="reg_stage",
+                kind="onnx_regressor",
+                params={},
+                model_ref={"name": "moisture-visual-regressor", "version": "1"},
+            )
+        ],
+        model_artifacts=[
+            TaskPackModelArtifactRef(
+                model_artifact_id="mod_p37_reg",
+                name="moisture-visual-regressor",
+                version="1",
+                framework="onnxruntime",
+                architecture="compact_visual_regressor_onnx",
+                preprocessing_version="p35.rgb_tensor_64x64_unit.v1",
+                sha256=sha,
+                has_weights=True,
+                licence={"model_licence": "workspace-trained"},
+            )
+        ],
+    )
+    clear_bytes = (tmp_path / "test_1_45.png").read_bytes()
+    pipe_clear = execute_declarative_pipeline(
+        reg_tp_spec,
+        [
+            (
+                JobInputManifestItem(
+                    asset_id="asset_reg_clear",
+                    sha256=hashlib.sha256(clear_bytes).hexdigest(),
+                    mime_type="image/png",
+                    byte_size=len(clear_bytes),
+                ),
+                clear_bytes,
+            )
+        ],
+        {},
+        max_pixels=4_000_000,
+        worker_id="w_test",
+        job_id="j_test_reg_clear",
+        onnx_cache=ModelCache(max_models=1),
+        model_loader=lambda _art: reg_onnx_bytes,
+    )
+    assert pipe_clear.status == "complete"
+    assert pipe_clear.payload["regression"]["target_variable"] == "moisture_pct"
+    assert pipe_clear.payload["regression"]["predicted_value"] is not None
+
+    blur_reg_bytes = blur_path.read_bytes()
+    pipe_reg_blur = execute_declarative_pipeline(
+        reg_tp_spec,
+        [
+            (
+                JobInputManifestItem(
+                    asset_id="asset_reg_blur",
+                    sha256=hashlib.sha256(blur_reg_bytes).hexdigest(),
+                    mime_type="image/png",
+                    byte_size=len(blur_reg_bytes),
+                ),
+                blur_reg_bytes,
+            )
+        ],
+        {},
+        max_pixels=4_000_000,
+        worker_id="w_test",
+        job_id="j_test_reg_blur",
+        onnx_cache=ModelCache(max_models=1),
+        model_loader=lambda _art: reg_onnx_bytes,
+    )
+    assert pipe_reg_blur.status == "insufficient_evidence"
+    assert pipe_reg_blur.payload["regression"]["abstained"] is True
+    assert pipe_reg_blur.payload["regression"]["predicted_value"] is None

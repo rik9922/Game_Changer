@@ -19,6 +19,7 @@ export const APPROVED_PIPELINE_STAGE_KINDS = new Set([
   'onnx_detector',
   'onnx_segmenter',
   'onnx_anomaly',
+  'onnx_regressor',
   'postprocess_metrology'
 ]);
 
@@ -26,7 +27,8 @@ const ONNX_STAGE_KINDS = new Set([
   'onnx_classifier',
   'onnx_detector',
   'onnx_segmenter',
-  'onnx_anomaly'
+  'onnx_anomaly',
+  'onnx_regressor'
 ]);
 
 const BANNED_LICENCE_PATTERNS: Array<{ pattern: RegExp; label: string }> = [

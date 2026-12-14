@@ -64,6 +64,9 @@ export function ModelStudioPanel({ projectId, userRole, view = 'all' }: ModelStu
   const [confThresholdInput, setConfThresholdInput] = useState('0.25');
   const [nmsIouInput, setNmsIouInput] = useState('0.45');
   const [maskThresholdInput, setMaskThresholdInput] = useState('0.45');
+  const [anomalyQuantileInput, setAnomalyQuantileInput] = useState('0.95');
+  const [anomalyAbstainMarginInput, setAnomalyAbstainMarginInput] = useState('0.1');
+  const [regressionMarginInput, setRegressionMarginInput] = useState('0.5');
 
   const [jobs, setJobs] = useState<TrainingJob[]>([]);
   const [models, setModels] = useState<TrainedModelSummary[]>([]);
@@ -159,18 +162,24 @@ export function ModelStudioPanel({ projectId, userRole, view = 'all' }: ModelStu
                 mask_threshold: Math.max(0.05, Math.min(0.95, Number(maskThresholdInput) || 0.45))
               }
             : {}),
-          ...(architecture === 'compact_grid_detector_onnx'
+          ...(architecture === 'normal_patch_memory_anomaly_onnx'
             ? {
-                confidence_threshold: Math.max(
-                  0.01,
-                  Math.min(0.99, Number(confThresholdInput) || 0.25)
+                anomaly_quantile: Math.max(
+                  0.5,
+                  Math.min(0.999, Number(anomalyQuantileInput) || 0.95)
                 ),
-                nms_iou_threshold: Math.max(0.05, Math.min(0.95, Number(nmsIouInput) || 0.45))
+                anomaly_abstain_margin: Math.max(
+                  0,
+                  Math.min(0.5, Number(anomalyAbstainMarginInput) || 0.1)
+                )
               }
             : {}),
-          ...(architecture === 'compact_unet_instance_seg_onnx'
+          ...(architecture === 'compact_visual_regressor_onnx'
             ? {
-                mask_threshold: Math.max(0.05, Math.min(0.95, Number(maskThresholdInput) || 0.45))
+                regression_range_margin: Math.max(
+                  0,
+                  Math.min(2, Number(regressionMarginInput) || 0.5)
+                )
               }
             : {})
         },
@@ -596,6 +605,45 @@ export function ModelStudioPanel({ projectId, userRole, view = 'all' }: ModelStu
                       {String(activeEval.latency_benchmark.p50_ms ?? '—')} ms
                     </strong>
                   </div>
+                  {inspectedDetail?.model.output_spec &&
+                    typeof inspectedDetail.model.output_spec.model_specification === 'object' &&
+                    inspectedDetail.model.output_spec.model_specification !== null && (
+                      <div className="stack small" style={{ gap: 4, paddingTop: 6 }}>
+                        <span className="muted">
+                          Target:{' '}
+                          <strong className="mono">
+                            {String(
+                              (
+                                inspectedDetail.model.output_spec
+                                  .model_specification as Record<string, unknown>
+                              ).target_variable ?? '—'
+                            )}
+                          </strong>
+                        </span>
+                        <span className="muted">
+                          Threshold / Envelope:{' '}
+                          <strong className="mono">
+                            {String(
+                              (
+                                inspectedDetail.model.output_spec
+                                  .model_specification as Record<string, unknown>
+                              ).threshold_selection ?? '—'
+                            )}
+                          </strong>
+                        </span>
+                        <span className="muted">
+                          Uncertainty:{' '}
+                          <strong className="mono">
+                            {String(
+                              (
+                                inspectedDetail.model.output_spec
+                                  .model_specification as Record<string, unknown>
+                              ).uncertainty ?? '—'
+                            )}
+                          </strong>
+                        </span>
+                      </div>
+                    )}
                 </div>
               ) : (
                 <p className="small muted" style={{ margin: 0 }}>
@@ -750,6 +798,48 @@ export function ModelStudioPanel({ projectId, userRole, view = 'all' }: ModelStu
                       max={0.95}
                       value={maskThresholdInput}
                       onChange={(e) => setMaskThresholdInput(e.target.value)}
+                    />
+                  </div>
+                )}
+                {architecture === 'normal_patch_memory_anomaly_onnx' && (
+                  <>
+                    <div className="ml-field">
+                      <label htmlFor={`${uid}-anom-q`}>Normal Quantile</label>
+                      <input
+                        id={`${uid}-anom-q`}
+                        type="number"
+                        step="0.01"
+                        min={0.5}
+                        max={0.999}
+                        value={anomalyQuantileInput}
+                        onChange={(e) => setAnomalyQuantileInput(e.target.value)}
+                      />
+                    </div>
+                    <div className="ml-field">
+                      <label htmlFor={`${uid}-anom-margin`}>Abstain Band Margin</label>
+                      <input
+                        id={`${uid}-anom-margin`}
+                        type="number"
+                        step="0.05"
+                        min={0}
+                        max={0.5}
+                        value={anomalyAbstainMarginInput}
+                        onChange={(e) => setAnomalyAbstainMarginInput(e.target.value)}
+                      />
+                    </div>
+                  </>
+                )}
+                {architecture === 'compact_visual_regressor_onnx' && (
+                  <div className="ml-field">
+                    <label htmlFor={`${uid}-reg-margin`}>Range Extrapolation Margin</label>
+                    <input
+                      id={`${uid}-reg-margin`}
+                      type="number"
+                      step="0.1"
+                      min={0}
+                      max={2}
+                      value={regressionMarginInput}
+                      onChange={(e) => setRegressionMarginInput(e.target.value)}
                     />
                   </div>
                 )}

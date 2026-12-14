@@ -938,9 +938,19 @@ export class DeploymentsService {
                 : ((pred.segmentation as Record<string, unknown>).instances ?? [])
             }
           : {}),
-        ...(pred.anomaly && typeof pred.anomaly === 'object' ? { anomaly: pred.anomaly } : {}),
+        ...(pred.anomaly && typeof pred.anomaly === 'object'
+          ? {
+              anomaly: shouldAbstain
+                ? { ...pred.anomaly, abstained: true, is_anomalous: false }
+                : pred.anomaly
+            }
+          : {}),
         ...(pred.regression && typeof pred.regression === 'object'
-          ? { regression: pred.regression }
+          ? {
+              regression: shouldAbstain
+                ? { ...pred.regression, abstained: true, predicted_value: null }
+                : pred.regression
+            }
           : {}),
         ...(pred.quality_vs_defect_separation &&
         typeof pred.quality_vs_defect_separation === 'object'

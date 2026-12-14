@@ -382,9 +382,17 @@ class VisionWorker:
             payload_out["segmentation"] = seg_out
             payload_out["detections"] = [] if abstained else seg_out.get("instances", [])
         if isinstance(anom_out, dict):
-            payload_out["anomaly"] = anom_out
+            payload_out["anomaly"] = (
+                {**anom_out, "abstained": True, "is_anomalous": False}
+                if abstained
+                else anom_out
+            )
         if isinstance(reg_out, dict):
-            payload_out["regression"] = reg_out
+            payload_out["regression"] = (
+                {**reg_out, "abstained": True, "predicted_value": None}
+                if abstained
+                else reg_out
+            )
         if isinstance(qvd_sep, dict):
             payload_out["quality_vs_defect_separation"] = qvd_sep
         if isinstance(model_spec_meta, dict):

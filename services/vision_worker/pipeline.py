@@ -44,7 +44,10 @@ from vision_worker.training_det_seg import (
     decode_grid_detector_outputs,
     decode_instance_seg_outputs,
 )
-from vision_worker.training_p37 import decode_anomaly_outputs
+from vision_worker.training_p37 import (
+    classify_quality_vs_defect_separation,
+    decode_anomaly_outputs,
+)
 
 
 @dataclass
@@ -78,6 +81,7 @@ class PipelineState:
     classification: dict[str, Any] | None = None
     segmentation: dict[str, Any] | None = None
     anomaly: dict[str, Any] | None = None
+    regression: dict[str, Any] | None = None
     classical_payload: dict[str, Any] | None = None
     provider_executions: list[dict[str, Any]] = field(default_factory=list)
 
@@ -663,6 +667,62 @@ def _handle_onnx_anomaly(
     return out
 
 
+def _handle_onnx_regressor(
+    ctx: PipelineContext, state: PipelineState, stage: TaskPackPipelineStage
+) -> dict[str, Any]:
+    outputs, exec_meta, art = _load_and_run_onnx(ctx, state, stage)
+    emb = exec_meta.get("embedded_meta") if isinstance(exec_meta.get("embedded_meta"), dict) else {}
+    pred_val = round(float(outputs[0].reshape(-1)[0]), 6)
+    res_std = float(stage.params.get("residual_std", emb.get("val_residual_std", 0.1)))
+    target_var = str(
+        stage.params.get("target_variable", emb.get("target_variable", "predicted_value"))
+    )
+    target_unit = str(stage.params.get("target_unit", emb.get("target_unit", "unit")))
+    tr_range = stage.params.get("train_range", emb.get("train_range", [0.0, 1.0]))
+    r_margin = float(stage.params.get("range_margin", emb.get("range_margin", 0.5)))
+    span = max(1e-3, float(tr_range[1]) - float(tr_range[0]))
+    low_lim = float(tr_range[0]) - r_margin * span
+    high_lim = float(tr_range[1]) + r_margin * span
+    sep = classify_quality_vs_defect_separation(state.bgr)
+    abstained = False
+    reasons: list[str] = []
+    if sep["is_capture_quality_failure"]:
+        abstained = True
+        reasons.append(f"CAPTURE_QUALITY_FAIL_NOT_PRODUCT_DEFECT: {', '.join(sep['warning_codes'])}")
+    if pred_val < low_lim or pred_val > high_lim:
+        abstained = True
+        reasons.append(
+            f"OUT_OF_ENVELOPE_EXTRAPOLATION: {pred_val:.4f} outside "
+            f"[{low_lim:.4f}, {high_lim:.4f}] {target_unit}"
+        )
+    if abstained:
+        state.abstained = True
+        state.status = "insufficient_evidence"
+    ci_half = round(1.96 * res_std, 6)
+    out = {
+        "target_variable": target_var,
+        "target_unit": target_unit,
+        "predicted_value": None if abstained else pred_val,
+        "raw_predicted_value": pred_val,
+        "residual_std": round(res_std, 6),
+        "uncertainty_interval_95": [round(pred_val - ci_half, 6), round(pred_val + ci_half, 6)],
+        "valid_envelope": [round(low_lim, 6), round(high_lim, 6)],
+        "abstained": abstained,
+        "abstention_reasons": reasons,
+        "quality_vs_defect_separation": sep,
+        "model_specification": emb.get("model_specification"),
+        "requires_human_verification": True,
+        "model": f"{art.name}@{art.version}",
+        "architecture": exec_meta.get("architecture"),
+        "preprocessing_version": exec_meta.get("preprocessing_version"),
+        "provider": exec_meta["active_provider"],
+        "fallback_used": exec_meta["fallback_used"],
+    }
+    state.regression = out
+    state.stage_outputs[stage.id] = out
+    return out
+
+
 def _handle_postprocess_metrology(
     ctx: PipelineContext, state: PipelineState, stage: TaskPackPipelineStage
 ) -> dict[str, Any]:
@@ -770,6 +830,7 @@ PIPELINE_STAGE_HANDLERS: dict[
     "onnx_detector": _handle_onnx_detector,
     "onnx_segmenter": _handle_onnx_segmenter,
     "onnx_anomaly": _handle_onnx_anomaly,
+    "onnx_regressor": _handle_onnx_regressor,
     "postprocess_metrology": _handle_postprocess_metrology,
 }
 
@@ -869,6 +930,8 @@ def execute_declarative_pipeline(
         payload["segmentation"] = state.segmentation
     if state.anomaly is not None:
         payload["anomaly"] = state.anomaly
+    if state.regression is not None:
+        payload["regression"] = state.regression
     if state.classical_payload is not None:
         payload["classical_cv"] = state.classical_payload
 
