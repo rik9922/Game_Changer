@@ -1934,29 +1934,44 @@ export class TrainingService {
     const isSyntheticOnly =
       syntheticFlags.length > 0 && syntheticFlags.every((flag) => flag === true);
 
-    if (
-      modelRow.lifecycleStatus === 'experimental' ||
-      modelRow.lifecycleStatus === 'awaiting_approval'
-    ) {
+    const prevLifecycleStatus = modelRow.lifecycleStatus;
+    const prevQualificationStatus = modelRow.qualificationStatus;
+    const transitionToEvaluating =
+      prevLifecycleStatus === 'experimental' || prevLifecycleStatus === 'awaiting_approval';
+    if (transitionToEvaluating) {
       await this.db
         .update(modelArtifacts)
         .set({ lifecycleStatus: 'evaluating', qualificationStatus: 'evaluating' })
         .where(eq(modelArtifacts.id, modelRow.id));
     }
 
-    const qualRes = await this.runner.runQualification(
-      {
-        weights_path: this.mediaStorage.resolveAbsolutePath(modelRow.storageKey),
-        expected_sha256: modelRow.sha256,
-        samples: evalSamples,
-        negative_oos_samples: negOosSamples,
-        quality_failure_samples: qualFailSamples,
-        thresholds,
-        confidence_threshold: input.confidence_threshold ?? 0.5,
-        run_robustness_suite: input.run_robustness_suite ?? true
-      },
-      this.mediaStorage.resolveAbsolutePath('temporary/processing')
-    );
+    let qualRes: Awaited<ReturnType<NonNullable<TrainingEngineRunner['runQualification']>>>;
+    try {
+      qualRes = await this.runner.runQualification(
+        {
+          weights_path: this.mediaStorage.resolveAbsolutePath(modelRow.storageKey),
+          expected_sha256: modelRow.sha256,
+          samples: evalSamples,
+          negative_oos_samples: negOosSamples,
+          quality_failure_samples: qualFailSamples,
+          thresholds,
+          confidence_threshold: input.confidence_threshold ?? 0.5,
+          run_robustness_suite: input.run_robustness_suite ?? true
+        },
+        this.mediaStorage.resolveAbsolutePath('temporary/processing')
+      );
+    } catch (err) {
+      if (transitionToEvaluating) {
+        await this.db
+          .update(modelArtifacts)
+          .set({
+            lifecycleStatus: prevLifecycleStatus,
+            qualificationStatus: prevQualificationStatus
+          })
+          .where(eq(modelArtifacts.id, modelRow.id));
+      }
+      throw err;
+    }
 
     const blockingReasons = [...qualRes.blocking_reasons];
     if (requireCrossDeviceOrExternal && evalSplit !== 'external' && evalSplit !== 'cross_device') {

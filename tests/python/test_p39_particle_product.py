@@ -118,3 +118,43 @@ def test_p39_particle_abstention_on_blurry_and_occluded_scenes() -> None:
     assert blur_res.payload["detections"] == []
     assert blur_res.payload["instance_masks"] == []
     assert blur_res.payload["shape_statistics"]["count"] == 0
+
+
+def test_p39_downscaled_calibration_preserves_original_scale_mm() -> None:
+    manifest, raw = _to_manifest_bytes(seed=719, scenario="clean_separated", asset_id="ast_scale")
+    cal_params = {
+        "calibration": {
+            "calibration_profile_id": "cal_scale_check",
+            "calibration_version": 1,
+            "pixels_per_mm": 10.0,
+            "uncertainty": {"abs_uncertainty": 0.05, "unit": "mm"},
+        }
+    }
+    full_res = dispatch_task_pack(
+        "particle-inspection",
+        "0.1.0",
+        [(manifest, raw)],
+        cal_params,
+        max_pixels=25_000_000,
+        worker_id="py-p39-scale",
+    )
+    # Force ~50% pixel budget downscaling so scale_factor < 1.0 triggers
+    img_arr = cv2.imdecode(
+        __import__("numpy").frombuffer(raw, dtype=__import__("numpy").uint8),
+        cv2.IMREAD_COLOR,
+    )
+    assert img_arr is not None
+    half_budget = int(img_arr.shape[0] * img_arr.shape[1] * 0.5)
+    down_res = dispatch_task_pack(
+        "particle-inspection",
+        "0.1.0",
+        [(manifest, raw)],
+        cal_params,
+        max_pixels=half_budget,
+        worker_id="py-p39-scale",
+    )
+    assert "downscaled_for_memory_budget" in down_res.quality["flags"]
+    d_full = float(full_res.payload["size_distribution"]["equivalent_diameter_mm"]["median"])
+    d_down = float(down_res.payload["size_distribution"]["equivalent_diameter_mm"]["median"])
+    # Restored inverse scale must keep physical mm median within 15% of native resolution
+    assert abs(d_down - d_full) / d_full <= 0.15

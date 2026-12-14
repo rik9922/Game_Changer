@@ -247,10 +247,20 @@ def analyze_particle_image(
     raw_instances: list[dict[str, Any]] = []
     border_touching_count = 0
 
+    inv_scale = (1.0 / scale_factor) if downscaled and scale_factor > 0 else 1.0
+    min_area_work = (
+        max(4, int(round(float(min_area) * (scale_factor**2)))) if downscaled else min_area
+    )
+    max_area_work = (
+        max(min_area_work + 1, int(round(float(max_area) * (scale_factor**2))))
+        if downscaled
+        else max_area
+    )
+
     for label_id in range(2, next_marker):
         inst_mask = (ws_labels == label_id).astype(np.uint8) * 255
         area_px = int(cv2.countNonZero(inst_mask))
-        if area_px < min_area or area_px > max_area:
+        if area_px < min_area_work or area_px > max_area_work:
             continue
 
         contours, _ = cv2.findContours(inst_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
@@ -292,21 +302,37 @@ def analyze_particle_image(
         if len(pts) > 16:
             step = max(1, len(pts) // 16)
             pts = pts[::step][:16]
-        contour_polygon = [[int(pt[0]), int(pt[1])] for pt in pts]
+        contour_polygon = [
+            [int(round(float(pt[0]) * inv_scale)), int(round(float(pt[1]) * inv_scale))]
+            for pt in pts
+        ]
+
+        orig_area_px = max(1, int(round(float(area_px) * (inv_scale**2))))
+        orig_perim_px = perim_px * inv_scale
+        orig_eq_diam_px = eq_diam_px * inv_scale
+        orig_major_px = major_px * inv_scale
+        orig_minor_px = minor_px * inv_scale
+        orig_cx = cx * inv_scale
+        orig_cy = cy * inv_scale
 
         entry: dict[str, Any] = {
             "instance_id": f"pt_{len(raw_instances) + 1}",
-            "area_px": area_px,
-            "perimeter_px": round(perim_px, 2),
-            "equivalent_diameter_px": round(eq_diam_px, 2),
-            "major_axis_px": round(major_px, 2),
-            "minor_axis_px": round(minor_px, 2),
+            "area_px": orig_area_px,
+            "perimeter_px": round(orig_perim_px, 2),
+            "equivalent_diameter_px": round(orig_eq_diam_px, 2),
+            "major_axis_px": round(orig_major_px, 2),
+            "minor_axis_px": round(orig_minor_px, 2),
             "aspect_ratio": round(aspect_ratio, 3),
             "circularity": round(circularity, 3),
             "solidity": round(solidity, 3),
             "border_touching": border_touch,
-            "bbox_px": {"x": int(bx), "y": int(by), "width": int(bw), "height": int(bh)},
-            "centroid_px": {"x": round(cx, 2), "y": round(cy, 2)},
+            "bbox_px": {
+                "x": int(round(bx * inv_scale)),
+                "y": int(round(by * inv_scale)),
+                "width": max(1, int(round(bw * inv_scale))),
+                "height": max(1, int(round(bh * inv_scale))),
+            },
+            "centroid_px": {"x": round(orig_cx, 2), "y": round(orig_cy, 2)},
             "contour_polygon_px": contour_polygon,
             "mean_rgb": {
                 "r": round(float(mean_bgr[2]), 1),

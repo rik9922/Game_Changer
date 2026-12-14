@@ -495,31 +495,32 @@ export async function buildResultProvenance(
       : null;
   const pickStr = (v: unknown): string | null =>
     typeof v === 'string' && v.trim().length > 0 ? v.trim() : null;
-  const firstAssetMeta =
-    sourceMedia[0]?.capture_context.asset_metadata &&
-    typeof sourceMedia[0].capture_context.asset_metadata === 'object' &&
-    !Array.isArray(sourceMedia[0].capture_context.asset_metadata)
-      ? (sourceMedia[0].capture_context.asset_metadata as Record<string, unknown>)
-      : null;
-  const firstCapCtx = sourceMedia[0]?.capture_context ?? null;
+  const pickFromSourceMedia = (keys: string[]): string | null => {
+    for (const sm of sourceMedia) {
+      const am =
+        sm.capture_context.asset_metadata &&
+        typeof sm.capture_context.asset_metadata === 'object' &&
+        !Array.isArray(sm.capture_context.asset_metadata)
+          ? (sm.capture_context.asset_metadata as Record<string, unknown>)
+          : null;
+      for (const k of keys) {
+        const fromAsset = am ? pickStr(am[k]) : null;
+        if (fromAsset) return fromAsset;
+        const fromCtx = pickStr(sm.capture_context[k]);
+        if (fromCtx) return fromCtx;
+      }
+    }
+    return null;
+  };
 
   const sampleIdentification: NonNullable<ResultProvenanceManifest['sample_identification']> = {
     sample_id:
-      pickStr(rawJobSample?.sample_id) ??
-      pickStr(firstAssetMeta?.specimen_id) ??
-      pickStr(firstCapCtx?.sample_id) ??
-      null,
-    specimen_id: pickStr(firstAssetMeta?.specimen_id) ?? pickStr(rawJobSample?.sample_id) ?? null,
-    batch_id:
-      pickStr(rawJobSample?.batch_id) ??
-      pickStr(firstAssetMeta?.batch_id) ??
-      pickStr(firstCapCtx?.batch_id) ??
-      null,
+      pickStr(rawJobSample?.sample_id) ?? pickFromSourceMedia(['sample_id', 'specimen_id']),
+    specimen_id:
+      pickFromSourceMedia(['specimen_id', 'sample_id']) ?? pickStr(rawJobSample?.sample_id),
+    batch_id: pickStr(rawJobSample?.batch_id) ?? pickFromSourceMedia(['batch_id']),
     material_name:
-      pickStr(rawJobSample?.material_name) ??
-      pickStr(firstAssetMeta?.material_name) ??
-      pickStr(firstAssetMeta?.material) ??
-      null,
+      pickStr(rawJobSample?.material_name) ?? pickFromSourceMedia(['material_name', 'material']),
     project_name: prjRow?.name ?? null,
     workspace_name: wsRow?.name ?? null
   };
