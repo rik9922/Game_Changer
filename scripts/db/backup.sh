@@ -11,6 +11,11 @@ if [ -f ".env" ]; then
   set +a
 fi
 
+if [ -z "${DATABASE_URL:-}" ]; then
+  echo "ERROR: DATABASE_URL must be set (in .env or environment) before running backup." >&2
+  exit 1
+fi
+
 PG_DUMP_BIN="/opt/homebrew/opt/postgresql@17/bin/pg_dump"
 if [ ! -x "$PG_DUMP_BIN" ]; then
   PG_DUMP_BIN="$(command -v pg_dump)"
@@ -31,7 +36,7 @@ fi
 
 (
   cd "$BACKUP_DIR"
-  find . -type f ! -name 'sha256sums.txt' | sort | xargs shasum -a 256 > sha256sums.txt
+  find . -type f ! -name 'sha256sums.txt' -print0 | LC_ALL=C sort -z | xargs -0 shasum -a 256 > sha256sums.txt
 )
 
 echo "Backup complete: ${BACKUP_DIR}"

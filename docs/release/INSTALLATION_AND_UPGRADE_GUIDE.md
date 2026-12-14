@@ -1,6 +1,6 @@
 # Installation & Safe Upgrade Guide
 
-**Baseline:** `P00`–`P30` runtime (`17` SQL migrations, `57` tables) + `P31` reproducible CI/lockfile hardening
+**Baseline:** `P00`–`P40` runtime (`21` SQL migrations, `59` tables, MIT `LICENSE`) + `P31` reproducible CI/lockfile hardening
 
 ## 1. Prerequisites (Zero-Cost Local Stack)
 
@@ -65,6 +65,13 @@ bash scripts/release/upgrade.sh
 
 `upgrade.sh` executes four steps in order:
 1. Creates a timestamped PostgreSQL dump, media tree copy, and SHA-256 manifest via `./scripts/db/backup.sh`.
-2. Verifies full restore of all `57` database tables into an isolated temporary verification database (`./scripts/db/restore-verify.sh`).
+2. Verifies full restore of all `59` database tables into an isolated temporary verification database (`./scripts/db/restore-verify.sh`).
 3. Applies forward-compatible SQL migrations (`pnpm db:migrate`), rebuilds all packages (`pnpm build`), and confirms migration status (`pnpm db:status`).
 4. Prints exact rollback instructions referencing the verified backup snapshot (pass `--cleanup-backup` for automated verification drills).
+
+Security and release compliance verification:
+
+```bash
+just security-full
+just sbom
+```

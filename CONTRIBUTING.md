@@ -10,26 +10,22 @@
 ## Fresh Checkout Setup
 
 1. Copy `.env.example` to `.env` and set a 64-char hex `SESSION_SECRET` (`openssl rand -hex 32`). Never commit `.env`.
-2. Create dedicated local databases:
+2. Create dedicated local databases (replace `<db-user>` or set `PGUSER`, defaults to `$(whoami)`):
    ```bash
-   createdb -h 127.0.0.1 -U ritik camera_intel_dev
-   createdb -h 127.0.0.1 -U ritik camera_intel_test
+   createdb -h 127.0.0.1 -U "${PGUSER:-$(whoami)}" camera_intel_dev
+   createdb -h 127.0.0.1 -U "${PGUSER:-$(whoami)}" camera_intel_test
    ```
-3. Install JS/TS dependencies:
+3. Provision the locked Node and Python 3.12 environments reproducibly:
    ```bash
-   pnpm install
+   pnpm install --frozen-lockfile
+   uv sync --locked --dev
    ```
-4. Apply migrations and optionally seed a local dev operator:
+4. Apply migrations, verify build, and optionally seed a local dev operator:
    ```bash
-   pnpm db:migrate
+   bash scripts/release/install-and-verify.sh
    pnpm db:seed
    ```
-5. Create the isolated Python 3.12 environment:
-   ```bash
-   uv venv --python 3.12 .venv
-   uv pip install --python .venv/bin/python pytest pytest-cov hypothesis
-   ```
-6. Install local pre-commit hooks (optional):
+5. Install local pre-commit hooks (optional):
    ```bash
    pre-commit install
    ```
