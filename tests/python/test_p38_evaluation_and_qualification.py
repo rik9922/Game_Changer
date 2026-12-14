@@ -167,3 +167,37 @@ def test_p38_independent_qualification_robustness_oos_and_gate_failures(tmp_path
                 "thresholds": {},
             }
         )
+
+    # 4. Selective risk-coverage & quality-abstention guard: quality-rejected dark sample
+    # still leaves clean curve intact while strict threshold calibration rejects model_abstained
+    from vision_worker.evaluation_p38 import _evaluate_sample_predictions
+
+    seg_none_stats = _evaluate_sample_predictions(
+        test_samples[:2],
+        task_type="segmentation",
+        classes=["quartz", "pyrite"],
+        predict_bgr_fn=lambda _bgr, _is_qf=False: {
+            "predicted_label": "quartz",
+            "confidence": 0.92,
+            "abstained": False,
+            "segmentation": None,
+        },
+        confidence_threshold=0.5,
+        max_pixels=262144,
+    )
+    assert seg_none_stats["sample_count"] == 2
+    assert seg_none_stats["risk_coverage_curve"][-1]["accepted_count"] == 2
+
+    abstain_stats = _evaluate_sample_predictions(
+        test_samples[:2],
+        task_type="classification",
+        classes=["quartz", "pyrite"],
+        predict_bgr_fn=lambda _bgr, _is_qf=False: {
+            "predicted_label": "quartz",
+            "confidence": 0.96,
+            "abstained": True,
+        },
+        confidence_threshold=0.5,
+        max_pixels=262144,
+    )
+    assert abstain_stats["risk_coverage_curve"][0]["accepted_count"] == 0

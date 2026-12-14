@@ -610,5 +610,75 @@ describe('P38 Independent Evaluation, Robustness, Model Cards & Qualification Ga
     expect(deployRes.json<{ model: { lifecycle_status: string } }>().model.lifecycle_status).toBe(
       'deployed'
     );
+
+    // 5. Hardening checks: incompatible protocol rejected, pending annotation rejected, run metadata preserved
+    const regProtoRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/workspaces/${wsId}/evaluation-protocols`,
+      headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+      payload: {
+        name: 'Regression Mismatch Gate',
+        task_type: 'regression',
+        thresholds: { min_accuracy: 0.5 },
+        require_real_non_synthetic: false
+      }
+    });
+    expect(regProtoRes.statusCode).toBe(201);
+    const mismatchRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/trained-models/${modelId}/qualify`,
+      headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+      payload: {
+        protocol_id: regProtoRes.json<{ id: string }>().id,
+        external_asset_ids: [extRealQuartz]
+      }
+    });
+    expect(mismatchRes.statusCode).toBe(422);
+    expect(mismatchRes.json<{ error: { code: string } }>().error.code).toBe(
+      'INCOMPATIBLE_EVALUATION_PROTOCOL'
+    );
+
+    const pendingAnnAsset = await uploadLabeledAsset(
+      auth,
+      projectId,
+      'ext_pending_q.png',
+      makeMineralPng(true, 105),
+      {
+        isSyntheticDebug: false,
+        cameraDevice: 'iphone_15_pro',
+        specimenId: 'SPEC_PENDING_Q'
+      }
+    );
+    await app.inject({
+      method: 'POST',
+      url: `/api/v1/assets/${pendingAnnAsset}/annotations`,
+      headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+      payload: { annotation_type: 'classification', payload: { label: 'quartz' } }
+    });
+    const pendingQualRes = await app.inject({
+      method: 'POST',
+      url: `/api/v1/trained-models/${modelId}/qualify`,
+      headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+      payload: {
+        protocol_id: protocolId,
+        external_asset_ids: [pendingAnnAsset]
+      }
+    });
+    expect(pendingQualRes.statusCode).toBe(422);
+    expect(pendingQualRes.json<{ error: { code: string } }>().error.code).toBe(
+      'MISSING_ANNOTATION_VERSION'
+    );
+
+    const refreshedCard = await app
+      .inject({
+        method: 'GET',
+        url: `/api/v1/trained-models/${modelId}/model-card`,
+        headers: { cookie: auth.cookie }
+      })
+      .then((r) =>
+        r.json<{ training_configuration: { seed: number | null; backend_used: string } }>()
+      );
+    expect(refreshedCard.training_configuration.seed).toBe(42);
+    expect(refreshedCard.training_configuration.backend_used.length).toBeGreaterThan(0);
   });
 });

@@ -1586,11 +1586,12 @@ export class TrainingService {
     if (input.assetIds.length === 0) {
       return { samples: [], syntheticFlags: [] };
     }
+    const uniqueAssetIds = Array.from(new Set(input.assetIds));
     const assets = await this.db
       .select()
       .from(mediaAssets)
       .where(
-        and(inArray(mediaAssets.id, input.assetIds), eq(mediaAssets.workspaceId, input.workspaceId))
+        and(inArray(mediaAssets.id, uniqueAssetIds), eq(mediaAssets.workspaceId, input.workspaceId))
       );
     const assetById = new Map(assets.map((a) => [a.id, a]));
     const taskType = getTaskTypeForArchitecture(input.architecture);
@@ -1598,11 +1599,14 @@ export class TrainingService {
     const annRows = await this.db
       .select()
       .from(assetAnnotations)
-      .where(inArray(assetAnnotations.assetId, input.assetIds))
+      .where(inArray(assetAnnotations.assetId, uniqueAssetIds))
       .orderBy(desc(assetAnnotations.updatedAt));
     const annByAsset = new Map<string, typeof assetAnnotations.$inferSelect>();
     for (const a of annRows) {
-      if (!annByAsset.has(a.assetId) && a.verificationStatus !== 'rejected') {
+      if (
+        !annByAsset.has(a.assetId) &&
+        (a.verificationStatus === 'verified' || a.verificationStatus === 'approved')
+      ) {
         annByAsset.set(a.assetId, a);
       }
     }
@@ -1610,7 +1614,7 @@ export class TrainingService {
     const samples: TrainingManifestSample[] = [];
     const syntheticFlags: boolean[] = [];
 
-    for (const aid of input.assetIds) {
+    for (const aid of uniqueAssetIds) {
       const asset = assetById.get(aid);
       if (!asset || classifyAssetVerification(asset) !== 'verified') {
         throw new AppError(
@@ -1812,9 +1816,26 @@ export class TrainingService {
           requireNegativeOos
         });
 
-    const dsVersionId = input.dataset_version_id ?? modelRow.datasetVersionId;
     const arch = modelRow.architecture ?? 'classical_logreg_features';
+    const expectedTaskType = getTaskTypeForArchitecture(arch);
+    if (protocolRow) {
+      const pType = String(protocolRow.taskType);
+      const expectedStr = String(expectedTaskType);
+      const compatible =
+        pType === expectedStr ||
+        (pType === 'quality' && expectedStr === 'classification') ||
+        (pType === 'classification' && expectedStr === 'quality');
+      if (!compatible) {
+        throw new AppError(
+          422,
+          'INCOMPATIBLE_EVALUATION_PROTOCOL',
+          `Protocol task type '${pType}' is incompatible with model task type '${expectedTaskType}'`
+        );
+      }
+    }
+
     const outSpec = (modelRow.outputSpecJson ?? {}) as Record<string, unknown>;
+    const dsVersionId = input.dataset_version_id ?? modelRow.datasetVersionId;
     const evalSplit: EvaluationSplit =
       input.evaluated_split ?? ((input.external_asset_ids?.length ?? 0) > 0 ? 'external' : 'test');
 
@@ -2044,11 +2065,20 @@ export class TrainingService {
         created_at: new Date().toISOString()
       };
 
+      const runRow = modelRow.trainingRunId
+        ? await tx
+            .select()
+            .from(trainingRuns)
+            .where(eq(trainingRuns.id, modelRow.trainingRunId))
+            .limit(1)
+            .then((rows) => rows[0] ?? null)
+        : null;
+
       const builtCard = buildStructuredModelCard({
         model: updatedModel!,
         checksumIntact: true,
         signatureStatus: detail.model.signature_status,
-        run: null,
+        run: runRow,
         evaluations: allEvals.map(serializeEvaluation),
         qualificationReports: [draftReport, ...(detail.qualification_reports ?? [])]
       });

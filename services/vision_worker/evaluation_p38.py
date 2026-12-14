@@ -131,10 +131,11 @@ def _evaluate_sample_predictions(
                 "boxes" if task_type == "detection" else "instances", []
             )
             gt_cnt = len(gt_objs) if isinstance(gt_objs, list) else 0
+            seg_obj = pred.get("segmentation")
             pred_objs = (
                 pred.get("detections", [])
                 if task_type == "detection"
-                else pred.get("segmentation", {}).get("instances", [])
+                else (seg_obj.get("instances", []) if isinstance(seg_obj, dict) else [])
             )
             pred_cnt = len(pred_objs) if isinstance(pred_objs, list) else 0
             is_correct = (not abstained) and (pred_label == gt_label or pred_cnt == gt_cnt)
@@ -157,6 +158,7 @@ def _evaluate_sample_predictions(
             "predicted_label": pred_label,
             "confidence": round(conf, 6),
             "abstained": abstained,
+            "model_abstained": model_abstained,
             "correct": is_correct,
             "probs": probs,
             "numeric_target": float(item["numeric_target"])
@@ -274,7 +276,7 @@ def _evaluate_sample_predictions(
         kept = [
             r
             for r in records
-            if not (r["abstained"] and r["confidence"] < tau) and r["confidence"] >= tau
+            if (not r.get("model_abstained", r["abstained"])) and r["confidence"] >= tau
         ]
         cov = round(len(kept) / float(total), 6) if total > 0 else 0.0
         sel_a = round(sum(1 for r in kept if r["correct"]) / float(len(kept)), 6) if kept else None
@@ -306,7 +308,11 @@ def _evaluate_sample_predictions(
             "wilson_ci_95": _wilson_ci_95(dc, dn),
             "abstention_rate": round(da / float(dn), 6) if dn > 0 else 0.0,
         }
-        if task_type == "regression":
+        if (
+            task_type == "regression"
+            and items
+            and all(x["numeric_target"] is not None for x in items)
+        ):
             y_d = np.array([float(x["numeric_target"]) for x in items], dtype=np.float64)
             p_d = np.array([float(x["pred_numeric"] or 0.0) for x in items], dtype=np.float64)
             dev_entry["mae"] = round(float(np.mean(np.abs(p_d - y_d))), 6)
@@ -485,13 +491,23 @@ def evaluate_independent_qualification(
             )
             ret = round(c_stat["accuracy"] / baseline_acc, 6) if baseline_acc > 1e-6 else 1.0
             min_retention = min(min_retention, ret)
-            condition_reports[cond] = {
+            cond_entry: dict[str, Any] = {
                 "sample_count": c_stat["sample_count"],
                 "accuracy": c_stat["accuracy"],
                 "wilson_ci_95": c_stat["wilson_ci_95"],
                 "abstention_rate": c_stat["abstention_rate"],
                 "retention_vs_clean": ret,
             }
+            if task_type == "regression":
+                base_mae = float(clean_stats.get("regression_mae", 0.0) or 0.0)
+                c_mae = c_stat.get("regression_mae")
+                cond_entry["mae"] = c_mae
+                cond_entry["mae_ratio_vs_clean"] = (
+                    round(float(c_mae) / base_mae, 6)
+                    if c_mae is not None and base_mae > 1e-9
+                    else None
+                )
+            condition_reports[cond] = cond_entry
             for fc in c_stat["failure_cases"][:5]:
                 if len(failure_cases) < 50:
                     failure_cases.append(fc)
