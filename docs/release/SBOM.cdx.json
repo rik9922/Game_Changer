@@ -1,10 +1,10 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "serialNumber": "urn:uuid:c20944d2-3b80-4170-8ab7-099754966193",
+  "serialNumber": "urn:uuid:c2b5ea07-b148-421d-ab75-097907be6676",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-12T12:06:58.715Z",
+    "timestamp": "2026-12-14T16:10:16.059Z",
     "component": {
       "type": "application",
       "name": "camera-intelligence-platform",
@@ -505,6 +505,34 @@
         {
           "license": {
             "name": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "npm:@fontsource-variable/geist-mono@5.3.1",
+      "name": "@fontsource-variable/geist-mono",
+      "version": "5.3.1",
+      "purl": "pkg:npm/%40fontsource-variable/geist-mono@5.3.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "OFL-1.1"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "npm:@fontsource-variable/geist@5.3.1",
+      "name": "@fontsource-variable/geist",
+      "version": "5.3.1",
+      "purl": "pkg:npm/%40fontsource-variable/geist@5.3.1",
+      "licenses": [
+        {
+          "license": {
+            "name": "OFL-1.1"
           }
         }
       ]
@@ -3297,10 +3325,10 @@
     },
     {
       "type": "library",
-      "bom-ref": "pypi:filelock@4.3.3",
+      "bom-ref": "pypi:filelock@4.5.3",
       "name": "filelock",
-      "version": "4.3.3",
-      "purl": "pkg:pypi/filelock@4.3.3",
+      "version": "4.5.3",
+      "purl": "pkg:pypi/filelock@4.5.3",
       "licenses": [
         {
           "license": {
@@ -3311,10 +3339,10 @@
     },
     {
       "type": "library",
-      "bom-ref": "pypi:flatbuffers@25.12.19",
+      "bom-ref": "pypi:flatbuffers@26.12.11",
       "name": "flatbuffers",
-      "version": "25.12.19",
-      "purl": "pkg:pypi/flatbuffers@25.12.19",
+      "version": "26.12.11",
+      "purl": "pkg:pypi/flatbuffers@26.12.11",
       "licenses": [
         {
           "license": {
@@ -3325,24 +3353,10 @@
     },
     {
       "type": "library",
-      "bom-ref": "pypi:greenlet@3.5.6",
-      "name": "greenlet",
-      "version": "3.5.6",
-      "purl": "pkg:pypi/greenlet@3.5.6",
-      "licenses": [
-        {
-          "license": {
-            "name": "MIT AND PSF-2.0"
-          }
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "bom-ref": "pypi:hypothesis@6.170.32",
+      "bom-ref": "pypi:hypothesis@6.173.2",
       "name": "hypothesis",
-      "version": "6.170.32",
-      "purl": "pkg:pypi/hypothesis@6.170.32",
+      "version": "6.173.2",
+      "purl": "pkg:pypi/hypothesis@6.173.2",
       "licenses": [
         {
           "license": {
@@ -3353,10 +3367,10 @@
     },
     {
       "type": "library",
-      "bom-ref": "pypi:idna@3.21",
+      "bom-ref": "pypi:idna@3.22",
       "name": "idna",
-      "version": "3.21",
-      "purl": "pkg:pypi/idna@3.21",
+      "version": "3.22",
+      "purl": "pkg:pypi/idna@3.22",
       "licenses": [
         {
           "license": {
@@ -3473,6 +3487,20 @@
         {
           "license": {
             "name": "BSD-3-Clause"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pypi:nodeenv@1.12.0",
+      "name": "nodeenv",
+      "version": "1.12.0",
+      "purl": "pkg:pypi/nodeenv@1.12.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "BSD"
           }
         }
       ]
@@ -3605,10 +3633,10 @@
     },
     {
       "type": "library",
-      "bom-ref": "pypi:pip@26.3",
+      "bom-ref": "pypi:pip@26.3.1",
       "name": "pip",
-      "version": "26.3",
-      "purl": "pkg:pypi/pip@26.3",
+      "version": "26.3.1",
+      "purl": "pkg:pypi/pip@26.3.1",
       "licenses": [
         {
           "license": {
@@ -3661,28 +3689,14 @@
     },
     {
       "type": "library",
-      "bom-ref": "pypi:platformdirs@4.14.9",
+      "bom-ref": "pypi:platformdirs@4.14.10",
       "name": "platformdirs",
-      "version": "4.14.9",
-      "purl": "pkg:pypi/platformdirs@4.14.9",
+      "version": "4.14.10",
+      "purl": "pkg:pypi/platformdirs@4.14.10",
       "licenses": [
         {
           "license": {
             "name": "MIT"
-          }
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "bom-ref": "pypi:playwright@1.65.3",
-      "name": "playwright",
-      "version": "1.65.3",
-      "purl": "pkg:pypi/playwright@1.65.3",
-      "licenses": [
-        {
-          "license": {
-            "name": "Apache-2.0"
           }
         }
       ]
@@ -3703,14 +3717,14 @@
     },
     {
       "type": "library",
-      "bom-ref": "pypi:protobuf@7.36.2",
+      "bom-ref": "pypi:protobuf@7.37.0",
       "name": "protobuf",
-      "version": "7.36.2",
-      "purl": "pkg:pypi/protobuf@7.36.2",
+      "version": "7.37.0",
+      "purl": "pkg:pypi/protobuf@7.37.0",
       "licenses": [
         {
           "license": {
-            "name": "3-Clause BSD License"
+            "name": "BSD-3-Clause"
           }
         }
       ]
@@ -3787,6 +3801,20 @@
     },
     {
       "type": "library",
+      "bom-ref": "pypi:pyright@1.1.414",
+      "name": "pyright",
+      "version": "1.1.414",
+      "purl": "pkg:pypi/pyright@1.1.414",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
       "bom-ref": "pypi:pytest@9.2.0",
       "name": "pytest",
       "version": "9.2.0",
@@ -3847,6 +3875,20 @@
       "name": "rich",
       "version": "15.0.0",
       "purl": "pkg:pypi/rich@15.0.0",
+      "licenses": [
+        {
+          "license": {
+            "name": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "bom-ref": "pypi:ruff@0.17.7",
+      "name": "ruff",
+      "version": "0.17.7",
+      "purl": "pkg:pypi/ruff@0.17.7",
       "licenses": [
         {
           "license": {
@@ -3941,10 +3983,10 @@
     },
     {
       "type": "library",
-      "bom-ref": "pypi:tifffile@2026.11.26",
+      "bom-ref": "pypi:tifffile@2026.12.12",
       "name": "tifffile",
-      "version": "2026.11.26",
-      "purl": "pkg:pypi/tifffile@2026.11.26",
+      "version": "2026.12.12",
+      "purl": "pkg:pypi/tifffile@2026.12.12",
       "licenses": [
         {
           "license": {

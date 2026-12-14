@@ -1,6 +1,7 @@
 [project]
 name = "camera-intelligence-python"
 version = "0.1.0"
+license = "MIT"
 description = "Isolated Python foundation for Camera Intelligence Platform"
 requires-python = ">=3.12,<3.13"
 dependencies = [

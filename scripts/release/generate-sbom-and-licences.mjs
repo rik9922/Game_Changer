@@ -185,11 +185,17 @@ const directNpmRows = npmPkgs
 const directPyRows = pyPkgs
   .filter((p) =>
     [
+      'albumentations',
       'opencv-python-headless',
       'numpy',
       'onnxruntime',
+      'opentelemetry-api',
+      'opentelemetry-sdk',
+      'pillow',
       'pydantic',
-      'httpx',
+      'requests',
+      'scikit-image',
+      'scipy',
       'pytest',
       'ruff',
       'bandit',
