@@ -50,5 +50,43 @@
   "limitations": [
     "2D projected view only; touching or occluded objects may merge into single components.",
     "Physical mm units require an active co-planar calibration profile."
-  ]
+  ],
+  "live": {
+    "supports_live_input": true,
+    "live_mode": "continuous_stream",
+    "supported_frame_formats": ["image/jpeg", "image/webp"],
+    "preferred_input_dimensions": { "width": 640, "height": 480 },
+    "max_input_dimensions": { "width": 1280, "height": 720 },
+    "cadence": {
+      "min_fps": 1,
+      "preferred_fps": 10,
+      "max_fps": 15,
+      "backpressure_policy": "latest_frame_wins"
+    },
+    "runtime": {
+      "allowed_placements": ["local_worker_python"],
+      "max_inference_budget_ms": 100,
+      "stale_result_after_ms": 1500,
+      "max_memory_mb": 1024
+    },
+    "tracking": {
+      "enabled": true,
+      "algorithm": "bytetrack_iou_kalman",
+      "max_lost_ms": 1000,
+      "confirm_hits": 2
+    },
+    "quality_gates": {
+      "abstain_on_blur": false,
+      "abstain_on_exposure_fail": false,
+      "min_sharpness_variance": 25
+    },
+    "calibration": {
+      "require_for_physical_units": true,
+      "fallback_coordinate_space": "pixel"
+    },
+    "unsupported_scenarios": [
+      "3D depth or stacked occlusion reconstruction",
+      "Chemical composition identification"
+    ]
+  }
 }

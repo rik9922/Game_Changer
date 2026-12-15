@@ -39,6 +39,7 @@ export interface DevicesRoutesOptions {
   requireAuth: (request: FastifyRequest) => Promise<void>;
   requireDeviceAuth: (request: FastifyRequest) => Promise<void>;
   transferHub: TransferEventHub;
+  onDeviceRevoked?: (deviceId: string) => Promise<void> | void;
 }
 
 const DEFAULT_PAIRING_TTL_SECONDS = 300; // 5 minutes
@@ -467,6 +468,7 @@ export const devicesRoutes: FastifyPluginAsync<DevicesRoutesOptions> = async (fa
       opts.transferHub.publish(row.device.workspaceId, 'device.revoked', row.device.id, {
         label: row.device.label
       });
+      await opts.onDeviceRevoked?.(row.device.id);
 
       return { ok: true as const };
     }

@@ -21,6 +21,15 @@ export {
   TextField,
   type TextFieldProps
 } from './FormControls.js';
+export { Icon, type IconName, type IconProps } from './Icon.js';
 export { Drawer, Modal } from './ModalDrawer.js';
+export {
+  type NotificationItem,
+  NotificationsDrawer,
+  type NotificationSeverity,
+  ToastProvider,
+  ToastViewport,
+  useNotifications
+} from './NotificationsContext.js';
 export { StatusPill, type StatusPillProps, type StatusTone } from './StatusPill.js';
 export { type TabItem, Tabs, type TabsProps } from './Tabs.js';

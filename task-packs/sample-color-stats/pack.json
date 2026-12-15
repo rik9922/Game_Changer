@@ -54,5 +54,34 @@
   },
   "limitations": [
     "Reports relative pixel intensity statistics under camera auto-exposure/white-balance only; no absolute radiometric calibration."
-  ]
+  ],
+  "live": {
+    "supports_live_input": true,
+    "live_mode": "continuous_stream",
+    "supported_frame_formats": ["image/jpeg", "image/webp"],
+    "preferred_input_dimensions": { "width": 640, "height": 480 },
+    "max_input_dimensions": { "width": 1280, "height": 720 },
+    "cadence": {
+      "min_fps": 1,
+      "preferred_fps": 10,
+      "max_fps": 15,
+      "backpressure_policy": "latest_frame_wins"
+    },
+    "runtime": {
+      "allowed_placements": ["local_worker_python"],
+      "max_inference_budget_ms": 60,
+      "stale_result_after_ms": 1500,
+      "max_memory_mb": 512
+    },
+    "tracking": {
+      "enabled": false,
+      "algorithm": "none",
+      "max_lost_ms": 1000,
+      "confirm_hits": 1
+    },
+    "calibration": {
+      "require_for_physical_units": false,
+      "fallback_coordinate_space": "pixel"
+    }
+  }
 }

@@ -1,0 +1,822 @@
+[
+  {
+    "filename": "assets/brand/cip-symbol-light.svg",
+    "type": "brand-mark",
+    "purpose": "Primary Camera Intelligence Platform aperture brand mark (light theme)",
+    "dimensions": "64x64",
+    "format": "SVG",
+    "sizeBytes": 981,
+    "theme": "light",
+    "sourceAndLicence": "In-repo vector graphic (MIT)",
+    "altText": "Primary Camera Intelligence Platform aperture brand mark (light theme)",
+    "intendedScreens": [
+      "PUB-01..22E",
+      "SHELL-01..03",
+      "ADM-01..28"
+    ]
+  },
+  {
+    "filename": "assets/brand/cip-symbol-dark.svg",
+    "type": "brand-mark",
+    "purpose": "Primary Camera Intelligence Platform aperture brand mark (dark theme)",
+    "dimensions": "64x64",
+    "format": "SVG",
+    "sizeBytes": 981,
+    "theme": "dark",
+    "sourceAndLicence": "In-repo vector graphic (MIT)",
+    "altText": "Primary Camera Intelligence Platform aperture brand mark (dark theme)",
+    "intendedScreens": [
+      "PUB-01..22E",
+      "SHELL-01..03",
+      "ADM-01..28"
+    ]
+  },
+  {
+    "filename": "assets/brand/cip-symbol-mono.svg",
+    "type": "brand-mark",
+    "purpose": "Monochrome aperture brand mark for print and reports",
+    "dimensions": "64x64",
+    "format": "SVG",
+    "sizeBytes": 981,
+    "theme": "monochrome",
+    "sourceAndLicence": "In-repo vector graphic (MIT)",
+    "altText": "Monochrome aperture brand mark for print and reports",
+    "intendedScreens": [
+      "PUB-01..22E",
+      "SHELL-01..03",
+      "ADM-01..28"
+    ]
+  },
+  {
+    "filename": "assets/brand/favicon.svg",
+    "type": "brand-mark",
+    "purpose": "Browser favicon SVG",
+    "dimensions": "64x64",
+    "format": "SVG",
+    "sizeBytes": 1038,
+    "theme": "both",
+    "sourceAndLicence": "In-repo vector graphic (MIT)",
+    "altText": "Browser favicon SVG",
+    "intendedScreens": [
+      "PUB-01..22E",
+      "SHELL-01..03",
+      "ADM-01..28"
+    ]
+  },
+  {
+    "filename": "assets/brand/cip-lockup-horizontal-light.svg",
+    "type": "brand-lockup",
+    "purpose": "Camera Intelligence Platform lockup (light)",
+    "dimensions": "340x56",
+    "format": "SVG",
+    "sizeBytes": 1324,
+    "theme": "light",
+    "sourceAndLicence": "In-repo vector graphic (MIT)",
+    "altText": "Camera Intelligence Platform lockup (light)",
+    "intendedScreens": [
+      "PUB-01",
+      "SHELL-01",
+      "ADM-01"
+    ]
+  },
+  {
+    "filename": "assets/brand/cip-lockup-horizontal-dark.svg",
+    "type": "brand-lockup",
+    "purpose": "Camera Intelligence Platform lockup (dark)",
+    "dimensions": "340x56",
+    "format": "SVG",
+    "sizeBytes": 1324,
+    "theme": "dark",
+    "sourceAndLicence": "In-repo vector graphic (MIT)",
+    "altText": "Camera Intelligence Platform lockup (dark)",
+    "intendedScreens": [
+      "PUB-01",
+      "SHELL-01",
+      "ADM-01"
+    ]
+  },
+  {
+    "filename": "assets/brand/cip-lockup-compact-light.svg",
+    "type": "brand-lockup",
+    "purpose": "CIP Studio lockup (light)",
+    "dimensions": "196x44",
+    "format": "SVG",
+    "sizeBytes": 1299,
+    "theme": "light",
+    "sourceAndLicence": "In-repo vector graphic (MIT)",
+    "altText": "CIP Studio lockup (light)",
+    "intendedScreens": [
+      "PUB-01",
+      "SHELL-01",
+      "ADM-01"
+    ]
+  },
+  {
+    "filename": "assets/brand/cip-lockup-compact-dark.svg",
+    "type": "brand-lockup",
+    "purpose": "CIP Studio lockup (dark)",
+    "dimensions": "196x44",
+    "format": "SVG",
+    "sizeBytes": 1299,
+    "theme": "dark",
+    "sourceAndLicence": "In-repo vector graphic (MIT)",
+    "altText": "CIP Studio lockup (dark)",
+    "intendedScreens": [
+      "PUB-01",
+      "SHELL-01",
+      "ADM-01"
+    ]
+  },
+  {
+    "filename": "assets/brand/icon-192.png",
+    "type": "pwa-icon",
+    "purpose": "PWA installable icon 192x192",
+    "dimensions": "192x192",
+    "format": "PNG",
+    "sizeBytes": 1449,
+    "theme": "both",
+    "sourceAndLicence": "In-repo synthetic/generated visual asset (MIT)",
+    "altText": "PWA installable icon 192x192",
+    "intendedScreens": [
+      "manifest.webmanifest",
+      "MOB-01"
+    ]
+  },
+  {
+    "filename": "assets/brand/icon-512.png",
+    "type": "pwa-icon",
+    "purpose": "PWA installable icon 512x512",
+    "dimensions": "512x512",
+    "format": "PNG",
+    "sizeBytes": 4062,
+    "theme": "both",
+    "sourceAndLicence": "In-repo synthetic/generated visual asset (MIT)",
+    "altText": "PWA installable icon 512x512",
+    "intendedScreens": [
+      "manifest.webmanifest",
+      "MOB-01"
+    ]
+  },
+  {
+    "filename": "assets/brand/social-preview-1200x630.png",
+    "type": "social-preview",
+    "purpose": "OpenGraph social card 1200x630",
+    "dimensions": "1200x630",
+    "format": "PNG",
+    "sizeBytes": 753788,
+    "theme": "light",
+    "sourceAndLicence": "In-repo synthetic/generated visual asset (MIT)",
+    "altText": "OpenGraph social card 1200x630",
+    "intendedScreens": [
+      "PUB-01"
+    ]
+  },
+  {
+    "filename": "assets/icons/camera.svg",
+    "type": "icon",
+    "purpose": "camera 24px technical stroke icon",
+    "dimensions": "24x24",
+    "format": "SVG",
+    "sizeBytes": 326,
+    "theme": "both",
+    "sourceAndLicence": "In-repo vector graphic (MIT)",
+    "altText": "camera 24px technical stroke icon",
+    "intendedScreens": [
+      "SHELL-01..03",
+      "LIVE-03"
+    ]
+  },
+  {
+    "filename": "assets/icons/live-session.svg",
+    "type": "icon",
+    "purpose": "live-session 24px technical stroke icon",
+    "dimensions": "24x24",
+    "format": "SVG",
+    "sizeBytes": 360,
+    "theme": "both",
+    "sourceAndLicence": "In-repo vector graphic (MIT)",
+    "altText": "live-session 24px technical stroke icon",
+    "intendedScreens": [
+      "SHELL-01..03",
+      "LIVE-03"
+    ]
+  },
+  {
+    "filename": "assets/icons/task-pack.svg",
+    "type": "icon",
+    "purpose": "task-pack 24px technical stroke icon",
+    "dimensions": "24x24",
+    "format": "SVG",
+    "sizeBytes": 281,
+    "theme": "both",
+    "sourceAndLicence": "In-repo vector graphic (MIT)",
+    "altText": "task-pack 24px technical stroke icon",
+    "intendedScreens": [
+      "SHELL-01..03",
+      "LIVE-03"
+    ]
+  },
+  {
+    "filename": "assets/icons/model.svg",
+    "type": "icon",
+    "purpose": "model 24px technical stroke icon",
+    "dimensions": "24x24",
+    "format": "SVG",
+    "sizeBytes": 325,
+    "theme": "both",
+    "sourceAndLicence": "In-repo vector graphic (MIT)",
+    "altText": "model 24px technical stroke icon",
+    "intendedScreens": [
+      "SHELL-01..03",
+      "LIVE-03"
+    ]
+  },
+  {
+    "filename": "assets/icons/detection.svg",
+    "type": "icon",
+    "purpose": "detection 24px technical stroke icon",
+    "dimensions": "24x24",
+    "format": "SVG",
+    "sizeBytes": 348,
+    "theme": "both",
+    "sourceAndLicence": "In-repo vector graphic (MIT)",
+    "altText": "detection 24px technical stroke icon",
+    "intendedScreens": [
+      "SHELL-01..03",
+      "LIVE-03"
+    ]
+  },
+  {
+    "filename": "assets/icons/segmentation.svg",
+    "type": "icon",
+    "purpose": "segmentation 24px technical stroke icon",
+    "dimensions": "24x24",
+    "format": "SVG",
+    "sizeBytes": 296,
+    "theme": "both",
+    "sourceAndLicence": "In-repo vector graphic (MIT)",
+    "altText": "segmentation 24px technical stroke icon",
+    "intendedScreens": [
+      "SHELL-01..03",
+      "LIVE-03"
+    ]
+  },
+  {
+    "filename": "assets/icons/tracking.svg",
+    "type": "icon",
+    "purpose": "tracking 24px technical stroke icon",
+    "dimensions": "24x24",
+    "format": "SVG",
+    "sizeBytes": 335,
+    "theme": "both",
+    "sourceAndLicence": "In-repo vector graphic (MIT)",
+    "altText": "tracking 24px technical stroke icon",
+    "intendedScreens": [
+      "SHELL-01..03",
+      "LIVE-03"
+    ]
+  },
+  {
+    "filename": "assets/icons/calibration.svg",
+    "type": "icon",
+    "purpose": "calibration 24px technical stroke icon",
+    "dimensions": "24x24",
+    "format": "SVG",
+    "sizeBytes": 270,
+    "theme": "both",
+    "sourceAndLicence": "In-repo vector graphic (MIT)",
+    "altText": "calibration 24px technical stroke icon",
+    "intendedScreens": [
+      "SHELL-01..03",
+      "LIVE-03"
+    ]
+  },
+  {
+    "filename": "assets/icons/measurement.svg",
+    "type": "icon",
+    "purpose": "measurement 24px technical stroke icon",
+    "dimensions": "24x24",
+    "format": "SVG",
+    "sizeBytes": 298,
+    "theme": "both",
+    "sourceAndLicence": "In-repo vector graphic (MIT)",
+    "altText": "measurement 24px technical stroke icon",
+    "intendedScreens": [
+      "SHELL-01..03",
+      "LIVE-03"
+    ]
+  },
+  {
+    "filename": "assets/icons/datasets.svg",
+    "type": "icon",
+    "purpose": "datasets 24px technical stroke icon",
+    "dimensions": "24x24",
+    "format": "SVG",
+    "sizeBytes": 342,
+    "theme": "both",
+    "sourceAndLicence": "In-repo vector graphic (MIT)",
+    "altText": "datasets 24px technical stroke icon",
+    "intendedScreens": [
+      "SHELL-01..03",
+      "LIVE-03"
+    ]
+  },
+  {
+    "filename": "assets/icons/reports.svg",
+    "type": "icon",
+    "purpose": "reports 24px technical stroke icon",
+    "dimensions": "24x24",
+    "format": "SVG",
+    "sizeBytes": 310,
+    "theme": "both",
+    "sourceAndLicence": "In-repo vector graphic (MIT)",
+    "altText": "reports 24px technical stroke icon",
+    "intendedScreens": [
+      "SHELL-01..03",
+      "LIVE-03"
+    ]
+  },
+  {
+    "filename": "assets/icons/device.svg",
+    "type": "icon",
+    "purpose": "device 24px technical stroke icon",
+    "dimensions": "24x24",
+    "format": "SVG",
+    "sizeBytes": 268,
+    "theme": "both",
+    "sourceAndLicence": "In-repo vector graphic (MIT)",
+    "altText": "device 24px technical stroke icon",
+    "intendedScreens": [
+      "SHELL-01..03",
+      "LIVE-03"
+    ]
+  },
+  {
+    "filename": "assets/icons/transfer.svg",
+    "type": "icon",
+    "purpose": "transfer 24px technical stroke icon",
+    "dimensions": "24x24",
+    "format": "SVG",
+    "sizeBytes": 312,
+    "theme": "both",
+    "sourceAndLicence": "In-repo vector graphic (MIT)",
+    "altText": "transfer 24px technical stroke icon",
+    "intendedScreens": [
+      "SHELL-01..03",
+      "LIVE-03"
+    ]
+  },
+  {
+    "filename": "assets/icons/review.svg",
+    "type": "icon",
+    "purpose": "review 24px technical stroke icon",
+    "dimensions": "24x24",
+    "format": "SVG",
+    "sizeBytes": 265,
+    "theme": "both",
+    "sourceAndLicence": "In-repo vector graphic (MIT)",
+    "altText": "review 24px technical stroke icon",
+    "intendedScreens": [
+      "SHELL-01..03",
+      "LIVE-03"
+    ]
+  },
+  {
+    "filename": "assets/icons/admin.svg",
+    "type": "icon",
+    "purpose": "admin 24px technical stroke icon",
+    "dimensions": "24x24",
+    "format": "SVG",
+    "sizeBytes": 780,
+    "theme": "both",
+    "sourceAndLicence": "In-repo vector graphic (MIT)",
+    "altText": "admin 24px technical stroke icon",
+    "intendedScreens": [
+      "SHELL-01..03",
+      "LIVE-03"
+    ]
+  },
+  {
+    "filename": "assets/icons/security.svg",
+    "type": "icon",
+    "purpose": "security 24px technical stroke icon",
+    "dimensions": "24x24",
+    "format": "SVG",
+    "sizeBytes": 295,
+    "theme": "both",
+    "sourceAndLicence": "In-repo vector graphic (MIT)",
+    "altText": "security 24px technical stroke icon",
+    "intendedScreens": [
+      "SHELL-01..03",
+      "LIVE-03"
+    ]
+  },
+  {
+    "filename": "assets/icons/storage.svg",
+    "type": "icon",
+    "purpose": "storage 24px technical stroke icon",
+    "dimensions": "24x24",
+    "format": "SVG",
+    "sizeBytes": 409,
+    "theme": "both",
+    "sourceAndLicence": "In-repo vector graphic (MIT)",
+    "altText": "storage 24px technical stroke icon",
+    "intendedScreens": [
+      "SHELL-01..03",
+      "LIVE-03"
+    ]
+  },
+  {
+    "filename": "assets/icons/worker.svg",
+    "type": "icon",
+    "purpose": "worker 24px technical stroke icon",
+    "dimensions": "24x24",
+    "format": "SVG",
+    "sizeBytes": 293,
+    "theme": "both",
+    "sourceAndLicence": "In-repo vector graphic (MIT)",
+    "altText": "worker 24px technical stroke icon",
+    "intendedScreens": [
+      "SHELL-01..03",
+      "LIVE-03"
+    ]
+  },
+  {
+    "filename": "assets/empty-states/no-projects.svg",
+    "type": "empty-state",
+    "purpose": "Empty projects state illustration",
+    "dimensions": "160x110",
+    "format": "SVG",
+    "sizeBytes": 286,
+    "theme": "both",
+    "sourceAndLicence": "In-repo vector graphic (MIT)",
+    "altText": "Empty projects state illustration",
+    "intendedScreens": [
+      "PWA-01..05",
+      "MEDIA-01",
+      "LIVE-01"
+    ]
+  },
+  {
+    "filename": "assets/empty-states/no-media.svg",
+    "type": "empty-state",
+    "purpose": "No media uploaded illustration",
+    "dimensions": "160x110",
+    "format": "SVG",
+    "sizeBytes": 380,
+    "theme": "both",
+    "sourceAndLicence": "In-repo vector graphic (MIT)",
+    "altText": "No media uploaded illustration",
+    "intendedScreens": [
+      "PWA-01..05",
+      "MEDIA-01",
+      "LIVE-01"
+    ]
+  },
+  {
+    "filename": "assets/empty-states/no-camera.svg",
+    "type": "empty-state",
+    "purpose": "No camera active illustration",
+    "dimensions": "160x110",
+    "format": "SVG",
+    "sizeBytes": 340,
+    "theme": "both",
+    "sourceAndLicence": "In-repo vector graphic (MIT)",
+    "altText": "No camera active illustration",
+    "intendedScreens": [
+      "PWA-01..05",
+      "MEDIA-01",
+      "LIVE-01"
+    ]
+  },
+  {
+    "filename": "assets/empty-states/no-live-session.svg",
+    "type": "empty-state",
+    "purpose": "No active live session illustration",
+    "dimensions": "160x110",
+    "format": "SVG",
+    "sizeBytes": 323,
+    "theme": "both",
+    "sourceAndLicence": "In-repo vector graphic (MIT)",
+    "altText": "No active live session illustration",
+    "intendedScreens": [
+      "PWA-01..05",
+      "MEDIA-01",
+      "LIVE-01"
+    ]
+  },
+  {
+    "filename": "assets/empty-states/no-devices.svg",
+    "type": "empty-state",
+    "purpose": "No paired mobile devices illustration",
+    "dimensions": "160x110",
+    "format": "SVG",
+    "sizeBytes": 297,
+    "theme": "both",
+    "sourceAndLicence": "In-repo vector graphic (MIT)",
+    "altText": "No paired mobile devices illustration",
+    "intendedScreens": [
+      "PWA-01..05",
+      "MEDIA-01",
+      "LIVE-01"
+    ]
+  },
+  {
+    "filename": "assets/empty-states/no-results.svg",
+    "type": "empty-state",
+    "purpose": "No analysis results illustration",
+    "dimensions": "160x110",
+    "format": "SVG",
+    "sizeBytes": 256,
+    "theme": "both",
+    "sourceAndLicence": "In-repo vector graphic (MIT)",
+    "altText": "No analysis results illustration",
+    "intendedScreens": [
+      "PWA-01..05",
+      "MEDIA-01",
+      "LIVE-01"
+    ]
+  },
+  {
+    "filename": "assets/empty-states/no-models.svg",
+    "type": "empty-state",
+    "purpose": "No trained models illustration",
+    "dimensions": "160x110",
+    "format": "SVG",
+    "sizeBytes": 469,
+    "theme": "both",
+    "sourceAndLicence": "In-repo vector graphic (MIT)",
+    "altText": "No trained models illustration",
+    "intendedScreens": [
+      "PWA-01..05",
+      "MEDIA-01",
+      "LIVE-01"
+    ]
+  },
+  {
+    "filename": "assets/empty-states/no-datasets.svg",
+    "type": "empty-state",
+    "purpose": "No datasets curated illustration",
+    "dimensions": "160x110",
+    "format": "SVG",
+    "sizeBytes": 271,
+    "theme": "both",
+    "sourceAndLicence": "In-repo vector graphic (MIT)",
+    "altText": "No datasets curated illustration",
+    "intendedScreens": [
+      "PWA-01..05",
+      "MEDIA-01",
+      "LIVE-01"
+    ]
+  },
+  {
+    "filename": "assets/empty-states/no-reports.svg",
+    "type": "empty-state",
+    "purpose": "No exported reports illustration",
+    "dimensions": "160x110",
+    "format": "SVG",
+    "sizeBytes": 274,
+    "theme": "both",
+    "sourceAndLicence": "In-repo vector graphic (MIT)",
+    "altText": "No exported reports illustration",
+    "intendedScreens": [
+      "PWA-01..05",
+      "MEDIA-01",
+      "LIVE-01"
+    ]
+  },
+  {
+    "filename": "assets/empty-states/no-connection.svg",
+    "type": "empty-state",
+    "purpose": "Offline / local node disconnected illustration",
+    "dimensions": "160x110",
+    "format": "SVG",
+    "sizeBytes": 285,
+    "theme": "both",
+    "sourceAndLicence": "In-repo vector graphic (MIT)",
+    "altText": "Offline / local node disconnected illustration",
+    "intendedScreens": [
+      "PWA-01..05",
+      "MEDIA-01",
+      "LIVE-01"
+    ]
+  },
+  {
+    "filename": "assets/empty-states/unsupported-feature.svg",
+    "type": "empty-state",
+    "purpose": "Unsupported browser or Task Pack state illustration",
+    "dimensions": "160x110",
+    "format": "SVG",
+    "sizeBytes": 284,
+    "theme": "both",
+    "sourceAndLicence": "In-repo vector graphic (MIT)",
+    "altText": "Unsupported browser or Task Pack state illustration",
+    "intendedScreens": [
+      "PWA-01..05",
+      "MEDIA-01",
+      "LIVE-01"
+    ]
+  },
+  {
+    "filename": "assets/empty-states/no-search-results.svg",
+    "type": "empty-state",
+    "purpose": "Empty search results illustration",
+    "dimensions": "160x110",
+    "format": "SVG",
+    "sizeBytes": 260,
+    "theme": "both",
+    "sourceAndLicence": "In-repo vector graphic (MIT)",
+    "altText": "Empty search results illustration",
+    "intendedScreens": [
+      "PWA-01..05",
+      "MEDIA-01",
+      "LIVE-01"
+    ]
+  },
+  {
+    "filename": "assets/analysis-demo/particle-tray-demo.png",
+    "type": "analysis-demo-plate",
+    "purpose": "ILLUSTRATIVE synthetic granular particle tray sample (not real validation data)",
+    "dimensions": "960x540",
+    "format": "PNG",
+    "sizeBytes": 849031,
+    "theme": "both",
+    "sourceAndLicence": "In-repo synthetic/generated visual asset (MIT)",
+    "altText": "ILLUSTRATIVE synthetic granular particle tray sample (not real validation data)",
+    "intendedScreens": [
+      "PUB-01",
+      "LIVE-03",
+      "LIVE-05",
+      "ANALYSIS-01"
+    ]
+  },
+  {
+    "filename": "assets/analysis-demo/checkerboard-calibration-demo.png",
+    "type": "analysis-demo-plate",
+    "purpose": "ILLUSTRATIVE synthetic planar checkerboard calibration target",
+    "dimensions": "960x540",
+    "format": "PNG",
+    "sizeBytes": 13687,
+    "theme": "both",
+    "sourceAndLicence": "In-repo synthetic/generated visual asset (MIT)",
+    "altText": "ILLUSTRATIVE synthetic planar checkerboard calibration target",
+    "intendedScreens": [
+      "CAL-01",
+      "PUB-01"
+    ]
+  },
+  {
+    "filename": "assets/analysis-demo/surface-defect-demo.png",
+    "type": "analysis-demo-plate",
+    "purpose": "ILLUSTRATIVE synthetic machined metal scratch inspection sample",
+    "dimensions": "960x540",
+    "format": "PNG",
+    "sizeBytes": 6567,
+    "theme": "both",
+    "sourceAndLicence": "In-repo synthetic/generated visual asset (MIT)",
+    "altText": "ILLUSTRATIVE synthetic machined metal scratch inspection sample",
+    "intendedScreens": [
+      "PUB-10",
+      "TASK-01"
+    ]
+  },
+  {
+    "filename": "assets/analysis-demo/anomaly-heatmap-demo.png",
+    "type": "analysis-demo-plate",
+    "purpose": "ILLUSTRATIVE synthetic anomaly score heatmap visualization",
+    "dimensions": "960x540",
+    "format": "PNG",
+    "sizeBytes": 49841,
+    "theme": "both",
+    "sourceAndLicence": "In-repo synthetic/generated visual asset (MIT)",
+    "altText": "ILLUSTRATIVE synthetic anomaly score heatmap visualization",
+    "intendedScreens": [
+      "REV-02",
+      "MODEL-05"
+    ]
+  },
+  {
+    "filename": "assets/task-packs/particle-inspection.png",
+    "type": "task-pack-cover",
+    "purpose": "Task Pack cover particle-inspection.png",
+    "dimensions": "640x360",
+    "format": "PNG",
+    "sizeBytes": 319362,
+    "theme": "both",
+    "sourceAndLicence": "In-repo synthetic/generated visual asset (MIT)",
+    "altText": "Task Pack cover particle-inspection.png",
+    "intendedScreens": [
+      "TASK-01",
+      "PUB-14",
+      "ADM-09"
+    ]
+  },
+  {
+    "filename": "assets/task-packs/calibration-check.png",
+    "type": "task-pack-cover",
+    "purpose": "Task Pack cover calibration-check.png",
+    "dimensions": "640x360",
+    "format": "PNG",
+    "sizeBytes": 7662,
+    "theme": "both",
+    "sourceAndLicence": "In-repo synthetic/generated visual asset (MIT)",
+    "altText": "Task Pack cover calibration-check.png",
+    "intendedScreens": [
+      "TASK-01",
+      "PUB-14",
+      "ADM-09"
+    ]
+  },
+  {
+    "filename": "assets/task-packs/baseline-inspection.png",
+    "type": "task-pack-cover",
+    "purpose": "Task Pack cover baseline-inspection.png",
+    "dimensions": "640x360",
+    "format": "PNG",
+    "sizeBytes": 10413,
+    "theme": "both",
+    "sourceAndLicence": "In-repo synthetic/generated visual asset (MIT)",
+    "altText": "Task Pack cover baseline-inspection.png",
+    "intendedScreens": [
+      "TASK-01",
+      "PUB-14",
+      "ADM-09"
+    ]
+  },
+  {
+    "filename": "assets/task-packs/sample-color-stats.png",
+    "type": "task-pack-cover",
+    "purpose": "Task Pack cover sample-color-stats.png",
+    "dimensions": "640x360",
+    "format": "PNG",
+    "sizeBytes": 32001,
+    "theme": "both",
+    "sourceAndLicence": "In-repo synthetic/generated visual asset (MIT)",
+    "altText": "Task Pack cover sample-color-stats.png",
+    "intendedScreens": [
+      "TASK-01",
+      "PUB-14",
+      "ADM-09"
+    ]
+  },
+  {
+    "filename": "assets/hero/HERO-LENS-DARK-DESKTOP.jpg",
+    "type": "hero-artwork",
+    "purpose": "Camera-lens atmospheric hero plate (HERO-LENS-DARK-DESKTOP.jpg)",
+    "dimensions": "1344x756",
+    "format": "JPEG",
+    "sizeBytes": 456818,
+    "theme": "dark",
+    "sourceAndLicence": "In-repo synthetic/generated visual asset (MIT)",
+    "altText": "Camera-lens atmospheric hero plate (HERO-LENS-DARK-DESKTOP.jpg)",
+    "intendedScreens": [
+      "PUB-01",
+      "AUTH-01"
+    ]
+  },
+  {
+    "filename": "assets/hero/HERO-LENS-DARK-MOBILE.jpg",
+    "type": "hero-artwork",
+    "purpose": "Camera-lens atmospheric hero plate (HERO-LENS-DARK-MOBILE.jpg)",
+    "dimensions": "864x1152",
+    "format": "JPEG",
+    "sizeBytes": 168360,
+    "theme": "dark",
+    "sourceAndLicence": "In-repo synthetic/generated visual asset (MIT)",
+    "altText": "Camera-lens atmospheric hero plate (HERO-LENS-DARK-MOBILE.jpg)",
+    "intendedScreens": [
+      "PUB-01",
+      "AUTH-01"
+    ]
+  },
+  {
+    "filename": "assets/hero/HERO-LENS-LIGHT-DESKTOP.jpg",
+    "type": "hero-artwork",
+    "purpose": "Camera-lens atmospheric hero plate (HERO-LENS-LIGHT-DESKTOP.jpg)",
+    "dimensions": "1344x756",
+    "format": "JPEG",
+    "sizeBytes": 487617,
+    "theme": "light",
+    "sourceAndLicence": "In-repo synthetic/generated visual asset (MIT)",
+    "altText": "Camera-lens atmospheric hero plate (HERO-LENS-LIGHT-DESKTOP.jpg)",
+    "intendedScreens": [
+      "PUB-01",
+      "AUTH-01"
+    ]
+  },
+  {
+    "filename": "assets/hero/HERO-LENS-LIGHT-MOBILE.jpg",
+    "type": "hero-artwork",
+    "purpose": "Camera-lens atmospheric hero plate (HERO-LENS-LIGHT-MOBILE.jpg)",
+    "dimensions": "864x1152",
+    "format": "JPEG",
+    "sizeBytes": 519759,
+    "theme": "light",
+    "sourceAndLicence": "In-repo synthetic/generated visual asset (MIT)",
+    "altText": "Camera-lens atmospheric hero plate (HERO-LENS-LIGHT-MOBILE.jpg)",
+    "intendedScreens": [
+      "PUB-01",
+      "AUTH-01"
+    ]
+  }
+]

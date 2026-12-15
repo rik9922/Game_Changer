@@ -1,0 +1,173 @@
+# ID|Name|Area|Route|Status(E=existing route,P=proposed)|Role|Viewports(D,T,M)|Key states|Components used|User journey
+PUB-01|Main landing|Public|/ and /landing|E|visitor|DTM|default,offline-node|PublicHeader, HeroLens, FeatureCards, IndustryStrip, WorkflowSteps, LivePreview, TrustCards, Footer|Journey A
+PUB-02|Platform overview|Public|/platform|P|visitor|DTM|default|PublicHeader, ArchitectureDiagram, SectionGrid, StatusPill, Footer|Supporting
+PUB-03|Live Analysis feature|Public|/product/live-analysis|P|visitor|DTM|default|PublicHeader, LiveCameraPreview, MetricStrip, CalloutBanner, Footer|Supporting
+PUB-04|AI Task Packs feature|Public|/product/task-packs|P|visitor|DTM|default|PublicHeader, PackCardGrid, SchemaPreview, Footer|Supporting
+PUB-05|Calibration and measurement|Public|/product/calibration|P|visitor|DTM|default|PublicHeader, CalibrationTargetCard, UncertaintyCallout, Footer|Supporting
+PUB-06|Media and evidence|Public|/product/evidence|P|visitor|DTM|default|PublicHeader, ProvenanceTimeline, IntegrityBadges, Footer|Supporting
+PUB-07|Reports and analytics|Public|/product/reports|P|visitor|DTM|default|PublicHeader, ChartContainer, ExportFormatGrid, Footer|Supporting
+PUB-08|Industry directory|Public|/industries|P|visitor|DTM|default|PublicHeader, IndustryCardGrid, FilterBar, Footer|Supporting
+PUB-09|Agriculture solution|Public|/industries/agriculture|P|visitor|DTM|default|PublicHeader, IndustryHero, WorkflowCard, LimitationsNotice, Footer|Supporting
+PUB-10|Manufacturing solution|Public|/industries/manufacturing|P|visitor|DTM|default|PublicHeader, IndustryHero, WorkflowCard, BatchTracePreview, Footer|Supporting
+PUB-11|Civil engineering solution|Public|/industries/civil|P|visitor|DTM|default|PublicHeader, IndustryHero, ScaleCalibrationCard, QualificationDisclaimer, Footer|Supporting
+PUB-12|Scientific research solution|Public|/industries/research|P|visitor|DTM|default|PublicHeader, IndustryHero, DatasetLineageCard, ReproducibleExportCard, Footer|Supporting
+PUB-13|Healthcare research solution|Public|/industries/healthcare-research|P|visitor|DTM|default|PublicHeader, IndustryHero, NonClinicalWarningBanner, WorkflowCard, Footer|Supporting
+PUB-14|Task Pack catalogue|Public|/task-packs|P|visitor|DTM|default,no-results|PublicHeader, SearchInput, FilterChips, PackCardGrid, EmptyState, Footer|Supporting
+PUB-15|Task Pack detail|Public|/task-packs/:id|P|visitor|DTM|default|PublicHeader, Breadcrumb, PackHeader, SchemaTable, LimitationsList, Footer|Supporting
+PUB-16A|Docs home|Public|/docs|P|visitor|DTM|default|PublicHeader, SearchInput, GuideCategoryGrid, QuickLinks, Footer|Supporting
+PUB-16B|Docs article|Public|/docs/:slug|P|visitor|DTM|default|PublicHeader, DocsSidebar, CodeBlock, CalloutBanner, TableOfContents, Footer|Supporting
+PUB-17|Security and data ownership|Public|/security|P|visitor|DTM|default|PublicHeader, SecurityPostureGrid, TrustCallout, Footer|Supporting
+PUB-18|Pricing and licensing|Public|/licensing|P|visitor|DTM|default|PublicHeader, LicenceComparisonTable, OpenSourceNotice, Footer|Supporting
+PUB-19A|About|Public|/about|P|visitor|DTM|default|PublicHeader, MissionSection, HardwareTargetCard, Footer|Supporting
+PUB-19B|Contact|Public|/contact|P|visitor|DTM|default,validation-error,success|PublicHeader, TextInput, Textarea, PrimaryButton, Toast, Footer|Supporting
+PUB-20A|Privacy policy|Public|/legal/privacy|P|visitor|DTM|default|PublicHeader, LegalArticle, TableOfContents, Footer|Supporting
+PUB-20B|Terms of use|Public|/legal/terms|P|visitor|DTM|default|PublicHeader, LegalArticle, TableOfContents, Footer|Supporting
+PUB-20C|Data retention info|Public|/legal/retention|P|visitor|DTM|default|PublicHeader, LegalArticle, RetentionSummaryTable, Footer|Supporting
+PUB-20D|Licence information|Public|/legal/licences|P|visitor|DTM|default|PublicHeader, LegalArticle, DependencyLicenceTable, Footer|Supporting
+PUB-20E|Privacy preferences|Public|/legal/preferences|P|visitor|DTM|default|PublicHeader, Toggle, ConfirmationCard, Footer|Supporting
+PUB-21|Status page|Public|/status|P|visitor|DTM|healthy,degraded|PublicHeader, LocalNodeStatusBanner, ComponentStatusList, Footer|Supporting
+PUB-22A|Error 404|Public|*|P|visitor|DTM|default|ErrorIllustration, PrimaryButton, SecondaryButton|Supporting
+PUB-22B|Error 500|Public|*|P|visitor|DTM|default|ErrorIllustration, WarningBanner, RetryButton|Supporting
+PUB-22C|Offline|Public|*|P|visitor|DTM|default|OfflineIllustration, OfflineStatusBanner, ActionButton|Supporting
+PUB-22D|Maintenance|Public|*|P|visitor|DTM|default|StatusIllustration, NoticeCard, StatusLink|Supporting
+PUB-22E|Unsupported browser|Public|*|P|visitor|DTM|default|WarningIllustration, BrowserRequirementsList|Supporting
+AUTH-01|Sign in|Auth|/login|E|visitor|DTM|invalid-credentials,node-unavailable,loading|SplitLayout, BrandMark, TextInput, PasswordInput, PrimaryButton, NodeStatusPill|Journey A
+AUTH-02|Create first workspace / initial owner|Auth|/create-workspace|E|first-owner|DTM|validation,not-eligible,success|SplitLayout, BrandMark, TextInput, PasswordInput, PromiseCard, ValidationAlert|Journey A
+AUTH-03A|Onboarding welcome and workflow|Auth|/setup|E|owner|DTM|default|StepHeader, RadioCardGroup, WorkspaceSnapshotCard, PrimaryButton|Journey A
+AUTH-03B|Onboarding camera and device|Auth|/setup|P|owner|DTM|default|StepHeader, CameraSourceCard, QrPreviewCard, SkipButton|Journey A
+AUTH-03C|Onboarding project and Task Pack|Auth|/setup|P|owner|DTM|default|StepHeader, TextInput, Select, PackSelectorCard, PrimaryButton|Journey A
+AUTH-03D|Onboarding completion|Auth|/setup|P|owner|DTM|default|StepHeader, ChecklistSummary, PrimaryButton|Journey A
+AUTH-04|Account recovery disclosure|Auth|/login modal|E|visitor|DTM|unavailable-path|Modal, WarningBanner, CommandHint, CloseButton|Supporting
+AUTH-05A|Access denied|Auth|*|P|any|DTM|default|FeedbackState, StatusPill, SecondaryButton|Supporting
+AUTH-05B|Session expired|Auth|*|P|any|DTM|default|FeedbackState, WarningBanner, SignInButton|Supporting
+AUTH-05C|Account disabled|Auth|*|P|any|DTM|default|FeedbackState, DangerBanner, AdminContactNote|Supporting
+AUTH-05D|Workspace access removed|Auth|*|P|any|DTM|default|FeedbackState, WorkspaceSwitcher, HomeButton|Supporting
+AUTH-05E|Device revoked|Auth|*|P|any|DTM|default|FeedbackState, DangerBanner, PairDeviceButton|Supporting
+AUTH-05F|Reauthentication required|Auth|*|P|any|DTM|default|Modal, PasswordInput, PrimaryButton|Supporting
+SHELL-01|Desktop shell|Shell|all|E|any|D|expanded,command-palette,offline-banner|Sidebar, WorkspaceSwitcher, TopBar, Breadcrumb, SearchInput, ThemeToggle, UserMenu|All Journeys
+SHELL-02|Compact and tablet shell|Shell|all|P|any|T|collapsed,drawer|CollapsedSidebar, DrawerNav, TopBar, SearchInput, ThemeToggle|All Journeys
+SHELL-03|Mobile PWA shell|Shell|all|P|any|M|bottom-nav,more-menu,bottom-sheet|MobileHeader, BottomNavigation, MoreDrawer, BottomSheet|All Journeys
+PWA-01|Workspace overview|Workspace|/overview|E|member|DTM|loading,empty,degraded,normal|Sidebar, TopBar, MetricCardGrid, DataTable, LocalNodeCard, ActivityFeed, ChartContainer|Journey A, B, E
+PWA-02|Project list|Workspace|/projects|E|member|DTM|empty,filtered-empty,read-only|SearchInput, FilterChips, ProjectTable, ProjectCardGrid, NewProjectButton, EmptyState|Supporting
+PWA-03A|New project wizard identity|Workspace|/projects modal|P|member|DTM|validation|Modal, StepIndicator, TextInput, Select, DomainRadioCards|Supporting
+PWA-03B|New project wizard Task Pack and units|Workspace|/projects modal|P|member|DTM|default|Modal, StepIndicator, PackSelector, UnitSelect, PrecisionRadioGroup|Supporting
+PWA-03C|New project wizard review|Workspace|/projects modal|P|member|DTM|default|Modal, StepIndicator, SummaryList, MemberAccessPreview, PrimaryButton|Supporting
+PWA-04|Project detail overview|Workspace|/projects/$projectId|E|member|DTM|loading,partial|PageHeader, Tabs, MetricCardGrid, PipelineFunnel, MediaThumbnailStrip, ReadinessPanel|Journey D, E
+PWA-05|Project settings|Workspace|/projects/$projectId|P|admin|DTM|delete-confirm|Tabs, FormSection, Select, MemberTable, DangerZoneCard, ConfirmationDialog|Supporting
+LIVE-01|Live launch|Live Analysis|/live|P|member|DTM|default,permission-not-requested|Sidebar, TopBar, CameraList, PairedDeviceList, PackSelector, SessionHistoryTable, PermissionCallout|Journey B
+LIVE-02|Camera and Task Pack configuration|Live Analysis|/live/setup|P|member|DTM|preflight-fail,preflight-pass|CameraConfigForm, PackConfigPanel, PreflightChecklist, CalibrationSelector, PrimaryButton|Journey B
+LIVE-03|Live workspace|Live Analysis|/live/session/:id|P|member|DTM|running,delayed|Sidebar, TopBar, ControlRail, LiveCameraFrame, BoundingBoxOverlay, LiveStatsPanel, TimelineBar, TechnicalMetricStrip|Journey B
+LIVE-04|Live workspace dark focus|Live Analysis|/live/session/:id|P|member|D|dark-focus,running|DarkSidebar, TopBar, ControlRail, LiveCameraFrame, HighContrastOverlay, LiveStatsPanel, TimelineBar, TechnicalMetricStrip|Journey B
+LIVE-05|Live workspace mobile portrait|Live Analysis|/live/session/:id|P|member|M|portrait,bottom-sheet|MobileHeader, FullBleedCamera, CompactCountStrip, PauseStopControls, BottomSheet|Journey B
+LIVE-06|Camera permission denied|Live Analysis|/live|P|member|DTM|default|WarningBanner, RecoveryGuideList, FileImportFallbackButton|Journey B
+LIVE-07|Camera disconnected|Live Analysis|/live|P|member|DTM|default|DangerBanner, SourceStatusPill, RetryButton, CameraSwitchSelect|Journey B
+LIVE-08|Model not ready|Live Analysis|/live|P|member|DTM|default|WarningBanner, ModelCompatibilityList, RecoveryActions|Journey B
+LIVE-09|Low light and poor focus|Live Analysis|/live|P|member|DTM|default|QualityAlertOverlay, MetricChip, QualityGuidancePanel|Journey B
+LIVE-10|Paused session|Live Analysis|/live|P|member|DTM|default|PausedFrameOverlay, StatusPill, ElapsedTimer, ResumeButton, FinishButton|Journey B
+LIVE-11|Reconnecting session|Live Analysis|/live|P|member|DTM|default|ReconnectBanner, StaleDataIndicator, BufferCounter|Journey B
+LIVE-12|Live event detail|Live Analysis|/live drawer|P|member|DTM|default|Drawer, SnapshotPreview, BoundingBoxOverlay, ConfidenceIndicator, MeasurementTag|Journey B
+LIVE-13|Session completion summary|Live Analysis|/live/session/:id/summary|P|member|DTM|default|SummaryHeader, CategoryChart, SnapshotGrid, QualityWarningsList, ExportActionBar|Journey B
+LIVE-14|Session history|Live Analysis|/live/sessions|P|member|DTM|empty,filtered-empty|SearchInput, FilterBar, SessionDataTable, Pagination|Journey B
+LIVE-15|Session detail and replay|Live Analysis|/live/sessions/:id|P|member|DTM|no-retained-frames|MediaPlayer, Timeline, DetectionEventList, MetricsChart, ExportButton|Journey B
+CAP-01|Capture studio|Capture|/capture|E|member|DTM|permission-denied,saved|CameraViewport, DeviceSelect, CaptureModeToggle, ShutterButton, QualityCheckPanel, PilotMetadataForm|Journey C
+CAP-02|Capture settings|Capture|/capture|P|member|DTM|default|Modal, ResolutionSelect, FrameRateSelect, StorageModeRadio|Supporting
+DEV-01|Device management|Devices|/devices|E|member|DTM|empty,revoked|DeviceTable, StatusPill, RevokeButton, TransferSummaryList|Journey C
+DEV-02|Desktop pairing|Devices|/devices|E|member|DTM|active,expired|QrCodeCard, PairingCodeChip, CountdownTimer, SecurityExplanationCard|Journey C
+DEV-03|Transfer monitor|Devices|/devices|E|member|DTM|interrupted,resumed|TransferQueueTable, ProgressBar, ChecksumBadge, RetryButton, ResumeButton|Journey C, J
+MEDIA-01|Media library|Media|/projects/$projectId/media|E|member|DTM|empty,bulk-select,drawer|FilterChips, SearchInput, MediaGrid, AssetInspectorDrawer, Pagination|Journey C, D, J
+MEDIA-02|Import media|Media|/projects/$projectId/media|E|member|DTM|uploading,failed,offline-pending|Modal, Dropzone, UploadQueueList, ProgressBar, ChecksumStatus, RetryButton|Journey D
+MEDIA-03|Asset detail and integrity|Media|/projects/$projectId/media/$assetId|E|member|DTM|verified,legacy-unverified,mismatch|MediaViewer, HashVerificationCard, OriginalBadge, DerivativeList, BlockerTable|Journey D
+MEDIA-04|Image viewer|Media|/projects/$projectId/media/$assetId|P|member|DTM|default|FullScreenViewer, ZoomToolbar, MetadataPanel, OverlayToggle|Supporting
+MEDIA-05|Video viewer|Media|/projects/$projectId/media/$assetId|P|member|DTM|default|VideoPlayer, FrameStepper, Timeline, SnapshotStrip|Supporting
+MEDIA-06|Quality assessment|Media|/projects/$projectId/media/$assetId/quality|E|member|DTM|pass,warn,fail|QualityMetricCards, SharpnessGauge, WarningBanner, NextActionBar|Supporting
+MEDIA-07|Restoration workspace|Media|/projects/$projectId/quality|E|member|DTM|derivative-caution|WipeCompareViewer, ZoomToolbar, RestorationProfileSelect, DerivativeCautionBanner|Supporting
+MEDIA-08|Retention and deletion|Media|/projects/$projectId/media/$assetId|E|admin|DTM|legal-hold,delete-blocked,tombstone|RetentionPolicyCard, LegalHoldBadge, BlockerList, DestructiveConfirmDialog|Supporting
+TASK-01|Task Pack catalogue|Task Packs|/projects/$projectId/task-packs|E|member|DTM|empty,no-results|CategoryRail, SearchInput, PackCardGrid, LicenceBadge, CpuReadyBadge|Journey D
+TASK-02|Task Pack detail|Task Packs|/projects/$projectId/task-packs|P|member|DTM|default|PackHeader, SchemaViewer, ModelDependencyList, LimitationsCard, HistoryTable|Journey D
+TASK-03|Task Pack configuration|Task Packs|/projects/$projectId/analyze|E|member|DTM|validation|SchemaForm, NumberInput, UnitInput, Slider, ValidationSummary|Journey D
+ANALYSIS-01|Analysis setup wizard|Analysis|/projects/$projectId/analyze|E|member|DTM|calibration-required|StepWizard, MediaSelector, PackSelector, CalibrationSelect, SampleBatchInputs, SubmitButton|Journey D
+ANALYSIS-02|Job queue|Analysis|/projects/$projectId/analyze|E|member|DTM|empty,queue-full|QueueTable, StatusPill, ProgressBar, WorkerStatusBanner, RetryCancelActions|Journey D
+ANALYSIS-03|Job detail|Analysis|/projects/$projectId/analyze|P|member|DTM|failed,running|JobMetadataCard, StageTimeline, LogViewer, ResultLinkCard|Journey D
+ANALYSIS-04|Analysis history|Analysis|/projects/$projectId/analyze|P|member|DTM|default|FilterBar, ComparisonSelect, HistoryTable, Pagination|Supporting
+CAL-01|Calibration manager|Calibration|/projects/$projectId/calibrate|E|member|DTM|empty,expired|ThreeColumnLayout, ProfileList, TargetCanvas, SolveMetricsPanel, QualificationCard|Journey E
+CAL-02|New calibration wizard|Calibration|/projects/$projectId/calibrate|P|member|DTM|default|Modal, StepWizard, CameraSelect, MethodRadioGroup, ImageUploader|Journey E
+CAL-03|Calibration canvas|Calibration|/projects/$projectId/calibrate|P|member|DTM|default|InteractiveCanvas, TargetPointOverlay, ZoomToolbar, FrameAcceptList|Journey E
+CAL-04|Reference scale calibration|Calibration|/projects/$projectId/calibrate|E|member|DTM|default|ScaleCanvas, PointPairMarkers, UnitInput, PlanarNoteBanner|Journey E
+CAL-05|Calibration profile detail|Calibration|/projects/$projectId/calibrate|P|member|DTM|drift-warning|ProfileMetadataCard, ErrorMetricsTable, DriftWarningBanner, RevokeButton|Journey E
+CAL-06|Measurement workspace|Calibration|/projects/$projectId/calibrate|E|member|DTM|pixel-only,calibrated|MeasurementCanvas, PixelVsPhysicalChip, UncertaintyDisplay, MeasurementsTable|Journey E
+REV-01|Review queue|Review|/projects/$projectId/review|E|member|DTM|empty|PriorityQueueList, FilterBar, QuickPreviewPane, StatusPill|Journey F
+REV-02|Result review workspace|Review|/projects/$projectId/review|E|member|DTM|read-only|VisualCanvasViewer, OverlayControls, PredictionVsApprovedCard, Timeline|Journey D, F
+REV-03|Human correction|Review|/projects/$projectId/review|P|member|DTM|default|AnnotationCanvas, CountDeltaEditor, ForeignObjectToggle, RationaleInput|Journey F
+REV-04|Result lineage|Review|/projects/$projectId/results/$resultId|E|member|DTM|missing-evidence|EvidenceChainTimeline, SourceHashCard, ModelDeploymentCard, DecisionCard|Journey F
+REV-05|Review history|Review|/projects/$projectId/results/$resultId|P|member|DTM|default|AuditTimeline, ReviewerChip, DiffBadge, RationaleCard|Journey F
+REV-06|Collaboration|Review|/projects/$projectId/review|E|member|DTM|conflict|PresenceAvatars, CommentThread, DraftWarningBanner, ConflictResolveModal|Journey F
+DATA-01|Dataset studio|Datasets|/projects/$projectId/datasets|E|member|DTM|empty|DatasetList, SnapshotCard, LeakageSplitChart, EligibilityBar|Journey G
+DATA-02|Dataset detail|Datasets|/projects/$projectId/datasets|P|member|DTM|default|AssetGrid, ExclusionTable, ClassDistributionChart, VersionList|Journey G
+DATA-03|Annotation studio|Datasets|/projects/$projectId/datasets/$datasetId/annotate|E|member|DTM|read-only|ThreePanelCanvas, ClassRail, DrawingToolbar, RegionInspector, GrabCutButton|Journey G
+DATA-04|Annotation review|Datasets|/projects/$projectId/datasets|P|admin|DTM|default|PendingList, SplitCompareCanvas, ApproveRejectBar, NotesInput|Journey G
+DATA-05|Dataset authorisation|Datasets|/projects/$projectId/datasets|E|admin|DTM|withdrawn|AuthorizationTable, EligibilityBadge, WithdrawalEventModal, AuditBanner|Journey G
+DATA-06|Duplicate review|Datasets|/projects/$projectId/datasets|E|member|DTM|default|SideBySideCompare, SimilarityScoreChip, ResolveActionGroup|Journey G
+DATA-07|Dataset versions and snapshot|Datasets|/projects/$projectId/datasets|E|member|DTM|locked|VersionTable, Sha256Chip, SplitRatioBars, PublishLockButton|Journey G
+DATA-08|Dataset import and export|Datasets|/projects/$projectId/datasets|E|member|DTM|validation-error|CocoImportDropzone, SchemaValidationAlert, ExportFormatSelect, ProgressBar|Journey G
+MODEL-01|Training experiment|Models|/projects/$projectId/training|E|member|DTM|default|DatasetVersionSelect, ArchitectureSelect, HyperparameterForm, ResourceBudgetBar|Journey H
+MODEL-02|Training monitor|Models|/projects/$projectId/training|E|member|DTM|running,cancelled|EpochProgressCard, LossAccuracyChart, ResourceMeter, LogStream, CancelButton|Journey H
+MODEL-03|Training results|Models|/projects/$projectId/training|E|member|DTM|default|MetricsSummary, ConfusionMatrix, FailureCaseGallery, LimitationsNotice|Journey H
+MODEL-04|Model registry|Models|/projects/$projectId/models|E|member|DTM|empty|ModelTable, LifecyclePill, QualificationPill, SignatureBadge, ActionMenu|Journey H
+MODEL-05|Model detail and card|Models|/projects/$projectId/models|P|member|DTM|default|StructuredModelCard, ProvenanceHashes, WilsonCiSummary, CompatibilityTable|Journey H
+MODEL-06|Model comparison|Models|/projects/$projectId/models|E|member|DTM|default|SideBySideComparisonTable, MetricDeltaChip, CalibrationCurveChart|Journey H
+MODEL-07|Model governance|Models|/projects/$projectId/models|E|admin|DTM|rejected|ApprovalChecklist, SignedWeightBadge, ApproveRejectDrawer, RationaleInput|Journey H
+MODEL-08|Model deployment|Models|/projects/$projectId/deployments|E|admin|DTM|healthy,rolled-back|ActiveDeploymentBanner, KpiRow, RuntimeConfigCard, RollbackConfirmButton|Journey H
+MODEL-09|Deployment events|Models|/projects/$projectId/deployments|E|admin|DTM|default|DeploymentEventTable, TransitionBadge, ActorTimestampColumn|Journey H
+REP-01|Reports overview|Reports|/reports|E|member|DTM|empty|SearchInput, FilterBar, ReportTable, FormatBadge, DownloadAction|Supporting
+REP-02|Report builder|Reports|/reports|P|member|DTM|default|ResultMultiSelect, SectionToggleList, PaperPreview, GenerateButton|Supporting
+REP-03|Report viewer|Reports|/reports|E|member|DTM|draft,approved|ReportPaperCanvas, ApprovedWatermark, ProvenanceTable, MeasurementTable, PrintDownloadBar|Journey F
+REP-04|Export configuration|Reports|/reports|E|member|DTM|progress,failed|Modal, FormatRadioCards, RedactionToggle, ExportProgressCard|Supporting
+SET-01|Workspace settings|Settings|/settings|E|admin|DTM|default|SettingsSubNav, WorkspaceForm, UnitLocaleSelect, SaveBar|Supporting
+SET-02|Workspace members|Settings|/settings/team|E|admin|DTM|invite-modal|SettingsSubNav, MembersTable, RoleSelect, InviteMemberModal|Supporting
+SET-03|Permissions matrix|Settings|/settings/team|E|admin|DTM|default|PolicyMatrixTable, RoleHeaderRow, PermissionCheckIcons|Supporting
+SET-04|Security and audit|Settings|/settings/security|E|admin|DTM|restricted|PostureBanner, PolicySummaryCards, AuditEventTable, FilterBar|Supporting
+SET-05|Personal profile|Settings|/settings|P|any|DTM|default|ProfileForm, AvatarUpload, ThemeToggle, ActiveSessionList|Supporting
+SET-06|Notification centre|Settings|/notifications|P|any|DTM|empty|NotificationFeed, FilterTabs, MarkReadButton, PreferencesLink|Supporting
+SET-07|Offline and sync centre|Settings|/settings/sync|P|any|DTM|conflict|OfflineStatusBanner, OutboxQueueTable, ConflictResolutionModal, StorageQuotaBar|Journey J
+SET-08|Local node operations|Settings|/settings/node|E|admin|DTM|healthy,worker-disconnected|NodeHeroBanner, ResourceKpiGrid, QueueStatusCard, BackupActionCard|Supporting
+SET-09|Diagnostics and traces|Settings|/settings/node|E|admin|DTM|default|TraceSearchInput, TraceTimeline, LogViewer, CopyIdentifierButton|Supporting
+MOB-01|Companion home|Mobile|/pair|E|device|M|connected,revoked|MobileHeader, ActiveProjectCard, QuickActionGrid, RecentTransferList, BottomNav|Journey C
+MOB-02|Secure pairing|Mobile|/pair|E|device|M|expired|QrScannerFrame, ManualCodeInput, HttpsWarningBanner, ConnectButton|Journey C
+MOB-03|Mobile live camera|Mobile|/pair|E|device|M|portrait,landscape|FullScreenViewfinder, QualityHintPill, SampleIdChip, ShutterButton, QueueBadge|Journey C
+MOB-04|Mobile Live Analysis|Mobile|/live|P|device|M|portrait,landscape|FullBleedCamera, CompactOverlayLabels, LiveCountStrip, PauseStopBar, BottomSheet|Journey B
+MOB-05|Transfer review|Mobile|/pair|E|device|M|progress,error|TargetProjectBanner, FileTransferList, IntegrityBadge, TransferProgressBar, RetryButton|Journey C
+MOB-06|Transfer history|Mobile|/pair|P|device|M|default|FilterChips, TransferHistoryList, ResumeButton|Supporting
+MOB-07|Permissions and settings|Mobile|/pair|P|device|M|default|PermissionRowList, NodeConnectionCard, StorageStatusBar|Supporting
+MOB-08A|Mobile camera denied|Mobile|/pair|P|device|M|default|ErrorIllustration, PermissionGuide, FilePickerFallback|Supporting
+MOB-08B|Pairing expired|Mobile|/pair|P|device|M|default|WarningCard, CountdownExpiredBadge, RePairButton|Supporting
+MOB-08C|Node unavailable|Mobile|/pair|P|device|M|default|OfflineBanner, EndpointCheckCard, RetryButton|Journey J
+MOB-08D|Storage insufficient|Mobile|/pair|P|device|M|default|StorageWarningCard, QuotaMeter, ClearCacheAction|Supporting
+MOB-08E|Offline mode|Mobile|/pair|P|device|M|default|OfflineModeBanner, LocalQueueSummary, SyncWhenOnlineNote|Journey J
+ADM-01|Admin entry and reauth|Admin|/admin|P|owner|DT|access-denied,expired|AdminIdentityBadge, ReauthModal, PermissionDeniedCard|Journey I
+ADM-02|Admin overview|Admin|/admin|P|owner|DT|degraded|AdminSidebar, AdminTopBar, KpiRow, ResourceGaugeGrid, AlertsPanel, EventList, IllustrativeTag|Journey I
+ADM-03|User management|Admin|/admin/users|P|owner|DT|empty,filtered-empty|AdminSidebar, SearchInput, FilterBar, UserTable, RoleBadge, ActionMenu|Journey I
+ADM-04|User detail|Admin|/admin/users/:id|P|owner|DT|default|ProfileHeader, MembershipTable, DeviceList, SecurityEventTimeline|Journey I
+ADM-05|Invitations|Admin|/admin/invitations|P|owner|DT|default|InviteForm, PendingInvitesTable, ExpiryBadge, RevokeButton|Journey I
+ADM-06|Workspace management|Admin|/admin/workspaces|P|owner|DT|default|WorkspaceTable, StorageBar, OwnerChip, StatusPill|Journey I
+ADM-07|Workspace detail|Admin|/admin/workspaces/:id|P|owner|DT|default|WorkspaceHeader, Tabs, MemberTable, DeploymentList, RetentionSummary|Journey I
+ADM-08|Role and permission matrix|Admin|/admin/roles|P|owner|DT|default|PolicyMatrix, ScopeBadges, AuditChangeLog|Journey I
+ADM-09|Global Task Packs|Admin|/admin/task-packs|P|owner|DT|empty|GlobalPackTable, VersionBadge, LicenceStatusPill, CompatibilityChip|Journey I
+ADM-10|Task Pack manifest review|Admin|/admin/task-packs/:id|P|owner|DT|validation-failed|ManifestJsonViewer, SchemaPanel, LicenceCheckCard, ApproveRejectButtons|Journey I
+ADM-11|Task Pack registration|Admin|/admin/task-packs/new|P|owner|DT|licence-violation|RegistrationWizard, ManifestUploader, SandboxConstraintNotice, SubmitButton|Journey I
+ADM-12|Global model registry|Admin|/admin/models|P|owner|DT|empty|GlobalModelTable, SignatureStatusBadge, QualificationPill, DeploymentTag|Journey I
+ADM-13|Model review and approval|Admin|/admin/models/:id|P|owner|DT|synthetic-only-blocked|ModelCardPanel, EvaluationEvidenceTable, SigningKeyVerifier, ApprovalDrawer|Journey I
+ADM-14|Deployment operations|Admin|/admin/deployments|P|owner|DT|failed|DeploymentTable, HealthIndicator, EventDrawer, RollbackDialog|Journey I
+ADM-15|Dataset governance|Admin|/admin/datasets|P|owner|DT|withdrawn|GlobalDatasetTable, SnapshotHashChip, AuthorizationComplianceStatus|Journey I
+ADM-16|Device administration|Admin|/admin/devices|P|owner|DT|default|GlobalDeviceTable, SessionStatePill, RevokeConfirmDialog|Journey I
+ADM-17|System health|Admin|/admin/system|P|owner|DT|degraded|InfrastructureCards, CpuMemoryCharts, SlotOccupancyMeter, DegradedAlertBanner|Journey I
+ADM-18|Worker and job operations|Admin|/admin/jobs|P|owner|DT|slot-unavailable|WorkerHeartbeatCard, GlobalJobQueueTable, SlotCapacityWarning, RetryCancelControls|Journey I
+ADM-19|Storage and media administration|Admin|/admin/storage|P|owner|DT|default|StorageBreakdownBar, LegalHoldCountCard, BlockerAuditTable, CleanupHistory|Journey I
+ADM-20|Backup and recovery|Admin|/admin/backup|P|owner|DT|restore-confirm|BackupStatusCard, RecoveryPointsTable, ChecksumStatus, DestructiveRestoreConfirmModal|Journey I
+ADM-21|Audit explorer|Admin|/admin/audit|P|owner|DT|empty|ImmutableLogBadge, FilterBar, DenseAuditTable, EventDetailDrawer|Journey I
+ADM-22|Diagnostics and traces|Admin|/admin/diagnostics|P|owner|DT|default|TraceLookupBar, TimeRangeSelect, ComponentSeverityFilter, TraceDetailPanel|Journey I
+ADM-23|Security and policy|Admin|/admin/security|P|owner|DT|default|PolicyCards, SigningPolicyToggle, RetentionConfigSummary, AuditStatusBadge|Journey I
+ADM-24|Global configuration|Admin|/admin/config|P|owner|DT|unsaved,invalid|ConfigSourceTable, ConcurrencyInputs, ValidationAlert, RestartNoticeBanner|Supporting
+ADM-25|Feature flags|Admin|/admin/flags|P|owner|DT|default|FeatureFlagTable, EnvironmentBadge, ToggleSwitch, ConfirmationDialog|Supporting
+ADM-26|Alerts and incidents|Admin|/admin/incidents|P|owner|DT|default|AlertSeverityTabs, IncidentList, AcknowledgeButton, ResolutionNotesDrawer|Supporting
+ADM-27|Admin profile|Admin|/admin/profile|P|owner|DT|default|AdminProfileCard, ThemeToggle, SessionSecurityList, NotificationPrefs|Supporting
+ADM-28|Admin empty and restricted states|Admin|/admin/*|P|owner|DT|action-blocked,recovery-required|AdminEmptyStateGrid, PermissionDeniedPanel, RecoveryRequiredBanner|Supporting

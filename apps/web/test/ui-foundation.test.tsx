@@ -16,20 +16,17 @@ import {
 } from '../src/components/ui/index.js';
 
 describe('Figma design foundation tokens and UI primitives (Phase 1)', () => {
-  it('defines canonical Figma palette, spacing, and typography tokens in tokens.css', () => {
+  it('defines canonical dual-theme Redesign v2 palette, spacing, and typography tokens in tokens.css', () => {
     const tokensPath = path.resolve(import.meta.dirname, '../src/styles/tokens.css');
     const css = fs.readFileSync(tokensPath, 'utf8');
-    expect(css).toContain('#1e2a25');
-    expect(css).toContain('#21483c');
-    expect(css).toContain('#b8c8b8');
-    expect(css).toContain('#f3f4ef');
-    expect(css).toContain('#fafbf8');
-    expect(css).toContain('#e1e6df');
-    expect(css).toContain('#347a58');
-    expect(css).toContain('#4c7892');
-    expect(css).toContain('#a96f2b');
-    expect(css).toContain('--cip-sidebar-width: 236px');
-    expect(css).toContain('--cip-topbar-height: 72px');
+    expect(css).toContain('#f2f6fc');
+    expect(css).toContain('#0a1426');
+    expect(css).toContain('#067a62');
+    expect(css).toContain('#12b592');
+    expect(css).toContain('#0b1b33');
+    expect(css).toContain('[data-theme="dark"]');
+    expect(css).toContain('--cip-sidebar-width: 244px');
+    expect(css).toContain('--cip-topbar-height: 68px');
     expect(css).toContain('Geist Variable');
     expect(css).toContain('Geist Mono Variable');
   });

@@ -32,6 +32,13 @@ import { healthRoutes } from './modules/health/health.routes.js';
 import { correctionsRoutes } from './modules/jobs/corrections.routes.js';
 import { jobsRoutes } from './modules/jobs/jobs.routes.js';
 import { JobOrchestrationService } from './modules/jobs/jobs.service.js';
+import { LiveEventHub } from './modules/live/live-event-hub.js';
+import {
+  type LiveFrameProcessor,
+  PythonLoopbackLiveProcessor
+} from './modules/live/live-frame-bridge.js';
+import { liveRoutes } from './modules/live/live.routes.js';
+import { LiveSessionsService } from './modules/live/live-sessions.service.js';
 import { captureSessionRoutes } from './modules/media/capture-sessions.routes.js';
 import {
   type DeletionBlockerProvider,
@@ -75,6 +82,8 @@ export interface BuildAppDeps {
   perceptualHashRunner?: PerceptualHashRunner;
   trainingRunner?: TrainingEngineRunner;
   requireSignedModelDeployments?: boolean;
+  liveFrameProcessor?: LiveFrameProcessor;
+  liveHeartbeatTimeoutSeconds?: number;
 }
 
 export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
@@ -92,6 +101,7 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
       '*.device_token',
       '*.pairing_token',
       '*.lease_token',
+      '*.stream_token',
       '*.csrfToken',
       '*.sessionSecret',
       '*.databaseUrl'
@@ -214,6 +224,8 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
   const requireUserOrDeviceAuth = createRequireUserOrDeviceAuth(requireAuth, requireDeviceAuth);
   const transferHub = new TransferEventHub();
   const collabHub = new CollaborationHub();
+  const liveHub = new LiveEventHub();
+  const liveFrameProcessor = deps.liveFrameProcessor ?? new PythonLoopbackLiveProcessor();
   const concurrencyLimiter = new UploadConcurrencyLimiter(deps.maxConcurrentChunkWrites ?? 4);
   const taskPackService = new TaskPackService(deps.db, undefined, deps.mediaStorage);
   await taskPackService.syncBuiltInPacks();
@@ -230,6 +242,21 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
       autoProcessDerivativesOnVerify: deps.autoProcessDerivativesOnVerify
     }
   );
+  const liveSessionsService = new LiveSessionsService(
+    deps.db,
+    deps.mediaStorage,
+    mediaLifecycle,
+    taskPackService,
+    resourceSlots,
+    liveHub,
+    deps.config.sessionSecret,
+    {
+      autoVerifyOnFinalize: deps.autoVerifyOnFinalize,
+      heartbeatTimeoutSeconds: deps.liveHeartbeatTimeoutSeconds,
+      liveFrameProcessor
+    }
+  );
+  mediaLifecycle.registerDeletionBlockerProvider(liveSessionsService.getDeletionBlockerProvider());
   const qualityService = new QualityService(
     deps.db,
     deps.mediaStorage,
@@ -341,7 +368,18 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
     webOrigin: deps.config.webOrigin,
     requireAuth,
     requireDeviceAuth,
-    transferHub
+    transferHub,
+    onDeviceRevoked: async (deviceId) => {
+      await liveSessionsService.handleDeviceRevoked(deviceId);
+    }
+  });
+
+  await app.register(liveRoutes, {
+    authService,
+    webOrigin: deps.config.webOrigin,
+    requireAuth,
+    requireUserOrDeviceAuth,
+    liveSessionsService
   });
 
   await app.register(jobsRoutes, {
@@ -411,10 +449,15 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
     collabHub
   });
 
+  app.addHook('onClose', async () => {
+    await liveFrameProcessor.close?.();
+  });
+
   if (deps.config.nodeEnv !== 'test') {
     const reclaimTimer = setInterval(() => {
       void jobService.reclaimExpiredAndPromoteDue().catch(() => undefined);
       void trainingService.reclaimExpiredTrainingJobs().catch(() => undefined);
+      void liveSessionsService.expireStaleSessions().catch(() => undefined);
     }, 5000);
     reclaimTimer.unref();
     app.addHook('onClose', async () => {

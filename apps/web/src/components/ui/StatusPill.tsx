@@ -1,6 +1,14 @@
 import type { ReactNode } from 'react';
 
-export type StatusTone = 'success' | 'info' | 'warning' | 'danger' | 'neutral' | 'forest' | 'dark';
+export type StatusTone =
+  | 'success'
+  | 'info'
+  | 'violet'
+  | 'warning'
+  | 'danger'
+  | 'neutral'
+  | 'forest'
+  | 'dark';
 
 export interface StatusPillProps {
   tone?: StatusTone;
@@ -10,7 +18,7 @@ export interface StatusPillProps {
   title?: string;
 }
 
-/** Semantic status badge matching CIP / Status / Ready and domain state pills (3:20, 2:37). */
+/** Semantic status badge supporting v2 Light + Dark semantic tones. */
 export function StatusPill({
   tone = 'neutral',
   dot = false,

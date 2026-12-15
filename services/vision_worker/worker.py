@@ -262,9 +262,6 @@ class VisionWorker:
         is_onnx = (spec.architecture or "").endswith(
             "_onnx"
         ) or not weights_bytes.lstrip().startswith(b"{")
-        is_onnx = (spec.architecture or "").endswith(
-            "_onnx"
-        ) or not weights_bytes.lstrip().startswith(b"{")
         with tempfile.TemporaryDirectory(prefix="camera-intel-pred-") as tmpdir:
             tmp = Path(tmpdir)
             weights_file = tmp / ("weights.onnx" if is_onnx else "weights.json")

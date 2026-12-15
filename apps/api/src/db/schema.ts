@@ -1390,3 +1390,73 @@ export const modelDeploymentEvents = pgTable('model_deployment_events', {
   detailsJson: jsonb('details_json').$type<Record<string, unknown>>().notNull().default({}),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 });
+
+export const liveSessions = pgTable('live_sessions', {
+  id: text('id').primaryKey(),
+  workspaceId: text('workspace_id')
+    .notNull()
+    .references(() => workspaces.id, { onDelete: 'restrict' }),
+  projectId: text('project_id')
+    .notNull()
+    .references(() => projects.id, { onDelete: 'restrict' }),
+  deviceId: text('device_id').references(() => devices.id, { onDelete: 'restrict' }),
+  createdByUserId: text('created_by_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'restrict' }),
+  taskPackId: text('task_pack_id')
+    .notNull()
+    .references(() => taskPacks.id, { onDelete: 'restrict' }),
+  taskPackVersion: text('task_pack_version').notNull(),
+  taskPackManifestHash: text('task_pack_manifest_hash').notNull(),
+  modelDeploymentId: text('model_deployment_id').references(() => modelDeployments.id, {
+    onDelete: 'restrict'
+  }),
+  calibrationProfileId: text('calibration_profile_id').references(() => calibrationProfiles.id, {
+    onDelete: 'restrict'
+  }),
+  processingLocation: text('processing_location').notNull().default('local_worker_python'),
+  status: text('status').notNull().default('ready'),
+  idempotencyKey: text('idempotency_key'),
+  sourceLabel: text('source_label').notNull().default('Workstation Camera'),
+  configJson: jsonb('config_json').$type<Record<string, unknown>>().notNull().default({}),
+  summaryJson: jsonb('summary_json').$type<Record<string, unknown>>().notNull().default({}),
+  lastEventSeq: integer('last_event_seq').notNull().default(0),
+  leaseToken: text('lease_token'),
+  startedAt: timestamp('started_at', { withTimezone: true }),
+  endedAt: timestamp('ended_at', { withTimezone: true }),
+  lastHeartbeatAt: timestamp('last_heartbeat_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const liveSessionEvents = pgTable('live_session_events', {
+  id: text('id').primaryKey(),
+  sessionId: text('session_id')
+    .notNull()
+    .references(() => liveSessions.id, { onDelete: 'cascade' }),
+  eventSeq: integer('event_seq').notNull(),
+  eventType: text('event_type').notNull(),
+  severity: text('severity').notNull().default('info'),
+  payloadJson: jsonb('payload_json').$type<Record<string, unknown>>().notNull().default({}),
+  occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const liveSessionSnapshots = pgTable('live_session_snapshots', {
+  id: text('id').primaryKey(),
+  sessionId: text('session_id')
+    .notNull()
+    .references(() => liveSessions.id, { onDelete: 'restrict' }),
+  mediaAssetId: text('media_asset_id')
+    .notNull()
+    .references(() => mediaAssets.id, { onDelete: 'restrict' }),
+  frameSeq: integer('frame_seq').notNull().default(0),
+  captureTsMs: doublePrecision('capture_ts_ms').notNull(),
+  resultSnapshotJson: jsonb('result_snapshot_json')
+    .$type<Record<string, unknown>>()
+    .notNull()
+    .default({}),
+  createdByUserId: text('created_by_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'restrict' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});

@@ -28,6 +28,8 @@ import type {
   CreateDatasetVersionRequest,
   CreateEvaluationProtocolRequest,
   CreateExportRequest,
+  CreateLiveSessionRequest,
+  CreateLiveSnapshotRequest,
   CreateMeasurementRequest,
   CreateModelDeploymentRequest,
   CreatePairingSessionRequest,
@@ -55,6 +57,12 @@ import type {
   HealthReadyResponse,
   JobEvent,
   JobEventListResponse,
+  LiveHeartbeatResponse,
+  LiveSession,
+  LiveSessionEventListResponse,
+  LiveSessionListResponse,
+  LiveSessionSnapshotResponse,
+  LiveStreamTicketResponse,
   MeResponse,
   Measurement,
   MeasurementListResponse,
@@ -138,6 +146,7 @@ import type {
   TrustedSigningKey,
   UpdateAnnotationVerificationRequest,
   UpdateAssetPilotMetadataRequest,
+  UpdateLiveSessionConfigRequest,
   UpdateRetentionRequest,
   UpsertAcquisitionGroupRequest,
   UpsertAnnotationDraftRequest,
@@ -1615,6 +1624,124 @@ export async function getAdminDiagnosticsTraces(opts?: {
   const qs = params.toString();
   const res = await requestJson<AdminDiagnosticsTracesResponse>(
     `/api/v1/admin/diagnostics/traces${qs ? `?${qs}` : ''}`
+  );
+  return res.data;
+}
+
+export async function createLiveSession(
+  projectId: string,
+  payload: CreateLiveSessionRequest,
+  idempotencyKey?: string
+): Promise<LiveSession> {
+  const res = await requestJson<LiveSession>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/live-sessions`,
+    {
+      method: 'POST',
+      headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
+      body: JSON.stringify(payload)
+    }
+  );
+  return res.data;
+}
+
+export async function listProjectLiveSessions(projectId: string): Promise<LiveSession[]> {
+  const res = await requestJson<LiveSessionListResponse>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/live-sessions`
+  );
+  return res.data.sessions;
+}
+
+export async function getLiveSession(sessionId: string): Promise<LiveSession> {
+  const res = await requestJson<LiveSession>(
+    `/api/v1/live-sessions/${encodeURIComponent(sessionId)}`
+  );
+  return res.data;
+}
+
+export async function startLiveSession(sessionId: string): Promise<LiveSession> {
+  const res = await requestJson<LiveSession>(
+    `/api/v1/live-sessions/${encodeURIComponent(sessionId)}/start`,
+    { method: 'POST', body: JSON.stringify({}) }
+  );
+  return res.data;
+}
+
+export async function pauseLiveSession(sessionId: string): Promise<LiveSession> {
+  const res = await requestJson<LiveSession>(
+    `/api/v1/live-sessions/${encodeURIComponent(sessionId)}/pause`,
+    { method: 'POST', body: JSON.stringify({}) }
+  );
+  return res.data;
+}
+
+export async function resumeLiveSession(sessionId: string): Promise<LiveSession> {
+  const res = await requestJson<LiveSession>(
+    `/api/v1/live-sessions/${encodeURIComponent(sessionId)}/resume`,
+    { method: 'POST', body: JSON.stringify({}) }
+  );
+  return res.data;
+}
+
+export async function stopLiveSession(sessionId: string): Promise<LiveSession> {
+  const res = await requestJson<LiveSession>(
+    `/api/v1/live-sessions/${encodeURIComponent(sessionId)}/stop`,
+    { method: 'POST', body: JSON.stringify({}) }
+  );
+  return res.data;
+}
+
+export async function sendLiveHeartbeat(sessionId: string): Promise<LiveHeartbeatResponse> {
+  const res = await requestJson<LiveHeartbeatResponse>(
+    `/api/v1/live-sessions/${encodeURIComponent(sessionId)}/heartbeat`,
+    { method: 'POST', body: JSON.stringify({}) }
+  );
+  return res.data;
+}
+
+export async function updateLiveSessionConfig(
+  sessionId: string,
+  payload: UpdateLiveSessionConfigRequest
+): Promise<LiveSession> {
+  const res = await requestJson<LiveSession>(
+    `/api/v1/live-sessions/${encodeURIComponent(sessionId)}/config`,
+    { method: 'PATCH', body: JSON.stringify(payload) }
+  );
+  return res.data;
+}
+
+export async function getLiveSessionSummary(sessionId: string): Promise<Record<string, unknown>> {
+  const res = await requestJson<Record<string, unknown>>(
+    `/api/v1/live-sessions/${encodeURIComponent(sessionId)}/summary`
+  );
+  return res.data;
+}
+
+export async function listLiveSessionEvents(
+  sessionId: string,
+  afterSeq = 0,
+  limit = 100
+): Promise<LiveSessionEventListResponse> {
+  const res = await requestJson<LiveSessionEventListResponse>(
+    `/api/v1/live-sessions/${encodeURIComponent(sessionId)}/events?after_seq=${afterSeq}&limit=${limit}`
+  );
+  return res.data;
+}
+
+export async function issueLiveStreamTicket(sessionId: string): Promise<LiveStreamTicketResponse> {
+  const res = await requestJson<LiveStreamTicketResponse>(
+    `/api/v1/live-sessions/${encodeURIComponent(sessionId)}/stream-token`,
+    { method: 'POST', body: JSON.stringify({}) }
+  );
+  return res.data;
+}
+
+export async function promoteLiveSnapshot(
+  sessionId: string,
+  payload: CreateLiveSnapshotRequest
+): Promise<LiveSessionSnapshotResponse> {
+  const res = await requestJson<LiveSessionSnapshotResponse>(
+    `/api/v1/live-sessions/${encodeURIComponent(sessionId)}/snapshots`,
+    { method: 'POST', body: JSON.stringify(payload) }
   );
   return res.data;
 }

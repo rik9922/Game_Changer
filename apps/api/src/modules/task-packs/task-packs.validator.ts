@@ -420,6 +420,90 @@ export function validateTaskPackManifest(raw: unknown): TaskPackManifest {
     }
   }
 
+  if (obj.live !== undefined) {
+    if (obj.live === null || typeof obj.live !== 'object' || Array.isArray(obj.live)) {
+      throw new TaskPackValidationError(
+        'INVALID_TASK_PACK_MANIFEST',
+        'live block must be a JSON object when supplied'
+      );
+    }
+    const live = obj.live as Record<string, unknown>;
+    if (typeof live.supports_live_input !== 'boolean') {
+      throw new TaskPackValidationError(
+        'INVALID_TASK_PACK_MANIFEST',
+        'live.supports_live_input must be a boolean'
+      );
+    }
+    if (live.supports_live_input === true && execution.adapter === 'opencv_calibration') {
+      throw new TaskPackValidationError(
+        'LIVE_CAPABILITY_UNSUPPORTED',
+        'Multi-view calibration adapter (opencv_calibration) cannot declare supports_live_input=true'
+      );
+    }
+    if (live.cadence !== undefined) {
+      const cadence = live.cadence as Record<string, unknown> | null;
+      if (!cadence || typeof cadence !== 'object' || Array.isArray(cadence)) {
+        throw new TaskPackValidationError(
+          'INVALID_TASK_PACK_MANIFEST',
+          'live.cadence must be a JSON object'
+        );
+      }
+      const minFps = cadence.min_fps;
+      const prefFps = cadence.preferred_fps;
+      const maxFps = cadence.max_fps;
+      if (
+        typeof minFps !== 'number' ||
+        typeof prefFps !== 'number' ||
+        typeof maxFps !== 'number' ||
+        !Number.isInteger(minFps) ||
+        !Number.isInteger(prefFps) ||
+        !Number.isInteger(maxFps) ||
+        minFps < 1 ||
+        prefFps < minFps ||
+        maxFps < prefFps ||
+        maxFps > 30
+      ) {
+        throw new TaskPackValidationError(
+          'INVALID_TASK_PACK_MANIFEST',
+          'live.cadence FPS values must satisfy 1 <= min_fps <= preferred_fps <= max_fps <= 30'
+        );
+      }
+      if (cadence.backpressure_policy !== 'latest_frame_wins') {
+        throw new TaskPackValidationError(
+          'INVALID_TASK_PACK_MANIFEST',
+          "live.cadence.backpressure_policy must equal 'latest_frame_wins'"
+        );
+      }
+    }
+    if (live.runtime !== undefined) {
+      const rt = live.runtime as Record<string, unknown> | null;
+      if (!rt || typeof rt !== 'object' || Array.isArray(rt)) {
+        throw new TaskPackValidationError(
+          'INVALID_TASK_PACK_MANIFEST',
+          'live.runtime must be a JSON object'
+        );
+      }
+      if (
+        typeof rt.max_memory_mb === 'number' &&
+        (rt.max_memory_mb < 64 || rt.max_memory_mb > 2048)
+      ) {
+        throw new TaskPackValidationError(
+          'INVALID_TASK_PACK_MANIFEST',
+          'live.runtime.max_memory_mb must be between 64 and 2048'
+        );
+      }
+    }
+    if (live.calibration !== undefined) {
+      const cal = live.calibration as Record<string, unknown> | null;
+      if (!cal || typeof cal !== 'object' || cal.fallback_coordinate_space !== 'pixel') {
+        throw new TaskPackValidationError(
+          'INVALID_TASK_PACK_MANIFEST',
+          "live.calibration.fallback_coordinate_space must equal 'pixel'"
+        );
+      }
+    }
+  }
+
   return obj as unknown as TaskPackManifest;
 }
 

@@ -2,6 +2,7 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { BrandLockup, Button, StatusPill } from '../components/ui/index.js';
 import { useStudio } from '../studio/StudioContext.js';
+import { ThemeToggle } from '../theme/ThemeContext.js';
 import { MiniWorkspacePreviewArtwork } from './PublicShared.js';
 
 type SetupWorkflowChoice = 'capture' | 'datasets' | 'models';
@@ -76,7 +77,10 @@ export function FirstRunSetupPage() {
           <Link to="/overview" style={{ textDecoration: 'none' }}>
             <BrandLockup size={32} />
           </Link>
-          <StatusPill tone="forest">WORKSPACE SETUP</StatusPill>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <ThemeToggle />
+            <StatusPill tone="forest">WORKSPACE SETUP</StatusPill>
+          </div>
         </div>
       </header>
 

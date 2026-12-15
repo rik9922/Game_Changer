@@ -7,10 +7,36 @@ import {
 } from '@tanstack/react-router';
 import { BrandLockup, LoadingState } from './components/ui/index.js';
 import { MobileCompanionView, PAIRED_DEVICE_STORAGE_KEY } from './devices/MobileCompanionView.js';
+import { LiveAnalysisShellPage } from './live/LiveAnalysisShellPage.js';
+import {
+  LiveSessionDetailPage,
+  LiveSessionSummaryPage,
+  LiveSessionsHistoryPage,
+  LiveSetupPreflightPage,
+  LiveWorkspacePage
+} from './live/LiveAnalysisStudioPage.js';
 import { CreateWorkspacePage } from './public/CreateWorkspacePage.js';
 import { FirstRunSetupPage } from './public/FirstRunSetupPage.js';
 import { PublicLandingPage } from './public/PublicLandingPage.js';
+import {
+  AboutPage,
+  ContactPage,
+  DocsArticlePage,
+  DocsHomePage,
+  IndustriesDirectoryPage,
+  IndustryDetailPage,
+  LegalDocumentPage,
+  LicensingPage,
+  PlatformOverviewPage,
+  ProductFeaturePage,
+  PublicNotFoundPage,
+  PublicStatusPage,
+  PublicTaskPackDetailPage,
+  PublicTaskPacksPage,
+  SecurityOverviewPage
+} from './public/PublicPages.js';
 import { SignInPage } from './public/SignInPage.js';
+import { isPrivateAppPath, isPublicMarketingPath, useDocumentSeo } from './public/seo.js';
 import { useStudio } from './studio/StudioContext.js';
 import {
   AdminDiagnosticsPage,
@@ -43,6 +69,8 @@ function RootComponent() {
   const { user, authLoading, setupStatus } = useStudio();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const searchStr = useRouterState({ select: (s) => s.location.searchStr });
+
+  useDocumentSeo(pathname, Boolean(user));
 
   const pairToken =
     typeof window !== 'undefined' ? new URLSearchParams(searchStr).get('pair') : null;
@@ -81,8 +109,8 @@ function RootComponent() {
     );
   }
 
-  if (pathname === '/landing') {
-    return <PublicLandingPage />;
+  if (isPublicMarketingPath(pathname)) {
+    return <Outlet />;
   }
 
   if (pathname === '/create-workspace') {
@@ -99,7 +127,10 @@ function RootComponent() {
     if (pathname === '/') {
       return <PublicLandingPage />;
     }
-    return <SignInPage />;
+    if (isPrivateAppPath(pathname)) {
+      return <SignInPage />;
+    }
+    return <PublicNotFoundPage />;
   }
 
   if (pathname === '/setup') {
@@ -115,7 +146,7 @@ function RootComponent() {
 
 const rootRoute = createRootRoute({
   component: RootComponent,
-  notFoundComponent: OverviewPage
+  notFoundComponent: PublicNotFoundPage
 });
 
 const indexRoute = createRoute({
@@ -134,6 +165,12 @@ const overviewRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/overview',
   component: OverviewPage
+});
+
+const liveRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/live',
+  component: LiveAnalysisShellPage
 });
 
 const setupRoute = createRoute({
@@ -316,9 +353,143 @@ const settingsNodeRoute = createRoute({
   component: LocalNodeOpsPage
 });
 
+const platformRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/platform',
+  component: PlatformOverviewPage
+});
+
+const productFeatureRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/product/$feature',
+  component: ProductFeaturePage
+});
+
+const industriesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/industries',
+  component: IndustriesDirectoryPage
+});
+
+const industryDetailRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/industries/$slug',
+  component: IndustryDetailPage
+});
+
+const publicTaskPacksRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/task-packs',
+  component: PublicTaskPacksPage
+});
+
+const publicTaskPackDetailRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/task-packs/$packId',
+  component: PublicTaskPackDetailPage
+});
+
+const docsHomeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/docs',
+  component: DocsHomePage
+});
+
+const docsArticleRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/docs/$slug',
+  component: DocsArticlePage
+});
+
+const securityOverviewRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/security',
+  component: SecurityOverviewPage
+});
+
+const licensingRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/licensing',
+  component: LicensingPage
+});
+
+const aboutRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/about',
+  component: AboutPage
+});
+
+const contactRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/contact',
+  component: ContactPage
+});
+
+const legalDocumentRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/legal/$topic',
+  component: LegalDocumentPage
+});
+
+const publicStatusRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/status',
+  component: PublicStatusPage
+});
+
+const liveSetupRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/live/setup',
+  component: LiveSetupPreflightPage
+});
+
+const liveSessionRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/live/session/$sessionId',
+  component: LiveWorkspacePage
+});
+
+const liveSessionSummaryRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/live/session/$sessionId/summary',
+  component: LiveSessionSummaryPage
+});
+
+const liveSessionsHistoryRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/live/sessions',
+  component: LiveSessionsHistoryPage
+});
+
+const liveSessionDetailRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/live/sessions/$sessionId',
+  component: LiveSessionDetailPage
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   landingRoute,
+  platformRoute,
+  productFeatureRoute,
+  industriesRoute,
+  industryDetailRoute,
+  publicTaskPacksRoute,
+  publicTaskPackDetailRoute,
+  docsHomeRoute,
+  docsArticleRoute,
+  securityOverviewRoute,
+  licensingRoute,
+  aboutRoute,
+  contactRoute,
+  legalDocumentRoute,
+  publicStatusRoute,
+  liveRoute,
+  liveSetupRoute,
+  liveSessionRoute,
+  liveSessionSummaryRoute,
+  liveSessionsHistoryRoute,
+  liveSessionDetailRoute,
   overviewRoute,
   setupRoute,
   loginRoute,

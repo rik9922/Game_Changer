@@ -31,6 +31,8 @@ import {
   CreateCalibrationProfileRequestSchema,
   CreateCaptureSessionRequestSchema,
   CreateExportRequestSchema,
+  CreateLiveSessionRequestSchema,
+  CreateLiveSnapshotRequestSchema,
   CreateMeasurementRequestSchema,
   CreateModelDeploymentRequestSchema,
   CreatePairingSessionRequestSchema,
@@ -58,6 +60,17 @@ import {
   HealthLiveResponseSchema,
   HealthReadyResponseSchema,
   JobEventListResponseSchema,
+  LiveFrameAckSchema,
+  LiveFrameHeaderV1Schema,
+  LiveHeartbeatResponseSchema,
+  LiveResultEnvelopeV1Schema,
+  LiveSessionEventListResponseSchema,
+  LiveSessionListResponseSchema,
+  LiveSessionSchema,
+  LiveSessionSnapshotResponseSchema,
+  LiveSessionStateSchema,
+  LiveSessionSummaryV1Schema,
+  LiveStreamTicketResponseSchema,
   LoginRequestSchema,
   MeasurementCoordinateSystemSchema,
   MeasurementListResponseSchema,
@@ -116,6 +129,7 @@ import {
   TrainingRunSchema,
   TransferProgressEventSchema,
   UpdateAssetPilotMetadataRequestSchema,
+  UpdateLiveSessionConfigRequestSchema,
   UpdateRetentionRequestSchema,
   UpdateTaskPackStatusRequestSchema,
   UpdateWorkspaceMemberRoleRequestSchema,
@@ -2106,6 +2120,341 @@ describe('api-contracts TypeBox schemas', () => {
           }
         },
         notes: ['Synthetic debug only']
+      })
+    ).toBe(true);
+  });
+
+  it('validates P49 live TaskPack capability extension, binary frame header, and result envelope contracts', () => {
+    expect(Value.Check(LiveSessionStateSchema, 'running')).toBe(true);
+    expect(Value.Check(LiveSessionStateSchema, 'bogus_state')).toBe(false);
+
+    expect(
+      Value.Check(TaskPackManifestSchema, {
+        manifest_version: '1',
+        id: 'particle-inspection',
+        version: '0.1.0',
+        display_name: 'Particle Inspection',
+        domain: 'materials',
+        intended_use: ['Granular bench inspection'],
+        non_goals: ['Chemical assay'],
+        inputs: { media: ['image/jpeg'], min_images: 1, max_images: 10 },
+        parameters_schema: { type: 'object' },
+        result_schema: { type: 'object' },
+        execution: {
+          adapter: 'opencv_particle_watershed',
+          max_runtime_seconds: 180,
+          max_memory_mb: 2048,
+          cancellation_supported: true
+        },
+        requirements: {
+          calibration: 'optional_for_planar_mm',
+          network: false,
+          min_platform_version: '0.1.0'
+        },
+        licence: { pack: 'MIT' },
+        limitations: ['2D surface only'],
+        live: {
+          supports_live_input: true,
+          live_mode: 'stationary_bench',
+          cadence: {
+            min_fps: 1,
+            preferred_fps: 5,
+            max_fps: 10,
+            backpressure_policy: 'latest_frame_wins'
+          },
+          calibration: {
+            require_for_physical_units: true,
+            fallback_coordinate_space: 'pixel'
+          }
+        }
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(LiveFrameHeaderV1Schema, {
+        schema_version: 'live.frame.v1',
+        session_id: 'lsn_1',
+        stream_id: 'str_1',
+        seq: 1,
+        capture_ts_ms: 1765809600123,
+        monotonic_ms: 100,
+        device_id: null,
+        camera_label: 'FaceTime HD Camera',
+        width: 640,
+        height: 480,
+        rotation_deg: 0,
+        mime_type: 'image/jpeg',
+        task_pack_id: 'particle-inspection',
+        task_pack_version: '0.1.0',
+        calibration_profile_id: null
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(LiveResultEnvelopeV1Schema, {
+        schema_version: 'live.result.v1',
+        session_id: 'lsn_1',
+        event_seq: 1,
+        frame_seq: 1,
+        capture_ts_ms: 1765809600123,
+        completed_ts_ms: 1765809600168,
+        task_pack_id: 'particle-inspection',
+        task_pack_version: '0.1.0',
+        model_version: 'opencv-particle-watershed-baseline@0.1.0',
+        coordinate_space: 'pixel',
+        calibration_profile_id: null,
+        evidence_taxonomy: 'model_derived',
+        quality_flags: [],
+        abstained: false,
+        abstention_reasons: [],
+        current_frame: { detection_count: 0, detections: [] },
+        session_aggregate: {
+          active_tracks: 0,
+          unique_session_count: 0,
+          counting_semantics: 'stationary_bench',
+          repeated_observations: 1
+        },
+        timings_ms: {
+          decode: 0,
+          preprocess: 0,
+          inference: 12.3,
+          postprocess: 0.4,
+          worker_total: 12.7
+        }
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(LiveFrameAckSchema, {
+        type: 'frame_ack',
+        seq: 1,
+        accepted: true,
+        dropped_superseded: 0,
+        worker_queue_depth: 1,
+        server_rx_ms: 1765809600129
+      })
+    ).toBe(true);
+
+    // P50 expanded tracking metrics inside live.result.v1 and live.session_summary.v1
+    expect(
+      Value.Check(LiveResultEnvelopeV1Schema, {
+        schema_version: 'live.result.v1',
+        session_id: 'lsn_p50_1',
+        event_seq: 5,
+        frame_seq: 5,
+        capture_ts_ms: 1765809600500,
+        completed_ts_ms: 1765809600518,
+        task_pack_id: 'particle-inspection',
+        task_pack_version: '0.1.0',
+        model_version: 'opencv-particle-watershed-baseline@0.1.0',
+        coordinate_space: 'pixel',
+        calibration_profile_id: null,
+        evidence_taxonomy: 'model_derived',
+        quality_flags: [],
+        abstained: false,
+        abstention_reasons: [],
+        current_frame: { detection_count: 2, detections: [] },
+        session_aggregate: {
+          active_tracks: 2,
+          tentative_tracks: 0,
+          lost_tracks: 0,
+          expired_tracks: 0,
+          unique_session_count: 2,
+          total_confirmed_tracks: 2,
+          counting_semantics: 'stationary_bench',
+          repeated_observations: 6,
+          tracking_degraded: false,
+          degradation_reasons: [],
+          rolling_inference_fps: 10.0,
+          latency_p50_ms: 14.2,
+          latency_p95_ms: 18.0,
+          drop_ratio: 0.0,
+          class_counts: { granular_particle: 2 }
+        },
+        timings_ms: {
+          decode: 0,
+          preprocess: 0,
+          inference: 13.0,
+          postprocess: 0.8,
+          worker_total: 13.8
+        }
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(LiveSessionSummaryV1Schema, {
+        schema_version: 'live.session_summary.v1',
+        session_id: 'lsn_p50_1',
+        task_pack_id: 'particle-inspection',
+        task_pack_version: '0.1.0',
+        model_version: 'opencv-particle-watershed-baseline@0.1.0',
+        counting_semantics: 'stationary_bench',
+        coordinate_space: 'pixel',
+        frames_processed: 30,
+        frames_abstained: 0,
+        frames_dropped_superseded: 2,
+        drop_ratio: 0.0625,
+        unique_session_count: 10,
+        total_confirmed_tracks: 10,
+        active_tracks: 10,
+        expired_tracks: 0,
+        repeated_observations: 280,
+        latency_p50_ms: 14.2,
+        latency_p95_ms: 19.5,
+        postprocess_p95_ms: 1.2,
+        rolling_inference_fps: 10.0,
+        tracking_degraded_frames: 0,
+        milestone_events_count: 0
+      })
+    ).toBe(true);
+  });
+
+  it('validates P51 Live Control Plane REST, snapshot, ticket, and event contracts', () => {
+    expect(
+      Value.Check(CreateLiveSessionRequestSchema, {
+        task_pack_id: 'particle-inspection',
+        calibration_profile_id: 'cal_1',
+        source_label: 'Workstation USB Cam',
+        processing_location: 'local_worker_python',
+        config: { target_fps: 10, counting_semantics: 'stationary_bench' }
+      })
+    ).toBe(true);
+    expect(
+      Value.Check(CreateLiveSessionRequestSchema, {
+        task_pack_id: 'particle-inspection',
+        unknown_field: 'disallowed'
+      })
+    ).toBe(false);
+
+    expect(
+      Value.Check(UpdateLiveSessionConfigRequestSchema, {
+        target_fps: 5,
+        counting_semantics: 'flow_counting',
+        parameters: { min_particle_area_px: 20 }
+      })
+    ).toBe(true);
+    expect(
+      Value.Check(UpdateLiveSessionConfigRequestSchema, {
+        task_pack_version: '9.9.9'
+      })
+    ).toBe(false);
+
+    const sampleSession = {
+      id: 'lsn_1',
+      workspace_id: 'ws_1',
+      project_id: 'prj_1',
+      device_id: null,
+      created_by_user_id: 'usr_1',
+      task_pack_id: 'particle-inspection',
+      task_pack_version: '0.1.0',
+      task_pack_manifest_hash: 'a'.repeat(64),
+      model_deployment_id: null,
+      calibration_profile_id: null,
+      processing_location: 'local_worker_python',
+      status: 'ready',
+      source_label: 'Workstation Camera',
+      config: { target_fps: 5 },
+      summary: {},
+      last_event_seq: 1,
+      started_at: null,
+      ended_at: null,
+      last_heartbeat_at: null,
+      created_at: '2026-12-15T16:00:00.000Z',
+      updated_at: '2026-12-15T16:00:00.000Z'
+    };
+    expect(Value.Check(LiveSessionSchema, sampleSession)).toBe(true);
+    expect(Value.Check(LiveSessionListResponseSchema, { sessions: [sampleSession] })).toBe(true);
+
+    expect(
+      Value.Check(LiveSessionEventListResponseSchema, {
+        events: [
+          {
+            id: 'levt_1',
+            session_id: 'lsn_1',
+            event_seq: 1,
+            event_type: 'session.state',
+            severity: 'info',
+            payload: { status: 'ready' },
+            occurred_at: '2026-12-15T16:00:00.000Z'
+          }
+        ],
+        next_after_seq: 1
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(CreateLiveSnapshotRequestSchema, {
+        mime_type: 'image/png',
+        image_base64: 'iVBORw0KGgoAAAANSUhEUg==',
+        frame_seq: 4,
+        capture_ts_ms: 1765809600400,
+        result_snapshot: { active_tracks: 2 }
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(LiveStreamTicketResponseSchema, {
+        session_id: 'lsn_1',
+        stream_token: 'tkt_abc',
+        expires_at: '2026-12-15T16:01:00.000Z',
+        expires_in_seconds: 60
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(LiveHeartbeatResponseSchema, {
+        session_id: 'lsn_1',
+        status: 'running',
+        last_heartbeat_at: '2026-12-15T16:00:30.000Z',
+        lease_expires_at: '2026-12-15T16:01:05.000Z'
+      })
+    ).toBe(true);
+
+    expect(
+      Value.Check(LiveSessionSnapshotResponseSchema, {
+        snapshot: {
+          id: 'lsnp_1',
+          session_id: 'lsn_1',
+          media_asset_id: 'ast_1',
+          frame_seq: 4,
+          capture_ts_ms: 1765809600400,
+          result_snapshot: {},
+          created_by_user_id: 'usr_1',
+          created_at: '2026-12-15T16:00:30.000Z'
+        },
+        asset: {
+          id: 'ast_1',
+          workspace_id: 'ws_1',
+          project_id: 'prj_1',
+          capture_session_id: null,
+          parent_asset_id: null,
+          asset_kind: 'image',
+          original_filename: 'live_snap_1.png',
+          mime_type: 'image/png',
+          byte_size: 128,
+          sha256: 'b'.repeat(64),
+          width: 64,
+          height: 64,
+          duration_ms: null,
+          captured_at: null,
+          ingested_at: '2026-12-15T16:00:30.000Z',
+          state: 'ready',
+          verification_status: 'verified',
+          retention_mode: 'standard',
+          retention_expires_at: null,
+          verified_probed_at: '2026-12-15T16:00:30.000Z',
+          probed_metadata: { width: 64, height: 64 },
+          client_declared_metadata: {},
+          verification_error_code: null,
+          verification_error_message: null,
+          soft_deleted_at: null,
+          purge_eligible_at: null,
+          purged_at: null,
+          purge_exception_reason: null,
+          integrity_anomaly_code: null,
+          metadata: {}
+        },
+        duplicate: false
       })
     ).toBe(true);
   });

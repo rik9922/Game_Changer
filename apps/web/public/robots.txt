@@ -1,0 +1,30 @@
+User-agent: *
+Allow: /$
+Allow: /landing
+Allow: /platform
+Allow: /product/
+Allow: /industries
+Allow: /task-packs
+Allow: /docs
+Allow: /security
+Allow: /licensing
+Allow: /about
+Allow: /contact
+Allow: /legal/
+Allow: /status
+
+Disallow: /overview
+Disallow: /live
+Disallow: /projects
+Disallow: /capture
+Disallow: /devices
+Disallow: /reports
+Disallow: /settings
+Disallow: /admin
+Disallow: /pair
+Disallow: /setup
+Disallow: /login
+Disallow: /create-workspace
+Disallow: /api/
+
+Sitemap: /sitemap.xml

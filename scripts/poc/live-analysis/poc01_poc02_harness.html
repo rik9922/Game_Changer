@@ -1,0 +1,423 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>CIP Live Analysis POC-01 / POC-02 / POC-03 Harness</title>
+  </head>
+  <body>
+    <h1>Live Analysis Browser POC Harness</h1>
+    <video id="preview" autoplay muted playsinline width="640" height="480"></video>
+    <pre id="status">idle</pre>
+    <script>
+      function percentile(values, p) {
+        if (!values.length) return 0;
+        const sorted = [...values].sort((a, b) => a - b);
+        const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
+        return Number(sorted[idx].toFixed(2));
+      }
+
+      function statsSummary(values) {
+        if (!values.length) return { count: 0, mean: 0, p50: 0, p95: 0, min: 0, max: 0 };
+        const sum = values.reduce((a, b) => a + b, 0);
+        return {
+          count: values.length,
+          mean: Number((sum / values.length).toFixed(2)),
+          p50: percentile(values, 50),
+          p95: percentile(values, 95),
+          min: Number(Math.min(...values).toFixed(2)),
+          max: Number(Math.max(...values).toFixed(2))
+        };
+      }
+
+      function readHeapMb() {
+        const mem = performance && performance.memory;
+        return mem ? Number((mem.usedJSHeapSize / (1024 * 1024)).toFixed(2)) : null;
+      }
+
+      async function runPoc01() {
+        const video = document.getElementById('preview');
+        const tStart = performance.now();
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } }
+        });
+        const acquireMs = Number((performance.now() - tStart).toFixed(2));
+        video.srcObject = stream;
+        await video.play();
+
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const videoDevices = devices.filter((d) => d.kind === 'videoinput');
+        const track = stream.getVideoTracks()[0];
+        const trackSettings = track.getSettings ? track.getSettings() : {};
+        const trackCaps = track.getCapabilities ? track.getCapabilities() : {};
+        const hasRvfc = typeof video.requestVideoFrameCallback === 'function';
+
+        const deltasMs = [];
+        let lastMediaTime = null;
+        let frameCount = 0;
+
+        await new Promise((resolve) => {
+          const deadline = performance.now() + 2000;
+          function step(_now, metadata) {
+            frameCount += 1;
+            if (metadata && typeof metadata.mediaTime === 'number') {
+              if (lastMediaTime !== null) {
+                deltasMs.push((metadata.mediaTime - lastMediaTime) * 1000);
+              }
+              lastMediaTime = metadata.mediaTime;
+            }
+            if (performance.now() >= deadline) {
+              resolve();
+              return;
+            }
+            if (hasRvfc) {
+              video.requestVideoFrameCallback(step);
+            } else {
+              requestAnimationFrame((ts) => step(ts, { mediaTime: ts / 1000 }));
+            }
+          }
+          if (hasRvfc) {
+            video.requestVideoFrameCallback(step);
+          } else {
+            requestAnimationFrame((ts) => step(ts, { mediaTime: ts / 1000 }));
+          }
+        });
+
+        const previewFps = Number((frameCount / 2.0).toFixed(2));
+
+        // Camera restart / switch simulation
+        const tRestartStart = performance.now();
+        for (const t of stream.getTracks()) t.stop();
+        const endedAfterFirstStop = stream.getTracks().every((t) => t.readyState === 'ended');
+
+        const stream2 = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: { width: { ideal: 640 }, height: { ideal: 480 } }
+        });
+        video.srcObject = stream2;
+        await video.play();
+        const restartMs = Number((performance.now() - tRestartStart).toFixed(2));
+        const settings2 = stream2.getVideoTracks()[0].getSettings ? stream2.getVideoTracks()[0].getSettings() : {};
+        for (const t of stream2.getTracks()) t.stop();
+        video.srcObject = null;
+        const endedAfterSecondStop = stream2.getTracks().every((t) => t.readyState === 'ended');
+
+        return {
+          getUserMediaStartupMs: acquireMs,
+          videoInputCount: videoDevices.length,
+          hasRequestVideoFrameCallback: hasRvfc,
+          hasMediaStreamTrackProcessor: typeof window.MediaStreamTrackProcessor === 'function',
+          hasVideoFrame: typeof window.VideoFrame === 'function',
+          hasOffscreenCanvas: typeof window.OffscreenCanvas === 'function',
+          initialTrackSettings: {
+            width: trackSettings.width ?? null,
+            height: trackSettings.height ?? null,
+            frameRate: trackSettings.frameRate ?? null
+          },
+          restartedTrackSettings: {
+            width: settings2.width ?? null,
+            height: settings2.height ?? null,
+            frameRate: settings2.frameRate ?? null
+          },
+          capabilitiesExposed: Object.keys(trackCaps).length > 0,
+          previewFramesIn2s: frameCount,
+          measuredPreviewFps: previewFps,
+          rvfcInterFrameDeltaMs: statsSummary(deltasMs),
+          restartSwitchMs: restartMs,
+          cleanTeardownVerified: endedAfterFirstStop && endedAfterSecondStop
+        };
+      }
+
+      async function runBoundedScheduleScenario(simulatedInferenceMs, durationMs) {
+        const video = document.getElementById('preview');
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } }
+        });
+        video.srcObject = stream;
+        await video.play();
+
+        const workerCode = `
+          self.onmessage = (ev) => {
+            const { seq, capturedAt, delayMs, bitmap } = ev.data;
+            if (bitmap && typeof bitmap.close === 'function') {
+              bitmap.close();
+            }
+            const t0 = performance.now();
+            setTimeout(() => {
+              self.postMessage({
+                seq,
+                capturedAt,
+                completedAt: performance.now(),
+                workerMs: Number((performance.now() - t0).toFixed(2))
+              });
+            }, delayMs);
+          };
+        `;
+        const workerUrl = URL.createObjectURL(new Blob([workerCode], { type: 'application/javascript' }));
+        const worker = new Worker(workerUrl);
+
+        const heapStartMb = readHeapMb();
+        let previewFrames = 0;
+        let framesScheduled = 0;
+        let framesProcessed = 0;
+        let droppedSuperseded = 0;
+        let pendingSlot = null; // Latest-frame-wins bounded slot (maxQueue = 1)
+        let inFlight = false; // maxInFlight = 1
+        let maxQueueDepth = 0;
+        let maxInFlight = 0;
+        let seqCounter = 0;
+        const e2eAgesMs = [];
+        const previewDeltasMs = [];
+        let lastPreviewTs = null;
+        let active = true;
+
+        function pump() {
+          if (!active || inFlight || !pendingSlot) return;
+          const next = pendingSlot;
+          pendingSlot = null;
+          inFlight = true;
+          maxInFlight = Math.max(maxInFlight, 1);
+          framesScheduled += 1;
+          worker.postMessage(
+            {
+              seq: next.seq,
+              capturedAt: next.capturedAt,
+              delayMs: simulatedInferenceMs,
+              bitmap: next.bitmap
+            },
+            [next.bitmap]
+          );
+        }
+
+        worker.onmessage = (ev) => {
+          const msg = ev.data;
+          inFlight = false;
+          framesProcessed += 1;
+          e2eAgesMs.push(performance.now() - msg.capturedAt);
+          if (active) pump();
+        };
+
+        await new Promise((resolve) => {
+          const tEnd = performance.now() + durationMs;
+          const hasRvfc = typeof video.requestVideoFrameCallback === 'function';
+
+          function onFrame(now) {
+            if (!active) return;
+            previewFrames += 1;
+            if (lastPreviewTs !== null) {
+              previewDeltasMs.push(now - lastPreviewTs);
+            }
+            lastPreviewTs = now;
+
+            if (now >= tEnd) {
+              active = false;
+              resolve();
+              return;
+            }
+
+            const capturedAt = performance.now();
+            const seq = ++seqCounter;
+            createImageBitmap(video)
+              .then((bitmap) => {
+                if (!active) {
+                  bitmap.close();
+                  return;
+                }
+                if (inFlight && pendingSlot !== null) {
+                  // Replace stale waiting frame (latest-frame-wins bounded policy)
+                  pendingSlot.bitmap.close();
+                  droppedSuperseded += 1;
+                } else if (inFlight && pendingSlot === null) {
+                  // Accepted into single waiting slot
+                }
+                pendingSlot = { seq, capturedAt, bitmap };
+                maxQueueDepth = Math.max(maxQueueDepth, 1);
+                pump();
+              })
+              .catch(() => {});
+
+            if (hasRvfc) {
+              video.requestVideoFrameCallback(onFrame);
+            } else {
+              requestAnimationFrame(onFrame);
+            }
+          }
+
+          if (hasRvfc) {
+            video.requestVideoFrameCallback(onFrame);
+          } else {
+            requestAnimationFrame(onFrame);
+          }
+        });
+
+        // Allow in-flight completion flush
+        await new Promise((r) => setTimeout(r, simulatedInferenceMs + 60));
+        if (pendingSlot) {
+          pendingSlot.bitmap.close();
+          pendingSlot = null;
+        }
+        worker.terminate();
+        URL.revokeObjectURL(workerUrl);
+        for (const t of stream.getTracks()) t.stop();
+        video.srcObject = null;
+        const heapEndMb = readHeapMb();
+
+        const sec = durationMs / 1000;
+        return {
+          simulatedInferenceMs,
+          durationMs,
+          previewFrames,
+          measuredPreviewFps: Number((previewFrames / sec).toFixed(2)),
+          previewFrameDeltaMs: statsSummary(previewDeltasMs),
+          framesScheduled,
+          framesProcessed,
+          measuredInferenceFps: Number((framesProcessed / sec).toFixed(2)),
+          droppedSuperseded,
+          maxQueueDepthObserved: maxQueueDepth,
+          maxInFlightObserved: maxInFlight,
+          resultAgeEndToEndMs: statsSummary(e2eAgesMs),
+          heapStartMb,
+          heapEndMb,
+          heapDeltaMb: heapStartMb !== null && heapEndMb !== null ? Number((heapEndMb - heapStartMb).toFixed(2)) : null
+        };
+      }
+
+      async function runPoc03() {
+        const hasGpu = 'gpu' in navigator;
+        let gpuAdapterInfo = null;
+        let gpuError = null;
+        if (hasGpu && navigator.gpu && typeof navigator.gpu.requestAdapter === 'function') {
+          try {
+            const adapter = await navigator.gpu.requestAdapter();
+            if (adapter) {
+              gpuAdapterInfo = {
+                available: true,
+                isFallbackAdapter: Boolean(adapter.isFallbackAdapter),
+                featuresCount: adapter.features ? adapter.features.size : 0
+              };
+            } else {
+              gpuAdapterInfo = { available: false, reason: 'requestAdapter returned null' };
+            }
+          } catch (err) {
+            gpuError = String(err);
+          }
+        }
+
+        // Minimal WASM SIMD v128 module check (v128.const + i32x4.add not needed; valid v128 param type 0x7b func)
+        let wasmSupported = typeof WebAssembly === 'object';
+        let wasmSimdSupported = false;
+        if (wasmSupported) {
+          // Valid minimal WASM module returning constant 42 + testing v128 opcode via WebAssembly.validate
+          const basicWasm = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
+          wasmSupported = WebAssembly.validate(basicWasm);
+          // Module with type (v128) -> v128 and identity function
+          const simdModule = new Uint8Array([
+            0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+            0x01, 0x06, 0x01, 0x60, 0x01, 0x7b, 0x01, 0x7b,
+            0x03, 0x02, 0x01, 0x00,
+            0x0a, 0x06, 0x01, 0x04, 0x00, 0x20, 0x00, 0x0b
+          ]);
+          wasmSimdSupported = WebAssembly.validate(simdModule);
+        }
+
+        // Worker compute probe: 640x480 OffscreenCanvas pixel quality + lightweight 3x3 convolution pass (30 frames)
+        const workerCode = `
+          self.onmessage = () => {
+            const w = 640;
+            const h = 480;
+            const hasOffscreen = typeof OffscreenCanvas === 'function';
+            const canvas = hasOffscreen ? new OffscreenCanvas(w, h) : null;
+            const ctx = canvas ? canvas.getContext('2d', { willReadFrequently: true }) : null;
+            const data = new Uint8ClampedArray(w * h * 4);
+            for (let i = 0; i < data.length; i += 4) {
+              data[i] = (i >> 2) & 255;
+              data[i + 1] = ((i >> 2) * 3) & 255;
+              data[i + 2] = 128;
+              data[i + 3] = 255;
+            }
+            const imgData = ctx ? new ImageData(data, w, h) : null;
+            const gray = new Float32Array(w * h);
+            const times = [];
+            for (let iter = 0; iter < 30; iter += 1) {
+              const t0 = performance.now();
+              let src = data;
+              if (ctx && imgData) {
+                ctx.putImageData(imgData, 0, 0);
+                src = ctx.getImageData(0, 0, w, h).data;
+              }
+              let lumSum = 0;
+              for (let p = 0, q = 0; p < src.length; p += 4, q += 1) {
+                const l = 0.299 * src[p] + 0.587 * src[p + 1] + 0.114 * src[p + 2];
+                gray[q] = l;
+                lumSum += l;
+              }
+              // Strided Laplacian variance + 64x64 bilinear downsample simulation
+              let lapSum = 0;
+              let lapSq = 0;
+              let lapCount = 0;
+              for (let y = 2; y < h - 2; y += 2) {
+                const row = y * w;
+                for (let x = 2; x < w - 2; x += 2) {
+                  const idx = row + x;
+                  const lap = gray[idx - 1] + gray[idx + 1] + gray[idx - w] + gray[idx + w] - 4 * gray[idx];
+                  lapSum += lap;
+                  lapSq += lap * lap;
+                  lapCount += 1;
+                }
+              }
+              const meanLum = lumSum / (w * h);
+              const meanLap = lapSum / lapCount;
+              const lapVar = lapSq / lapCount - meanLap * meanLap;
+              // Prevent DCE
+              if (meanLum < -1 || lapVar < -1) throw new Error('impossible');
+              times.push(performance.now() - t0);
+            }
+            self.postMessage({ hasOffscreen, times });
+          };
+        `;
+        const url = URL.createObjectURL(new Blob([workerCode], { type: 'application/javascript' }));
+        const worker = new Worker(url);
+        const workerProbe = await new Promise((resolve) => {
+          worker.onmessage = (e) => resolve(e.data);
+          worker.postMessage('run');
+        });
+        worker.terminate();
+        URL.revokeObjectURL(url);
+
+        return {
+          userAgent: navigator.userAgent,
+          hardwareConcurrency: navigator.hardwareConcurrency || null,
+          crossOriginIsolated: Boolean(window.crossOriginIsolated),
+          sharedArrayBufferAvailable: typeof window.SharedArrayBuffer === 'function',
+          webGpuApiPresent: hasGpu,
+          webGpuAdapter: gpuAdapterInfo,
+          webGpuError: gpuError,
+          wasmSupported,
+          wasmSimdSupported,
+          workerOffscreenCanvasSupported: workerProbe.hasOffscreen,
+          workerQualityPreprocess640x480Ms: statsSummary(workerProbe.times)
+        };
+      }
+
+      window.runAllBrowserPocs = async function runAllBrowserPocs() {
+        const statusEl = document.getElementById('status');
+        statusEl.textContent = 'running';
+        const poc01 = await runPoc01();
+        const poc02Fast = await runBoundedScheduleScenario(150, 3500);
+        const poc02Slow = await runBoundedScheduleScenario(350, 3500);
+        const poc03 = await runPoc03();
+        const out = {
+          poc01,
+          poc02: {
+            worker150ms: poc02Fast,
+            worker350ms: poc02Slow
+          },
+          poc03
+        };
+        statusEl.textContent = JSON.stringify(out, null, 2);
+        return out;
+      };
+    </script>
+  </body>
+</html>

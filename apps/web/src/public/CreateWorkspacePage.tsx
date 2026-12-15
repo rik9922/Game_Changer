@@ -3,6 +3,7 @@ import { type FormEvent, useState } from 'react';
 import { BrandLockup, Button, ErrorAlert, StatusPill, TextField } from '../components/ui/index.js';
 import { ApiClientError } from '../lib/api.js';
 import { getStudioErrorMessage, useStudio } from '../studio/StudioContext.js';
+import { ThemeToggle } from '../theme/ThemeContext.js';
 import {
   InlineAuthPasswordField,
   type LegalDocTopic,
@@ -106,7 +107,8 @@ export function CreateWorkspacePage() {
           <Link to={user ? '/overview' : '/landing'} style={{ textDecoration: 'none' }}>
             <BrandLockup size={32} />
           </Link>
-          <div className="small muted">
+          <div className="small muted" style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+            <ThemeToggle />
             {user ? (
               <Link to="/overview" className="cip-text-link-bold">
                 Return to Studio
@@ -245,21 +247,13 @@ export function CreateWorkspacePage() {
 
                 <div className="cip-legal-links" style={{ marginTop: 12 }}>
                   <span>By continuing, you agree to the</span>
-                  <button
-                    type="button"
-                    className="cip-text-link"
-                    onClick={() => setModalTopic('terms')}
-                  >
+                  <Link to="/legal/$topic" params={{ topic: 'terms' }} className="cip-text-link">
                     Terms
-                  </button>
+                  </Link>
                   <span>and</span>
-                  <button
-                    type="button"
-                    className="cip-text-link"
-                    onClick={() => setModalTopic('privacy')}
-                  >
+                  <Link to="/legal/$topic" params={{ topic: 'privacy' }} className="cip-text-link">
                     Privacy Policy
-                  </button>
+                  </Link>
                   <span>.</span>
                 </div>
               </form>

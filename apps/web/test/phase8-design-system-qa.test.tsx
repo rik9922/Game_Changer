@@ -86,6 +86,7 @@ describe('Phase 8 Complete Visual, Route & Token Consistency QA', () => {
     const expectedRoutes = [
       "path: '/'",
       "path: '/landing'",
+      "path: '/live'",
       "path: '/login'",
       "path: '/create-workspace'",
       "path: '/setup'",
@@ -120,7 +121,7 @@ describe('Phase 8 Complete Visual, Route & Token Consistency QA', () => {
     const manifest = JSON.parse(
       fs.readFileSync(path.resolve(srcDir, '../public/manifest.webmanifest'), 'utf8')
     ) as { theme_color?: string; background_color?: string };
-    expect(manifest.theme_color).toBe('#21483C');
-    expect(manifest.background_color).toBe('#F3F4EF');
+    expect(manifest.theme_color).toBe('#0B1B33');
+    expect(manifest.background_color).toBe('#F2F6FC');
   });
 });

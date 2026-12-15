@@ -2,6 +2,7 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import { type FormEvent, useState } from 'react';
 import { BrandMark, Button, ErrorAlert, TextField } from '../components/ui/index.js';
 import { useStudio } from '../studio/StudioContext.js';
+import { ThemeToggle } from '../theme/ThemeContext.js';
 import {
   AuthSamplePreviewCard,
   InlineAuthPasswordField,
@@ -69,10 +70,19 @@ export function SignInPage() {
 
       <main className="cip-auth-right">
         <div className="cip-auth-form-wrap">
-          <div style={{ marginBottom: 24 }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              marginBottom: 24
+            }}
+          >
             <Link to="/landing" className="cip-text-link small">
               ← Back to platform overview
             </Link>
+            <ThemeToggle />
           </div>
 
           <h1 className="cip-auth-heading">Welcome back</h1>
@@ -155,21 +165,17 @@ export function SignInPage() {
           </p>
 
           <footer className="cip-legal-links" style={{ marginTop: 40 }}>
-            <button type="button" className="cip-text-link" onClick={() => setModalTopic('terms')}>
+            <Link to="/legal/$topic" params={{ topic: 'terms' }} className="cip-text-link">
               Terms
-            </button>
+            </Link>
             <span aria-hidden="true">·</span>
-            <button
-              type="button"
-              className="cip-text-link"
-              onClick={() => setModalTopic('privacy')}
-            >
+            <Link to="/legal/$topic" params={{ topic: 'privacy' }} className="cip-text-link">
               Privacy
-            </button>
+            </Link>
             <span aria-hidden="true">·</span>
-            <button type="button" className="cip-text-link" onClick={() => setModalTopic('help')}>
-              Help
-            </button>
+            <Link to="/docs" className="cip-text-link">
+              Help &amp; Docs
+            </Link>
           </footer>
         </div>
       </main>

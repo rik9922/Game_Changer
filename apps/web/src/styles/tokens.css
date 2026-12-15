@@ -1,75 +1,75 @@
-/* Camera Intelligence Platform — Design System Tokens
- * Source: Camera_Intelligence_Platform_—_Product_Design_System.fig (00 — Foundations, 0:2 & 2:43)
+/* Camera Intelligence Platform — Dual-Theme Semantic Design Tokens (v2.0, WCAG 2.1 AA)
+ * Source: docs/design/cip-redesign-v2/tokens/tokens.css + P45 backward-compatible alias layer.
  */
-:root {
-  /* Ink / Text */
-  --cip-ink-900: #1e2a25;
-  --cip-ink-700: #42514a;
-  --cip-ink-600: #68766f;
-  --cip-ink-500: #738078;
-  --cip-ink-400: #8b9690;
-  --cip-ink-100: #d5e2d9;
+:root,
+[data-theme="light"] {
+  /* Semantic Surface & Canvas */
+  --cip-bg-canvas: #f2f6fc;
+  --cip-bg-canvas-alt: #eaf1fa;
+  --cip-bg-ambient-tint: #eae6ff;
+  --cip-surface: #ffffff;
+  --cip-surface-soft: #f8fafe;
+  --cip-surface-elevated: #ffffff;
+  --cip-surface-glass: rgba(255, 255, 255, 0.78);
 
-  /* Forest Brand */
-  --cip-brand-900: #16372d;
-  --cip-brand-800: #19382f;
-  --cip-brand-700: #21483c;
-  --cip-brand-300: #b8c8b8;
-  --cip-sage-300: #b8c8b8;
-  --cip-brand-100: #e6eee7;
-  --cip-pale-green: #e7eee7;
+  /* Semantic Borders */
+  --cip-border-default: #dce5f0;
+  --cip-border-subtle: #e8eef7;
+  --cip-border-strong: #b6c6db;
 
-  /* Dark Forest Surface Accents (Hero banners, Sign-in aside, Local node cards) */
-  --cip-dark-card: #294f43;
-  --cip-dark-border: #496b5e;
-  --cip-dark-pill: #365d4f;
-  --cip-dark-pill-alt: #395e51;
-  --cip-dark-text: #d5e2d9;
-  --cip-dark-muted: #cad9d0;
+  /* Semantic Text */
+  --cip-text-primary: #101b31;
+  --cip-text-secondary: #4b5970;
+  --cip-text-muted: #57677d;
+  --cip-text-on-primary: #ffffff;
+  --cip-text-on-nav: #ebf2fc;
+  --cip-text-on-nav-muted: #9bb0cc;
 
-  /* Surfaces */
-  --cip-surface-page: #f3f4ef;
-  --cip-surface-shell: #fafbf8;
-  --cip-surface-primary: #ffffff;
-  --cip-surface-secondary: #f8f9f6;
-  --cip-surface-well: #e7ebe4;
+  /* Action & Focus */
+  --cip-action-primary: #067a62;
+  --cip-action-primary-hover: #056450;
+  --cip-action-primary-deep: #075b57;
+  --cip-action-primary-tint: #ddf7ec;
+  --cip-action-primary-ink-on-tint: #065645;
+  --cip-focus-ring: #067a62;
 
-  /* Borders */
-  --cip-border-default: #e1e6df;
-  --cip-border-subtle: #dde3dc;
-  --cip-border-strong: #c8d1c8;
+  /* Navigation Rail (Deep Navy) */
+  --cip-nav-bg: #0b1b33;
+  --cip-nav-bg-elevated: #112442;
+  --cip-nav-active-bg: #0f3a38;
+  --cip-nav-active-text: #4ce0be;
+  --cip-nav-border: #1b3153;
 
-  /* Semantic Status & Data */
-  --cip-success: #347a58;
-  --cip-success-soft: #e5f0e8;
-  --cip-success-soft-alt: #e7f2ea;
-  --cip-info: #4c7892;
-  --cip-info-soft: #eaf1f4;
-  --cip-warning: #a96f2b;
-  --cip-warning-soft: #f4ebdd;
-  --cip-warning-soft-alt: #f7eedf;
-  --cip-warning-amber: #c48a3a;
-  --cip-danger: #b64d46;
-  --cip-danger-soft: #f8eae7;
+  /* Semantic Status & Analytics */
+  --cip-status-success: #0e7452;
+  --cip-status-success-bg: #ddf7ec;
+  --cip-status-info: #255ec4;
+  --cip-status-info-bg: #ddebff;
+  --cip-status-violet: #5b4bd6;
+  --cip-status-violet-bg: #eae6ff;
+  --cip-status-warning: #96590a;
+  --cip-status-warning-bg: #fff1db;
+  --cip-status-danger: #ba3434;
+  --cip-status-danger-bg: #fde7e7;
 
-  /* Spacing Scale (4 / 8 / 12 / 16 / 24 / 32) */
-  --cip-space-4: 4px;
-  --cip-space-8: 8px;
-  --cip-space-12: 12px;
-  --cip-space-16: 16px;
-  --cip-space-24: 24px;
-  --cip-space-32: 32px;
+  /* Chart Series (Color-Blind Safe) */
+  --cip-chart-1: #067a62;
+  --cip-chart-2: #255ec4;
+  --cip-chart-3: #5b4bd6;
+  --cip-chart-4: #b0690c;
+  --cip-chart-5: #0d7b91;
+  --cip-chart-6: #ba3434;
 
-  /* Radii */
-  --cip-radius-8: 8px;
-  --cip-radius-9: 9px;
-  --cip-radius-10: 10px;
-  --cip-radius-12: 12px;
-  --cip-radius-14: 14px;
-  --cip-radius-16: 16px;
-  --cip-radius-18: 18px;
-  --cip-radius-22: 22px;
-  --cip-radius-pill: 999px;
+  /* Elevation & Motion */
+  --cip-shadow-e0: none;
+  --cip-shadow-e1: 0 1px 2px rgba(16, 27, 49, 0.06);
+  --cip-shadow-e2: 0 8px 24px rgba(16, 27, 49, 0.08);
+  --cip-shadow-e3: 0 24px 64px rgba(16, 27, 49, 0.18);
+  --cip-motion-fast: 140ms;
+  --cip-motion-base: 200ms;
+  --cip-motion-modal: 240ms;
+  --cip-motion-chart: 360ms;
+  --cip-ease-standard: cubic-bezier(0.2, 0.8, 0.2, 1);
 
   /* Typography */
   --cip-font-sans: "Geist Variable", "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI",
@@ -77,8 +77,140 @@
   --cip-font-mono: "Geist Mono Variable", "Geist Mono", ui-monospace, SFMono-Regular, Menlo,
     monospace;
 
-  /* Shell Geometry (Figma 1440x960 reference) */
-  --cip-sidebar-width: 236px;
-  --cip-topbar-height: 72px;
-  --cip-content-max-width: 1204px;
+  /* Spacing Scale (4 / 8 / 12 / 16 / 24 / 32 / 48) */
+  --cip-space-4: 4px;
+  --cip-space-8: 8px;
+  --cip-space-12: 12px;
+  --cip-space-16: 16px;
+  --cip-space-24: 24px;
+  --cip-space-32: 32px;
+  --cip-space-48: 48px;
+
+  /* Radii */
+  --cip-radius-6: 6px;
+  --cip-radius-8: 8px;
+  --cip-radius-9: 9px;
+  --cip-radius-10: 10px;
+  --cip-radius-12: 12px;
+  --cip-radius-14: 14px;
+  --cip-radius-16: 16px;
+  --cip-radius-18: 18px;
+  --cip-radius-20: 20px;
+  --cip-radius-22: 22px;
+  --cip-radius-pill: 999px;
+
+  /* Shell Geometry */
+  --cip-sidebar-width: 244px;
+  --cip-sidebar-collapsed-width: 72px;
+  --cip-topbar-height: 68px;
+  --cip-content-max-width: 1260px;
+
+  /* Legacy Variable Alias Layer (Maps existing components cleanly to Light + Dark themes) */
+  --cip-ink-900: var(--cip-text-primary);
+  --cip-ink-700: var(--cip-text-secondary);
+  --cip-ink-600: var(--cip-text-secondary);
+  --cip-ink-500: var(--cip-text-muted);
+  --cip-ink-400: var(--cip-text-muted);
+  --cip-ink-100: var(--cip-border-subtle);
+
+  --cip-brand-900: var(--cip-action-primary-deep);
+  --cip-brand-800: var(--cip-action-primary-hover);
+  --cip-brand-700: var(--cip-action-primary);
+  --cip-brand-300: var(--cip-border-strong);
+  --cip-sage-300: var(--cip-border-strong);
+  --cip-brand-100: var(--cip-action-primary-tint);
+  --cip-pale-green: var(--cip-action-primary-tint);
+
+  --cip-dark-card: var(--cip-nav-bg);
+  --cip-dark-border: var(--cip-nav-border);
+  --cip-dark-pill: var(--cip-nav-active-bg);
+  --cip-dark-pill-alt: var(--cip-nav-bg-elevated);
+  --cip-dark-text: var(--cip-text-on-nav);
+  --cip-dark-muted: var(--cip-text-on-nav-muted);
+
+  --cip-surface-page: var(--cip-bg-canvas);
+  --cip-surface-shell: var(--cip-surface-soft);
+  --cip-surface-primary: var(--cip-surface);
+  --cip-surface-secondary: var(--cip-surface-soft);
+  --cip-surface-well: var(--cip-bg-canvas-alt);
+
+  --cip-success: var(--cip-status-success);
+  --cip-success-soft: var(--cip-status-success-bg);
+  --cip-success-soft-alt: var(--cip-status-success-bg);
+  --cip-info: var(--cip-status-info);
+  --cip-info-soft: var(--cip-status-info-bg);
+  --cip-warning: var(--cip-status-warning);
+  --cip-warning-soft: var(--cip-status-warning-bg);
+  --cip-warning-soft-alt: var(--cip-status-warning-bg);
+  --cip-warning-amber: var(--cip-status-warning);
+  --cip-danger: var(--cip-status-danger);
+  --cip-danger-soft: var(--cip-status-danger-bg);
+}
+
+:root[data-theme="dark"] {
+  --cip-bg-canvas: #0a1426;
+  --cip-bg-canvas-alt: #0d1b30;
+  --cip-bg-ambient-tint: #182242;
+  --cip-surface: #111f36;
+  --cip-surface-soft: #152642;
+  --cip-surface-elevated: #1a2e4f;
+  --cip-surface-glass: rgba(21, 38, 66, 0.72);
+
+  --cip-border-default: #223656;
+  --cip-border-subtle: #1a2b47;
+  --cip-border-strong: #37527c;
+
+  --cip-text-primary: #eaf1fb;
+  --cip-text-secondary: #aec0d9;
+  --cip-text-muted: #8ea2c0;
+  --cip-text-on-primary: #06201d;
+  --cip-text-on-nav: #eaf1fb;
+  --cip-text-on-nav-muted: #8ea2c0;
+
+  --cip-action-primary: #12b592;
+  --cip-action-primary-hover: #1cd1aa;
+  --cip-action-primary-deep: #0b7a70;
+  --cip-action-primary-tint: #0f3a38;
+  --cip-action-primary-ink-on-tint: #7cead1;
+  --cip-focus-ring: #2cddb6;
+
+  --cip-nav-bg: #07111f;
+  --cip-nav-bg-elevated: #0c1a2e;
+  --cip-nav-active-bg: #0f3a38;
+  --cip-nav-active-text: #5df0cd;
+  --cip-nav-border: #162844;
+
+  --cip-status-success: #44d9a6;
+  --cip-status-success-bg: #0e362c;
+  --cip-status-info: #7cb2ff;
+  --cip-status-info-bg: #14284a;
+  --cip-status-violet: #a99dff;
+  --cip-status-violet-bg: #241e52;
+  --cip-status-warning: #f2b055;
+  --cip-status-warning-bg: #3a2a12;
+  --cip-status-danger: #f58686;
+  --cip-status-danger-bg: #3e1b20;
+
+  --cip-chart-1: #2cddb6;
+  --cip-chart-2: #7cb2ff;
+  --cip-chart-3: #a99dff;
+  --cip-chart-4: #f2b055;
+  --cip-chart-5: #48d1e8;
+  --cip-chart-6: #f58686;
+
+  --cip-shadow-e0: none;
+  --cip-shadow-e1: 0 1px 2px rgba(3, 8, 18, 0.38);
+  --cip-shadow-e2: 0 10px 28px rgba(3, 8, 18, 0.45);
+  --cip-shadow-e3: 0 24px 64px rgba(2, 6, 15, 0.62);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root,
+  [data-theme="light"],
+  :root[data-theme="dark"] {
+    --cip-motion-fast: 0ms;
+    --cip-motion-base: 0ms;
+    --cip-motion-modal: 0ms;
+    --cip-motion-chart: 0ms;
+  }
 }

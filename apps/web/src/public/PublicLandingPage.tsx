@@ -1,292 +1,333 @@
 import { Link } from '@tanstack/react-router';
-import { useState } from 'react';
-import { BrandLockup, Button, StatusPill } from '../components/ui/index.js';
+import { Icon, StatusPill } from '../components/ui/index.js';
 import { useStudio } from '../studio/StudioContext.js';
-import { HeroSampleCanvasSvg, type LegalDocTopic, PublicInfoModal } from './PublicShared.js';
+import { useTheme } from '../theme/ThemeContext.js';
+import { PublicLayout } from './PublicLayout.js';
+
+const CAPABILITY_PILLARS = [
+  {
+    icon: 'live-session' as const,
+    title: 'Live Camera Studio',
+    description:
+      'Decoupled preview and bounded worker inference with separate Preview FPS, Inference FPS, and End-to-End Latency reporting.',
+    featureSlug: 'live-analysis'
+  },
+  {
+    icon: 'task-pack' as const,
+    title: 'Versioned Task Packs',
+    description:
+      'Declarative OpenCV and permissive MIT/Apache-2.0 workflows with JSON schemas, non-goals, and pinned manifest digests.',
+    featureSlug: 'task-packs'
+  },
+  {
+    icon: 'calibration' as const,
+    title: 'Calibrated Metrology',
+    description:
+      'Distinguishes uncalibrated pixel areas from verified planar millimeter measurements with reprojection uncertainty.',
+    featureSlug: 'calibration'
+  },
+  {
+    icon: 'security' as const,
+    title: 'Immutable Evidence',
+    description:
+      'Originals stay preserved behind SHA-256 quarantine probing and human approval gates before training reuse.',
+    featureSlug: 'evidence'
+  }
+];
 
 const WORKFLOW_STAGES = [
   {
     index: '01',
     title: 'Capture',
-    summary: 'Camera, mobile and imported media'
+    summary: 'Laptop webcams, mobile LAN companion cameras, and verified file imports.'
   },
   {
     index: '02',
     title: 'Assess',
-    summary: 'Quality checks and restoration'
+    summary: 'Quarantine SHA-256 verification, blur/exposure checks, and versioned derivatives.'
   },
   {
     index: '03',
     title: 'Understand',
-    summary: 'Task Packs, CV and measurement'
+    summary: 'Versioned Task Packs, classical CV/ONNX execution, and calibrated planar sizing.'
   },
   {
     index: '04',
     title: 'Verify',
-    summary: 'Human review and provenance'
+    summary: 'Human inspection review, locked dataset snapshots, and exportable audit lineage.'
   }
 ];
 
-const CAPABILITY_DOMAINS = [
+const READINESS_STRIP = [
   {
-    tag: 'AGRICULTURE',
-    description: 'Grain, seed and material inspection'
+    label: 'Materials · OpenCV/ONNX',
+    title: 'Manufacturing & Granular QC',
+    tone: 'success' as const,
+    industrySlug: 'manufacturing'
   },
   {
-    tag: 'CIVIL & INDUSTRIAL',
-    description: 'Surface, component and defect review'
+    label: 'Seed & Crop · Exploratory',
+    title: 'Agriculture Inspection',
+    tone: 'info' as const,
+    industrySlug: 'agriculture'
   },
   {
-    tag: 'RESEARCH',
-    description: 'Particle, sample and image analysis'
+    label: 'Lab Imaging · Research Only',
+    title: 'Scientific Research',
+    tone: 'violet' as const,
+    industrySlug: 'research'
+  },
+  {
+    label: 'Biomedical · Non-Clinical',
+    title: 'Research Governance Only',
+    tone: 'warning' as const,
+    industrySlug: 'healthcare-research'
+  },
+  {
+    label: 'Civil / Structural · Deferred',
+    title: 'Evidence Archival Only',
+    tone: 'neutral' as const,
+    industrySlug: 'civil'
   }
 ];
 
 /**
- * 01 · Public Experience / Landing — Premium (Figma node 6:9).
- * Renders honest platform capabilities plus explicitly DEMO DATA-badged hero visual sample.
+ * PUB-01: Main Public Landing Page (`/` unauthenticated & `/landing`).
+ * Faithfully implements Redesign v2 dual-theme visual language and honest product boundaries.
  */
 export function PublicLandingPage() {
   const { user, setupStatus, healthError } = useStudio();
-  const [modalTopic, setModalTopic] = useState<LegalDocTopic>(null);
+  const { resolvedTheme } = useTheme();
 
-  const primaryHref = user
-    ? '/overview'
-    : setupStatus?.needs_setup
-      ? '/create-workspace'
-      : '/login';
+  const primaryHref = user ? '/live' : setupStatus?.needs_setup ? '/create-workspace' : '/login';
   const primaryLabel = user
-    ? 'Open workspace'
+    ? 'Launch Live Analysis'
     : setupStatus?.needs_setup
-      ? 'Create workspace'
-      : 'Open workspace';
+      ? 'Create local workspace'
+      : 'Open Live Studio';
+
+  const heroDesktop =
+    resolvedTheme === 'dark'
+      ? '/assets/hero/HERO-LENS-DARK-DESKTOP.jpg'
+      : '/assets/hero/HERO-LENS-LIGHT-DESKTOP.jpg';
+  const heroMobile =
+    resolvedTheme === 'dark'
+      ? '/assets/hero/HERO-LENS-DARK-MOBILE.jpg'
+      : '/assets/hero/HERO-LENS-LIGHT-MOBILE.jpg';
 
   return (
-    <div className="cip-landing-page">
-      <header className="cip-landing-header">
-        <div className="cip-landing-header-inner">
-          <BrandLockup size={34} />
+    <PublicLayout>
+      <section className="cip-pub-section cip-pub-hero-wrap" data-testid="landing-hero">
+        <div className="cip-pub-container">
+          <div className="cip-pub-hero-stage">
+            <picture className="cip-pub-hero-picture">
+              <source media="(max-width: 767px)" srcSet={heroMobile} />
+              <img
+                src={heroDesktop}
+                alt="Precision optical lens and dark camera calibration atmosphere"
+                className="cip-pub-hero-img"
+              />
+            </picture>
+            <div className="cip-pub-hero-scrim" aria-hidden="true" />
 
-          <nav className="cip-landing-nav" aria-label="Landing navigation">
-            <a href="#platform">Platform</a>
-            <a href="#solutions">Solutions</a>
-            <a href="#workflow">Workflow</a>
-            <a href="#resources">Resources</a>
-          </nav>
-
-          <div className="cip-landing-header-actions">
-            {!user && (
-              <Link to="/login" className="cip-landing-signin-link">
-                Sign in
-              </Link>
-            )}
-            <Link to={primaryHref} className="cip-btn cip-btn-primary cip-btn-lg">
-              {primaryLabel}
-            </Link>
-          </div>
-        </div>
-      </header>
-
-      <main>
-        <section id="platform" className="cip-landing-hero-band">
-          <div className="cip-landing-hero-inner">
-            <div className="cip-landing-hero-copy">
-              <div>
-                <StatusPill tone="forest">LOCAL-FIRST VISUAL INTELLIGENCE</StatusPill>
-              </div>
-              <h1 className="cip-landing-headline">
-                See deeper.
-                <br />
-                Measure with confidence.
-              </h1>
-              <p className="cip-landing-description">
-                A camera-powered inspection workspace for teams who need more than a picture.
-                Capture, assess, measure and verify visual evidence — with every result connected to
-                its source.
-              </p>
-
-              <div className="cip-landing-ctas">
-                <Link to={primaryHref} className="cip-btn cip-btn-primary cip-btn-lg">
-                  Explore the workspace
-                </Link>
-                <a href="#workflow" className="cip-btn cip-btn-secondary cip-btn-lg">
-                  Understand the platform
-                </a>
-              </div>
-
-              <div className="cip-landing-proof">
-                OFFLINE-CAPABLE · ORIGINALS PRESERVED · HUMAN-VERIFIED RESULTS
-              </div>
-              {healthError && (
-                <div style={{ marginTop: 12 }}>
-                  <StatusPill tone="warning">
-                    Local API node offline — start API daemon before signing in
+            <div className="cip-pub-hero-grid">
+              <div className="cip-pub-hero-glass">
+                <div className="cip-pub-hero-badges">
+                  <StatusPill tone="success" dot>
+                    Local-First Visual Intelligence · Zero Cloud Lock-In
                   </StatusPill>
                 </div>
-              )}
-            </div>
 
-            <div className="cip-landing-showcase" aria-label="Inspection workspace preview">
-              <div className="cip-landing-showcase-top">
-                <span className="cip-landing-showcase-title">Inspection workspace</span>
-                <StatusPill
-                  tone="info"
-                  title="Illustrative sample preview; sign in for real project telemetry"
-                >
-                  DEMO DATA
-                </StatusPill>
-              </div>
-              <div className="cip-landing-showcase-body">
-                <div className="cip-landing-sample-well">
-                  <HeroSampleCanvasSvg />
+                <h1 className="cip-pub-hero-h1">
+                  Continuous Live Camera Intelligence &amp; Traceable Analysis
+                </h1>
+
+                <p className="cip-pub-hero-sub">
+                  Connect laptop or paired mobile cameras over your local network, execute versioned
+                  Task Packs with bounded queues, and convert detections into calibrated,
+                  human-reviewed evidence.
+                </p>
+
+                <div className="cip-pub-hero-ctas">
+                  <Link to={primaryHref} className="cip-btn cip-btn-primary cip-btn-lg">
+                    {primaryLabel}
+                  </Link>
+                  <Link to="/platform" className="cip-btn cip-btn-secondary cip-btn-lg">
+                    Explore architecture
+                  </Link>
+                  <StatusPill tone="info">Apple Silicon &amp; CPU Fallback</StatusPill>
                 </div>
-                <div className="cip-landing-sample-panel">
-                  <div className="cip-eyebrow">LIVE ANALYSIS</div>
-                  <div className="cip-landing-count">1,248</div>
-                  <div className="small muted">Detected objects</div>
-                  <div className="cip-hairline" />
-                  <div className="small muted">Mean diameter</div>
-                  <div style={{ fontSize: 18, fontWeight: 600, color: 'var(--cip-ink-900)' }}>
-                    0.84 mm
-                  </div>
-                  <div className="small muted" style={{ marginTop: 6 }}>
-                    Measurement basis
-                  </div>
-                  <div>
-                    <StatusPill tone="success">CALIBRATED</StatusPill>
-                  </div>
-                  <div className="cip-eyebrow" style={{ marginTop: 8 }}>
-                    SOURCE
-                  </div>
-                  <div className="mono" style={{ fontSize: 10, fontWeight: 500 }}>
-                    CAM-04 · IMG-0182
-                  </div>
+
+                <div className="cip-pub-proof-line">
+                  OFFLINE-CAPABLE · ORIGINALS PRESERVED · MIT OPEN SOURCE CORE
                 </div>
-              </div>
-            </div>
-          </div>
-        </section>
 
-        <section className="cip-trust-strip" aria-label="Platform principles">
-          <div className="cip-trust-strip-inner">
-            <div className="cip-trust-item">
-              <span className="cip-trust-index">01</span>
-              <div>
-                <div className="cip-trust-title">Local by design</div>
-                <div className="cip-trust-desc">Run the core workflow on your own machine.</div>
-              </div>
-            </div>
-            <div className="cip-trust-item cip-trust-divider">
-              <span className="cip-trust-index">02</span>
-              <div>
-                <div className="cip-trust-title">Originals protected</div>
-                <div className="cip-trust-desc">Source files stay immutable and traceable.</div>
-              </div>
-            </div>
-            <div className="cip-trust-item cip-trust-divider">
-              <span className="cip-trust-index">03</span>
-              <div>
-                <div className="cip-trust-title">Evidence over guesswork</div>
-                <div className="cip-trust-desc">Show confidence, calibration and review state.</div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section id="workflow" className="cip-workflow-band">
-          <div className="cip-workflow-inner">
-            <div className="cip-eyebrow" style={{ color: 'var(--cip-success)' }}>
-              ONE CONNECTED WORKSPACE
-            </div>
-            <h2 className="cip-workflow-heading">From camera input to defensible evidence.</h2>
-            <p className="cip-workflow-sub">
-              Every step is part of one traceable chain — not a collection of disconnected tools.
-            </p>
-
-            <div className="cip-workflow-grid">
-              {WORKFLOW_STAGES.map((stage, idx) => (
-                <div key={stage.index} className="cip-workflow-cell">
-                  <div className="cip-workflow-card">
-                    <StatusPill tone="forest">{stage.index}</StatusPill>
-                    <h3 className="cip-workflow-card-title">{stage.title}</h3>
-                    <p className="cip-workflow-card-desc">{stage.summary}</p>
+                {healthError && (
+                  <div style={{ marginTop: 12 }}>
+                    <StatusPill tone="warning" dot>
+                      Local API node offline — public docs &amp; architecture remain browseable
+                    </StatusPill>
                   </div>
-                  {idx < WORKFLOW_STAGES.length - 1 && (
-                    <span className="cip-workflow-arrow" aria-hidden="true">
-                      →
+                )}
+              </div>
+
+              <aside className="cip-pub-hero-demo-card" aria-label="Illustrative pipeline summary">
+                <div className="cip-pub-demo-head">
+                  <span style={{ fontWeight: 700, fontSize: 13 }}>Illustrative Pipeline</span>
+                  <StatusPill
+                    tone="violet"
+                    title="Illustrative flow preview — sign in to inspect live project telemetry"
+                  >
+                    DEMO DATA
+                  </StatusPill>
+                </div>
+                <ol className="cip-pub-demo-steps">
+                  <li>
+                    <span className="mono">01</span>
+                    <span>
+                      Request camera explicitly (<code className="cip-inline-code">rVFC</code>{' '}
+                      preview)
                     </span>
-                  )}
+                  </li>
+                  <li>
+                    <span className="mono">02</span>
+                    <span>
+                      Bounded latest-frame worker stream (
+                      <code className="cip-inline-code">maxQueue=1</code>)
+                    </span>
+                  </li>
+                  <li>
+                    <span className="mono">03</span>
+                    <span>
+                      Track IDs, <code className="cip-inline-code">px</code> vs verified{' '}
+                      <code className="cip-inline-code">mm</code> &amp; SHA-256 hash
+                    </span>
+                  </li>
+                </ol>
+                <div className="cip-pub-demo-foot">
+                  <span>Flagship Pack:</span>
+                  <span className="mono">particle-inspection@0.1.0</span>
                 </div>
-              ))}
+              </aside>
             </div>
-          </div>
-        </section>
-
-        <section id="solutions" className="cip-capability-band">
-          <div className="cip-capability-inner">
-            <div className="cip-capability-copy">
-              <div className="cip-eyebrow" style={{ color: 'var(--cip-brand-300)' }}>
-                BUILT FOR REAL WORK
-              </div>
-              <h2 className="cip-capability-heading">
-                A flexible instrument for
-                <br />
-                complex visual work.
-              </h2>
-              <p className="cip-capability-desc">
-                Start with reliable capture and classical vision. Extend into specialist inspection,
-                training and deployment as your data and validation mature.
-              </p>
-            </div>
-
-            <div className="cip-capability-list">
-              {CAPABILITY_DOMAINS.map((domain) => (
-                <div key={domain.tag} className="cip-capability-card">
-                  <StatusPill tone="dark">{domain.tag}</StatusPill>
-                  <div className="cip-capability-card-text">{domain.description}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-      </main>
-
-      <footer id="resources" className="cip-landing-footer">
-        <div className="cip-landing-footer-inner">
-          <div>
-            <BrandLockup size={31} />
-            <p className="cip-page-subtitle" style={{ marginTop: 12 }}>
-              A more rigorous way to work with visual evidence.
-            </p>
-          </div>
-          <div className="cip-landing-footer-right">
-            <div className="cip-legal-links">
-              <button
-                type="button"
-                className="cip-text-link"
-                onClick={() => setModalTopic('terms')}
-              >
-                Terms
-              </button>
-              <span aria-hidden="true">·</span>
-              <button
-                type="button"
-                className="cip-text-link"
-                onClick={() => setModalTopic('privacy')}
-              >
-                Privacy
-              </button>
-              <span aria-hidden="true">·</span>
-              <button type="button" className="cip-text-link" onClick={() => setModalTopic('help')}>
-                Help
-              </button>
-            </div>
-            <div className="cip-eyebrow">LOCAL NODE · LOCAL-FIRST VISUAL INTELLIGENCE</div>
           </div>
         </div>
-      </footer>
+      </section>
 
-      <PublicInfoModal topic={modalTopic} onClose={() => setModalTopic(null)} />
-    </div>
+      <section className="cip-pub-section" aria-label="Core capabilities">
+        <div className="cip-pub-container">
+          <div className="cip-pub-pillars-grid">
+            {CAPABILITY_PILLARS.map((pillar) => (
+              <Link
+                key={pillar.featureSlug}
+                to="/product/$feature"
+                params={{ feature: pillar.featureSlug }}
+                className="cip-pub-pillar-card"
+              >
+                <div className="cip-pub-pillar-top">
+                  <span className="cip-pub-icon-tile">
+                    <Icon name={pillar.icon} size={20} />
+                  </span>
+                  <h2 className="cip-pub-card-title">{pillar.title}</h2>
+                </div>
+                <p className="cip-pub-card-desc">{pillar.description}</p>
+                <span className="cip-pub-card-link">Inspect capability →</span>
+              </Link>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="cip-pub-section" aria-label="Supported domains and readiness scope">
+        <div className="cip-pub-container">
+          <div className="cip-pub-readiness-box">
+            <div className="cip-pub-readiness-head">
+              <div>
+                <div className="cip-eyebrow" style={{ color: 'var(--cip-action-primary)' }}>
+                  HONEST READINESS SCOPE
+                </div>
+                <h2 className="cip-pub-h2">Supported Domains &amp; Domain-Specific Task Packs</h2>
+                <p className="cip-pub-muted">
+                  One local platform runtime — distinct validated Task Packs, operating limits, and
+                  calibration protocols per domain.
+                </p>
+              </div>
+              <Link to="/industries" className="cip-btn cip-btn-secondary cip-btn-md">
+                View all domains
+              </Link>
+            </div>
+
+            <div className="cip-pub-readiness-grid">
+              {READINESS_STRIP.map((item) => (
+                <Link
+                  key={item.industrySlug}
+                  to="/industries/$slug"
+                  params={{ slug: item.industrySlug }}
+                  className="cip-pub-readiness-chip"
+                >
+                  <span className="cip-pub-readiness-title">{item.title}</span>
+                  <StatusPill tone={item.tone} dot>
+                    {item.label}
+                  </StatusPill>
+                </Link>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="cip-pub-section" aria-label="Connected workflow">
+        <div className="cip-pub-container">
+          <div className="cip-eyebrow" style={{ color: 'var(--cip-action-primary)' }}>
+            ONE CONNECTED WORKSPACE
+          </div>
+          <h2 className="cip-pub-h2">From camera input to defensible evidence.</h2>
+          <p className="cip-pub-muted">
+            Every step preserves provenance — from original capture SHA-256 to reviewed report.
+          </p>
+
+          <div className="cip-pub-workflow-grid">
+            {WORKFLOW_STAGES.map((stage) => (
+              <div key={stage.index} className="cip-pub-workflow-card">
+                <StatusPill tone="forest">{stage.index}</StatusPill>
+                <h3 className="cip-pub-card-title">{stage.title}</h3>
+                <p className="cip-pub-card-desc">{stage.summary}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="cip-pub-section cip-pub-trust-band" aria-label="Local-first guarantees">
+        <div className="cip-pub-container">
+          <div className="cip-pub-trust-grid">
+            <div>
+              <div className="cip-eyebrow">01 · LOCAL BY DESIGN</div>
+              <h3 className="cip-pub-trust-title">Runs on your workstation</h3>
+              <p className="cip-pub-trust-desc">
+                Designed for bounded 16 GB unified memory hosts with CPU fallback and zero mandatory
+                cloud APIs or paid subscriptions.
+              </p>
+            </div>
+            <div>
+              <div className="cip-eyebrow">02 · ORIGINALS PROTECTED</div>
+              <h3 className="cip-pub-trust-title">Immutable source custody</h3>
+              <p className="cip-pub-trust-desc">
+                Quarantine verification probes media structure before granting read access; enhanced
+                derivatives never overwrite raw originals.
+              </p>
+            </div>
+            <div>
+              <div className="cip-eyebrow">03 · EVIDENCE OVER GUESSWORK</div>
+              <h3 className="cip-pub-trust-title">Scientific honesty built in</h3>
+              <p className="cip-pub-trust-desc">
+                Distinguishes detected predictions from calibrated measurements and human-approved
+                ground truth across every workflow.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </PublicLayout>
   );
 }

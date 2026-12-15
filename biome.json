@@ -1,7 +1,18 @@
 {
   "$schema": "https://biomejs.dev/schemas/1.9.4/schema.json",
   "files": {
-    "ignore": ["node_modules", "dist", "var", ".venv", "pnpm-lock.yaml", "coverage", ".agents"]
+    "ignore": [
+      "node_modules",
+      "dist",
+      "var",
+      ".venv",
+      "pnpm-lock.yaml",
+      "coverage",
+      ".agents",
+      "docs/design/cip-redesign-v2/completion_register.json",
+      "docs/design/cip-redesign-v2/ASSET_MANIFEST.json",
+      "docs/design/cip-redesign-v2/tokens/tokens.json"
+    ]
   },
   "formatter": {
     "enabled": true,

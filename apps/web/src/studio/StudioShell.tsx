@@ -1,6 +1,15 @@
 import { Link, useNavigate, useParams, useRouterState } from '@tanstack/react-router';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
-import { BrandLockup, Button, SearchInput, StatusPill } from '../components/ui/index.js';
+import {
+  BrandLockup,
+  Button,
+  Icon,
+  NotificationsDrawer,
+  SearchInput,
+  StatusPill,
+  useNotifications
+} from '../components/ui/index.js';
+import { ThemeToggle } from '../theme/ThemeContext.js';
 import { useStudio } from './StudioContext.js';
 
 interface BreadcrumbMeta {
@@ -8,74 +17,88 @@ interface BreadcrumbMeta {
   title: string;
 }
 
+const SIDEBAR_COLLAPSED_STORAGE_KEY = 'cip_sidebar_collapsed_v2';
+
+function readCollapsedPref(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(SIDEBAR_COLLAPSED_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 function resolveBreadcrumb(pathname: string): BreadcrumbMeta {
+  if (pathname === '/live') {
+    return { section: 'Core Intelligence', title: 'Live Analysis Studio' };
+  }
   if (pathname === '/' || pathname === '/overview') {
-    return { section: 'Workspace', title: 'Workspace overview' };
+    return { section: 'Core Intelligence', title: 'Workspace overview' };
   }
   if (pathname === '/projects') {
     return { section: 'Workspace', title: 'Projects' };
   }
   if (pathname === '/capture') {
-    return { section: 'Workspace', title: 'Live capture studio' };
+    return { section: 'Capture & Evidence', title: 'Capture studio' };
   }
   if (pathname === '/devices') {
-    return { section: 'Workspace', title: 'Device pairing' };
+    return { section: 'Capture & Evidence', title: 'Device pairing' };
   }
   if (pathname === '/reports' || pathname.includes('/reports')) {
-    return { section: 'Workspace', title: 'Reports & export' };
+    return { section: 'Manage', title: 'Reports & export' };
   }
   if (pathname === '/settings/security') {
-    return { section: 'Workspace', title: 'Security, retention & audit' };
+    return { section: 'Manage', title: 'Security, retention & audit' };
   }
   if (pathname === '/settings/node' || pathname === '/admin') {
-    return { section: 'Workspace', title: 'Local node operations' };
+    return { section: 'Manage', title: 'Local node operations' };
   }
   if (pathname === '/settings' || pathname === '/settings/team') {
-    return { section: 'Workspace', title: 'Workspace & team' };
+    return { section: 'Manage', title: 'Workspace & team' };
   }
   if (/^\/projects\/[^/]+$/.test(pathname)) {
     return { section: 'Workspace', title: 'Project detail' };
   }
   if (/^\/projects\/[^/]+\/media\/[^/]+\/quality/.test(pathname) || pathname.includes('/quality')) {
-    return { section: 'Workspace', title: 'Quality & restoration' };
+    return { section: 'Media & Quality', title: 'Quality & restoration' };
   }
   if (/^\/projects\/[^/]+\/media\/[^/]+$/.test(pathname)) {
-    return { section: 'Workspace', title: 'Asset detail' };
+    return { section: 'Media & Quality', title: 'Asset detail' };
   }
   if (pathname.includes('/media')) {
-    return { section: 'Workspace', title: 'Media library' };
+    return { section: 'Capture & Evidence', title: 'Media library' };
   }
   if (pathname.includes('/task-packs')) {
-    return { section: 'Workspace', title: 'Task Pack catalogue' };
+    return { section: 'Intelligence', title: 'Task Pack catalogue' };
   }
   if (pathname.includes('/analyze')) {
-    return { section: 'Workspace', title: 'Inspection studio' };
+    return { section: 'Intelligence', title: 'Inspection studio' };
   }
   if (pathname.includes('/calibrate')) {
-    return { section: 'Workspace', title: 'Calibration manager' };
+    return { section: 'Intelligence', title: 'Calibration manager' };
   }
   if (pathname.includes('/results/')) {
-    return { section: 'Workspace', title: 'Result lineage' };
+    return { section: 'Intelligence', title: 'Result lineage' };
   }
   if (pathname.includes('/review')) {
-    return { section: 'Workspace', title: 'Review queue' };
+    return { section: 'Intelligence', title: 'Review queue' };
   }
   if (pathname.includes('/annotate')) {
-    return { section: 'Workspace', title: 'Annotation studio' };
+    return { section: 'Data & Models', title: 'Annotation studio' };
   }
   if (pathname.includes('/datasets')) {
-    return { section: 'Workspace', title: 'Dataset studio' };
+    return { section: 'Data & Models', title: 'Dataset studio' };
   }
   if (pathname.includes('/training')) {
-    return { section: 'Workspace', title: 'Training experiment' };
+    return { section: 'Data & Models', title: 'Training experiment' };
   }
   if (pathname.includes('/deployments')) {
-    return { section: 'Workspace', title: 'Model deployment' };
+    return { section: 'Data & Models', title: 'Model deployment' };
   }
   if (pathname.includes('/models')) {
-    return { section: 'Workspace', title: 'Model registry' };
+    return { section: 'Data & Models', title: 'Model registry' };
   }
-  return { section: 'Workspace', title: 'Studio' };
+  return { section: 'Core Intelligence', title: 'Studio' };
 }
 
 function getInitials(displayName: string | undefined): string {
@@ -87,32 +110,10 @@ function getInitials(displayName: string | undefined): string {
   return displayName.slice(0, 2).toUpperCase();
 }
 
-function NavIcon({ kind }: { kind: 'grid' | 'circle' | 'camera' | 'bars' }) {
-  if (kind === 'circle') {
-    return (
-      <svg width="13" height="13" viewBox="0 0 13 13" fill="none" aria-hidden="true">
-        <circle cx="6.5" cy="6.5" r="5" fill="currentColor" opacity="0.85" />
-      </svg>
-    );
-  }
-  if (kind === 'camera' || kind === 'bars') {
-    return (
-      <svg width="13" height="13" viewBox="0 0 13 13" fill="none" aria-hidden="true">
-        <rect x="0.5" y="1" width="12" height="4.5" rx="1.8" fill="currentColor" />
-        <rect x="0.5" y="7.5" width="12" height="4.5" rx="1.8" fill="currentColor" opacity="0.85" />
-      </svg>
-    );
-  }
-  return (
-    <svg width="13" height="13" viewBox="0 0 13 13" fill="none" aria-hidden="true">
-      <rect x="1" y="1" width="11" height="11" rx="2.5" fill="currentColor" opacity="0.85" />
-    </svg>
-  );
-}
-
 /**
- * Authenticated Figma App Shell (`13:8` 236px sidebar + `72px` topbar + `1204px` content canvas).
- * Preserves existing P22 deep-linked route navigation and all `data-testid` selectors.
+ * Dual-Theme Redesign v2 Responsive Application Shell (`244px` deep navy collapsible sidebar +
+ * `68px` glass topbar + mobile bottom navigation).
+ * Preserves all 33 deep-linked routes and every legacy `data-testid` contract.
  */
 export function StudioShell({ children }: { children: ReactNode }) {
   const {
@@ -135,8 +136,11 @@ export function StudioShell({ children }: { children: ReactNode }) {
     browserOffline,
     offlinePendingCount
   } = useStudio();
+  const { unreadCount } = useNotifications();
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => readCollapsedPref());
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
@@ -168,6 +172,14 @@ export function StudioShell({ children }: { children: ReactNode }) {
         setMobileNavOpen(false);
         setSearchFocused(false);
         setAccountMenuOpen(false);
+        setNotificationsOpen(false);
+      } else if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'k') {
+        const input = searchWrapRef.current?.querySelector('input');
+        if (input) {
+          ev.preventDefault();
+          input.focus();
+          setSearchFocused(true);
+        }
       }
     };
     document.addEventListener('mousedown', handlePointerDown);
@@ -177,6 +189,20 @@ export function StudioShell({ children }: { children: ReactNode }) {
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, []);
+
+  const toggleSidebarCollapse = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      if (typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem(SIDEBAR_COLLAPSED_STORAGE_KEY, next ? '1' : '0');
+        } catch {
+          // ignore
+        }
+      }
+      return next;
+    });
+  };
 
   const projectIdForNav = routeParams.projectId ?? selectedProjectId;
   const isAdminOrOwner = selectedWorkspace?.role === 'owner' || selectedWorkspace?.role === 'admin';
@@ -245,8 +271,44 @@ export function StudioShell({ children }: { children: ReactNode }) {
         : 'NODE READY · WORKER IDLE'
       : 'NODE CHECKING';
 
+  const systemAlerts = useMemo(() => {
+    const list: Array<{
+      id: string;
+      title: string;
+      detail: string;
+      tone: 'success' | 'warning' | 'danger' | 'info';
+    }> = [];
+    if (healthError) {
+      list.push({
+        id: 'sys-node-offline',
+        title: 'Local Processing Node Offline',
+        detail: 'API readiness check failed. Check Fastify API and PostgreSQL connection.',
+        tone: 'danger'
+      });
+    } else if (!workerReady) {
+      list.push({
+        id: 'sys-worker-idle',
+        title: 'Python Vision Worker Disconnected',
+        detail:
+          'Start `vision_worker` to run automated quarantine probes, analysis jobs, and training.',
+        tone: 'warning'
+      });
+    }
+    if (browserOffline || offlinePendingCount > 0) {
+      list.push({
+        id: 'sys-offline-sync',
+        title: browserOffline ? 'Browser Offline Mode Active' : 'Pending Offline Sync Operations',
+        detail: `${offlinePendingCount} local change(s) queued safely in IndexedDB outbox.`,
+        tone: 'warning'
+      });
+    }
+    return list;
+  }, [browserOffline, healthError, offlinePendingCount, workerReady]);
+
+  const totalAlertCount = unreadCount + systemAlerts.length;
+
   return (
-    <div className="cip-app-shell">
+    <div className={`cip-app-shell ${sidebarCollapsed ? 'collapsed' : ''}`}>
       <button
         type="button"
         className={`cip-sidebar-backdrop ${mobileNavOpen ? 'open' : ''}`}
@@ -255,44 +317,81 @@ export function StudioShell({ children }: { children: ReactNode }) {
       />
 
       <aside
+        id="main-studio-nav"
         aria-label="Primary Studio Navigation"
-        className={`cip-sidebar ${mobileNavOpen ? 'open' : ''}`}
+        className={`cip-sidebar ${mobileNavOpen ? 'open' : ''} ${sidebarCollapsed ? 'collapsed' : ''}`}
       >
         <div className="cip-sidebar-top">
-          <BrandLockup size={34} />
-
-          <div className="cip-sidebar-ws-eyebrow">
-            {selectedWorkspace ? selectedWorkspace.name : 'Active Workspace'}
-          </div>
-
-          <div className="cip-ws-switcher">
-            <select
-              aria-label="Active workspace"
-              data-testid="topbar-workspace-select"
-              className="cip-ws-select"
-              value={selectedWorkspaceId ?? ''}
-              onChange={(e) => setSelectedWorkspaceId(e.target.value || null)}
-              disabled={workspaces.length === 0}
+          <div className="cip-sidebar-brand-row">
+            <BrandLockup size={32} variant="nav" compact={sidebarCollapsed} subtitle="LOCAL NODE" />
+            <button
+              type="button"
+              className="cip-sidebar-collapse-btn"
+              data-testid="sidebar-collapse-toggle"
+              aria-label={sidebarCollapsed ? 'Expand navigation rail' : 'Collapse navigation rail'}
+              aria-expanded={!sidebarCollapsed}
+              aria-controls="main-studio-nav"
+              onClick={toggleSidebarCollapse}
+              title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             >
-              {workspaces.length === 0 ? (
-                <option value="">No workspace</option>
-              ) : (
-                workspaces.map((ws) => (
-                  <option key={ws.id} value={ws.id}>
-                    {ws.name} ({ws.role})
-                  </option>
-                ))
-              )}
-            </select>
-            <span className="cip-ws-chevron" aria-hidden="true">
-              ⌄
-            </span>
+              {sidebarCollapsed ? '›' : '‹'}
+            </button>
           </div>
+
+          {!sidebarCollapsed && (
+            <div className="cip-sidebar-ws-eyebrow">
+              {selectedWorkspace ? selectedWorkspace.name : 'Active Workspace'}
+            </div>
+          )}
+
+          {!sidebarCollapsed && (
+            <div className="cip-ws-switcher">
+              <select
+                aria-label="Active workspace"
+                data-testid="topbar-workspace-select"
+                className="cip-ws-select"
+                value={selectedWorkspaceId ?? ''}
+                onChange={(e) => setSelectedWorkspaceId(e.target.value || null)}
+                disabled={workspaces.length === 0}
+              >
+                {workspaces.length === 0 ? (
+                  <option value="">No workspace</option>
+                ) : (
+                  workspaces.map((ws) => (
+                    <option key={ws.id} value={ws.id}>
+                      {ws.name} ({ws.role})
+                    </option>
+                  ))
+                )}
+              </select>
+              <span className="cip-ws-chevron" aria-hidden="true">
+                ⌄
+              </span>
+            </div>
+          )}
 
           {user && (
             <nav className="cip-nav-groups" aria-label="Workspace Navigation">
               <div className="cip-nav-group">
-                <div className="cip-nav-group-label">WORKSPACE</div>
+                {!sidebarCollapsed && <div className="cip-nav-group-label">CORE INTELLIGENCE</div>}
+                <Link
+                  to="/live"
+                  className="cip-nav-link"
+                  activeProps={{ 'data-status': 'active' }}
+                  onClick={() => setMobileNavOpen(false)}
+                  data-testid="nav-live"
+                  title="Live Analysis"
+                >
+                  <span className="cip-nav-dot-icon">
+                    <Icon name="live-session" size={16} />
+                  </span>
+                  {!sidebarCollapsed && (
+                    <>
+                      <span>Live Analysis</span>
+                      <span className="cip-nav-badge">Primary</span>
+                    </>
+                  )}
+                </Link>
                 <Link
                   to="/"
                   className="cip-nav-link"
@@ -300,11 +399,12 @@ export function StudioShell({ children }: { children: ReactNode }) {
                   activeOptions={{ exact: true }}
                   onClick={() => setMobileNavOpen(false)}
                   data-testid="nav-overview"
+                  title="Overview"
                 >
                   <span className="cip-nav-dot-icon">
-                    <NavIcon kind="grid" />
+                    <Icon name="camera" size={16} />
                   </span>
-                  <span>Overview</span>
+                  {!sidebarCollapsed && <span>Overview</span>}
                 </Link>
                 <Link
                   to="/projects"
@@ -312,26 +412,31 @@ export function StudioShell({ children }: { children: ReactNode }) {
                   activeProps={{ 'data-status': 'active' }}
                   onClick={() => setMobileNavOpen(false)}
                   data-testid="nav-projects"
+                  title="Projects"
                 >
                   <span className="cip-nav-dot-icon">
-                    <NavIcon kind="circle" />
+                    <Icon name="task-pack" size={16} />
                   </span>
-                  <span>Projects</span>
+                  {!sidebarCollapsed && <span>Projects</span>}
                 </Link>
               </div>
 
               <div className="cip-nav-group">
+                {!sidebarCollapsed && (
+                  <div className="cip-nav-group-label">CAPTURE &amp; EVIDENCE</div>
+                )}
                 <Link
                   to="/capture"
                   className="cip-nav-link"
                   activeProps={{ 'data-status': 'active' }}
                   onClick={() => setMobileNavOpen(false)}
                   data-testid="nav-capture"
+                  title="Capture"
                 >
                   <span className="cip-nav-dot-icon">
-                    <NavIcon kind="camera" />
+                    <Icon name="transfer" size={16} />
                   </span>
-                  <span>Capture</span>
+                  {!sidebarCollapsed && <span>Capture</span>}
                 </Link>
                 <Link
                   to="/devices"
@@ -339,11 +444,12 @@ export function StudioShell({ children }: { children: ReactNode }) {
                   activeProps={{ 'data-status': 'active' }}
                   onClick={() => setMobileNavOpen(false)}
                   data-testid="nav-devices"
+                  title="Devices"
                 >
                   <span className="cip-nav-dot-icon">
-                    <NavIcon kind="circle" />
+                    <Icon name="device" size={16} />
                   </span>
-                  <span>Devices</span>
+                  {!sidebarCollapsed && <span>Devices</span>}
                 </Link>
                 {projectIdForNav && (
                   <Link
@@ -353,11 +459,12 @@ export function StudioShell({ children }: { children: ReactNode }) {
                     activeProps={{ 'data-status': 'active' }}
                     onClick={() => setMobileNavOpen(false)}
                     data-testid="nav-media"
+                    title="Media library"
                   >
                     <span className="cip-nav-dot-icon">
-                      <NavIcon kind="grid" />
+                      <Icon name="storage" size={16} />
                     </span>
-                    <span>Media library</span>
+                    {!sidebarCollapsed && <span>Media library</span>}
                   </Link>
                 )}
               </div>
@@ -365,7 +472,7 @@ export function StudioShell({ children }: { children: ReactNode }) {
               {projectIdForNav && (
                 <>
                   <div className="cip-nav-group">
-                    <div className="cip-nav-group-label">INTELLIGENCE</div>
+                    {!sidebarCollapsed && <div className="cip-nav-group-label">INTELLIGENCE</div>}
                     <Link
                       to="/projects/$projectId/analyze"
                       params={{ projectId: projectIdForNav }}
@@ -373,34 +480,37 @@ export function StudioShell({ children }: { children: ReactNode }) {
                       activeProps={{ 'data-status': 'active' }}
                       onClick={() => setMobileNavOpen(false)}
                       data-testid="nav-analyze"
+                      title="Inspections"
                     >
                       <span className="cip-nav-dot-icon">
-                        <NavIcon kind="bars" />
+                        <Icon name="detection" size={16} />
                       </span>
-                      <span>Inspections</span>
+                      {!sidebarCollapsed && <span>Inspections</span>}
                     </Link>
-                    <div className="cip-nav-sublinks">
-                      <Link
-                        to="/projects/$projectId/task-packs"
-                        params={{ projectId: projectIdForNav }}
-                        className="cip-nav-sublink"
-                        activeProps={{ 'data-status': 'active' }}
-                        onClick={() => setMobileNavOpen(false)}
-                        data-testid="nav-task-packs"
-                      >
-                        Task Packs
-                      </Link>
-                      <Link
-                        to="/projects/$projectId/calibrate"
-                        params={{ projectId: projectIdForNav }}
-                        className="cip-nav-sublink"
-                        activeProps={{ 'data-status': 'active' }}
-                        onClick={() => setMobileNavOpen(false)}
-                        data-testid="nav-calibrate"
-                      >
-                        Calibration
-                      </Link>
-                    </div>
+                    {!sidebarCollapsed && (
+                      <div className="cip-nav-sublinks">
+                        <Link
+                          to="/projects/$projectId/task-packs"
+                          params={{ projectId: projectIdForNav }}
+                          className="cip-nav-sublink"
+                          activeProps={{ 'data-status': 'active' }}
+                          onClick={() => setMobileNavOpen(false)}
+                          data-testid="nav-task-packs"
+                        >
+                          Task Packs
+                        </Link>
+                        <Link
+                          to="/projects/$projectId/calibrate"
+                          params={{ projectId: projectIdForNav }}
+                          className="cip-nav-sublink"
+                          activeProps={{ 'data-status': 'active' }}
+                          onClick={() => setMobileNavOpen(false)}
+                          data-testid="nav-calibrate"
+                        >
+                          Calibration
+                        </Link>
+                      </div>
+                    )}
                     <Link
                       to="/projects/$projectId/review"
                       params={{ projectId: projectIdForNav }}
@@ -408,16 +518,19 @@ export function StudioShell({ children }: { children: ReactNode }) {
                       activeProps={{ 'data-status': 'active' }}
                       onClick={() => setMobileNavOpen(false)}
                       data-testid="nav-review"
+                      title="Review & Exports"
                     >
                       <span className="cip-nav-dot-icon">
-                        <NavIcon kind="circle" />
+                        <Icon name="review" size={16} />
                       </span>
-                      <span>Review &amp; Exports</span>
+                      {!sidebarCollapsed && <span>Review &amp; Exports</span>}
                     </Link>
                   </div>
 
                   <div className="cip-nav-group">
-                    <div className="cip-nav-group-label">DATA &amp; MODELS</div>
+                    {!sidebarCollapsed && (
+                      <div className="cip-nav-group-label">DATA &amp; MODELS</div>
+                    )}
                     <Link
                       to="/projects/$projectId/datasets"
                       params={{ projectId: projectIdForNav }}
@@ -425,24 +538,27 @@ export function StudioShell({ children }: { children: ReactNode }) {
                       activeProps={{ 'data-status': 'active' }}
                       onClick={() => setMobileNavOpen(false)}
                       data-testid="nav-datasets"
+                      title="Datasets"
                     >
                       <span className="cip-nav-dot-icon">
-                        <NavIcon kind="grid" />
+                        <Icon name="datasets" size={16} />
                       </span>
-                      <span>Datasets</span>
+                      {!sidebarCollapsed && <span>Datasets</span>}
                     </Link>
-                    <div className="cip-nav-sublinks">
-                      <Link
-                        to="/projects/$projectId/annotate"
-                        params={{ projectId: projectIdForNav }}
-                        className="cip-nav-sublink"
-                        activeProps={{ 'data-status': 'active' }}
-                        onClick={() => setMobileNavOpen(false)}
-                        data-testid="nav-annotate"
-                      >
-                        Annotation studio
-                      </Link>
-                    </div>
+                    {!sidebarCollapsed && (
+                      <div className="cip-nav-sublinks">
+                        <Link
+                          to="/projects/$projectId/annotate"
+                          params={{ projectId: projectIdForNav }}
+                          className="cip-nav-sublink"
+                          activeProps={{ 'data-status': 'active' }}
+                          onClick={() => setMobileNavOpen(false)}
+                          data-testid="nav-annotate"
+                        >
+                          Annotation studio
+                        </Link>
+                      </div>
+                    )}
                     <Link
                       to="/projects/$projectId/models"
                       params={{ projectId: projectIdForNav }}
@@ -450,51 +566,55 @@ export function StudioShell({ children }: { children: ReactNode }) {
                       activeProps={{ 'data-status': 'active' }}
                       onClick={() => setMobileNavOpen(false)}
                       data-testid="nav-models"
+                      title="Models"
                     >
                       <span className="cip-nav-dot-icon">
-                        <NavIcon kind="bars" />
+                        <Icon name="model" size={16} />
                       </span>
-                      <span>Models</span>
+                      {!sidebarCollapsed && <span>Models</span>}
                     </Link>
-                    <div className="cip-nav-sublinks">
-                      <Link
-                        to="/projects/$projectId/training"
-                        params={{ projectId: projectIdForNav }}
-                        className="cip-nav-sublink"
-                        activeProps={{ 'data-status': 'active' }}
-                        onClick={() => setMobileNavOpen(false)}
-                        data-testid="nav-training"
-                      >
-                        Training
-                      </Link>
-                      <Link
-                        to="/projects/$projectId/deployments"
-                        params={{ projectId: projectIdForNav }}
-                        className="cip-nav-sublink"
-                        activeProps={{ 'data-status': 'active' }}
-                        onClick={() => setMobileNavOpen(false)}
-                        data-testid="nav-deployments"
-                      >
-                        Deployments
-                      </Link>
-                    </div>
+                    {!sidebarCollapsed && (
+                      <div className="cip-nav-sublinks">
+                        <Link
+                          to="/projects/$projectId/training"
+                          params={{ projectId: projectIdForNav }}
+                          className="cip-nav-sublink"
+                          activeProps={{ 'data-status': 'active' }}
+                          onClick={() => setMobileNavOpen(false)}
+                          data-testid="nav-training"
+                        >
+                          Training
+                        </Link>
+                        <Link
+                          to="/projects/$projectId/deployments"
+                          params={{ projectId: projectIdForNav }}
+                          className="cip-nav-sublink"
+                          activeProps={{ 'data-status': 'active' }}
+                          onClick={() => setMobileNavOpen(false)}
+                          data-testid="nav-deployments"
+                        >
+                          Deployments
+                        </Link>
+                      </div>
+                    )}
                   </div>
                 </>
               )}
 
               <div className="cip-nav-group">
-                <div className="cip-nav-group-label">MANAGE</div>
+                {!sidebarCollapsed && <div className="cip-nav-group-label">MANAGE</div>}
                 <Link
                   to="/reports"
                   className="cip-nav-link"
                   activeProps={{ 'data-status': 'active' }}
                   onClick={() => setMobileNavOpen(false)}
                   data-testid="nav-reports"
+                  title="Reports"
                 >
                   <span className="cip-nav-dot-icon">
-                    <NavIcon kind="grid" />
+                    <Icon name="reports" size={16} />
                   </span>
-                  <span>Reports</span>
+                  {!sidebarCollapsed && <span>Reports</span>}
                 </Link>
                 <Link
                   to="/settings"
@@ -503,13 +623,14 @@ export function StudioShell({ children }: { children: ReactNode }) {
                   activeProps={{ 'data-status': 'active' }}
                   onClick={() => setMobileNavOpen(false)}
                   data-testid="nav-settings"
+                  title="Settings"
                 >
                   <span className="cip-nav-dot-icon">
-                    <NavIcon kind="circle" />
+                    <Icon name="admin" size={16} />
                   </span>
-                  <span>Settings</span>
+                  {!sidebarCollapsed && <span>Settings</span>}
                 </Link>
-                {isAdminOrOwner && (
+                {isAdminOrOwner && !sidebarCollapsed && (
                   <div className="cip-nav-sublinks">
                     <Link
                       to="/settings/security"
@@ -545,15 +666,17 @@ export function StudioShell({ children }: { children: ReactNode }) {
             title="Refresh local processing node health"
           >
             <span className={`cip-node-dot ${nodeDotClass}`} aria-hidden="true" />
-            <span className="cip-node-footer-label">
-              {healthLoading
-                ? 'NODE · CHECKING'
-                : healthError
-                  ? 'LOCAL NODE · OFFLINE'
-                  : workerReady
-                    ? 'LOCAL NODE · READY'
-                    : 'LOCAL NODE · WORKER IDLE'}
-            </span>
+            {!sidebarCollapsed && (
+              <span className="cip-node-footer-label">
+                {healthLoading
+                  ? 'NODE · CHECKING'
+                  : healthError
+                    ? 'LOCAL NODE · OFFLINE'
+                    : workerReady
+                      ? 'LOCAL NODE · READY'
+                      : 'LOCAL NODE · WORKER IDLE'}
+              </span>
+            )}
           </button>
         </div>
       </aside>
@@ -599,8 +722,8 @@ export function StudioShell({ children }: { children: ReactNode }) {
 
             <div className="cip-topbar-search-box" ref={searchWrapRef}>
               <SearchInput
-                aria-label="Search assets and projects"
-                placeholder="Search assets, projects…"
+                aria-label="Search assets and projects (Ctrl+K)"
+                placeholder="Search projects, assets… (⌘K)"
                 value={searchQuery}
                 onFocus={() => setSearchFocused(true)}
                 onChange={(e) => {
@@ -641,19 +764,47 @@ export function StudioShell({ children }: { children: ReactNode }) {
               </StatusPill>
             )}
 
+            <ThemeToggle />
+
             <button
               type="button"
-              style={{
-                background: 'transparent',
-                border: 'none',
-                padding: 0,
-                cursor: 'pointer'
-              }}
+              className="cip-notif-trigger-btn"
+              data-testid="topbar-notifications-btn"
+              aria-label={`Open notifications drawer (${totalAlertCount} alerts)`}
+              onClick={() => setNotificationsOpen(true)}
+              title="Notifications and node alerts"
+            >
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                aria-hidden="true"
+              >
+                <path
+                  d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <path d="M13.73 21a2 2 0 0 1-3.46 0" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              {totalAlertCount > 0 && (
+                <span className="cip-notif-count mono">{totalAlertCount}</span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              className="cip-topbar-node-btn"
               onClick={() => void refreshHealth()}
               disabled={healthLoading}
               title="Click to refresh node readiness"
             >
-              <StatusPill tone={nodeTone}>{nodeLabel}</StatusPill>
+              <StatusPill tone={nodeTone} dot>
+                {nodeLabel}
+              </StatusPill>
             </button>
 
             {user && (
@@ -679,6 +830,7 @@ export function StudioShell({ children }: { children: ReactNode }) {
                         </div>
                       )}
                     </div>
+                    <ThemeToggle />
                     <Button
                       variant="secondary"
                       size="sm"
@@ -698,6 +850,63 @@ export function StudioShell({ children }: { children: ReactNode }) {
 
         <main className="cip-content">{children}</main>
       </div>
+
+      {user && (
+        <nav
+          className="cip-mobile-bottom-nav"
+          aria-label="Mobile Bottom Navigation"
+          data-testid="mobile-bottom-nav"
+        >
+          <Link
+            to="/live"
+            className="cip-mobile-bottom-link"
+            activeProps={{ 'data-status': 'active' }}
+          >
+            <Icon name="live-session" size={18} />
+            <span>Live</span>
+          </Link>
+          <Link
+            to="/"
+            className="cip-mobile-bottom-link"
+            activeProps={{ 'data-status': 'active' }}
+            activeOptions={{ exact: true }}
+          >
+            <Icon name="camera" size={18} />
+            <span>Overview</span>
+          </Link>
+          <Link
+            to="/capture"
+            className="cip-mobile-bottom-link"
+            activeProps={{ 'data-status': 'active' }}
+          >
+            <Icon name="transfer" size={18} />
+            <span>Capture</span>
+          </Link>
+          <Link
+            to="/projects"
+            className="cip-mobile-bottom-link"
+            activeProps={{ 'data-status': 'active' }}
+          >
+            <Icon name="task-pack" size={18} />
+            <span>Projects</span>
+          </Link>
+          <button
+            type="button"
+            className="cip-mobile-bottom-link"
+            onClick={() => setMobileNavOpen(true)}
+            aria-label="Open full menu"
+          >
+            <Icon name="admin" size={18} />
+            <span>More</span>
+          </button>
+        </nav>
+      )}
+
+      <NotificationsDrawer
+        open={notificationsOpen}
+        onClose={() => setNotificationsOpen(false)}
+        systemAlerts={systemAlerts}
+      />
     </div>
   );
 }

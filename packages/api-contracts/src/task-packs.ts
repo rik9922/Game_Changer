@@ -52,6 +52,100 @@ export const ModelArtifactStatusSchema = Type.Union([
 ]);
 export type ModelArtifactStatus = Static<typeof ModelArtifactStatusSchema>;
 
+export const TaskPackLiveCapabilitySchema = Type.Object(
+  {
+    supports_live_input: Type.Boolean(),
+    live_mode: Type.Optional(
+      Type.Union([
+        Type.Literal('stationary_bench'),
+        Type.Literal('continuous_stream'),
+        Type.Literal('pass_counting')
+      ])
+    ),
+    supported_frame_formats: Type.Optional(Type.Array(Type.String({ minLength: 1 }))),
+    preferred_input_dimensions: Type.Optional(
+      Type.Object(
+        {
+          width: Type.Integer({ minimum: 64, maximum: 1920 }),
+          height: Type.Integer({ minimum: 64, maximum: 1080 })
+        },
+        { additionalProperties: false }
+      )
+    ),
+    max_input_dimensions: Type.Optional(
+      Type.Object(
+        {
+          width: Type.Integer({ minimum: 64, maximum: 1920 }),
+          height: Type.Integer({ minimum: 64, maximum: 1080 })
+        },
+        { additionalProperties: false }
+      )
+    ),
+    cadence: Type.Optional(
+      Type.Object(
+        {
+          min_fps: Type.Integer({ minimum: 1, maximum: 30 }),
+          preferred_fps: Type.Integer({ minimum: 1, maximum: 30 }),
+          max_fps: Type.Integer({ minimum: 1, maximum: 30 }),
+          backpressure_policy: Type.Literal('latest_frame_wins')
+        },
+        { additionalProperties: false }
+      )
+    ),
+    runtime: Type.Optional(
+      Type.Object(
+        {
+          allowed_placements: Type.Array(
+            Type.Union([
+              Type.Literal('local_worker_python'),
+              Type.Literal('browser_wasm'),
+              Type.Literal('browser_webgpu')
+            ]),
+            { minItems: 1 }
+          ),
+          max_inference_budget_ms: Type.Integer({ minimum: 10, maximum: 5000 }),
+          stale_result_after_ms: Type.Integer({ minimum: 200, maximum: 30000 }),
+          max_memory_mb: Type.Integer({ minimum: 64, maximum: 2048 })
+        },
+        { additionalProperties: false }
+      )
+    ),
+    tracking: Type.Optional(
+      Type.Object(
+        {
+          enabled: Type.Boolean(),
+          algorithm: Type.Union([Type.Literal('none'), Type.Literal('bytetrack_iou_kalman')]),
+          max_lost_ms: Type.Integer({ minimum: 100, maximum: 10000 }),
+          confirm_hits: Type.Integer({ minimum: 1, maximum: 10 })
+        },
+        { additionalProperties: false }
+      )
+    ),
+    quality_gates: Type.Optional(
+      Type.Object(
+        {
+          abstain_on_blur: Type.Boolean(),
+          abstain_on_exposure_fail: Type.Boolean(),
+          min_sharpness_variance: Type.Number({ minimum: 1, maximum: 500 })
+        },
+        { additionalProperties: false }
+      )
+    ),
+    calibration: Type.Optional(
+      Type.Object(
+        {
+          require_for_physical_units: Type.Boolean(),
+          fallback_coordinate_space: Type.Literal('pixel')
+        },
+        { additionalProperties: false }
+      )
+    ),
+    unsupported_scenarios: Type.Optional(Type.Array(Type.String({ minLength: 1 })))
+  },
+  { additionalProperties: false }
+);
+export type TaskPackLiveCapability = Static<typeof TaskPackLiveCapabilitySchema>;
+
 export const TaskPackManifestSchema = Type.Object(
   {
     manifest_version: Type.Literal('1'),
@@ -89,7 +183,8 @@ export const TaskPackManifestSchema = Type.Object(
       pack: Type.String({ minLength: 1 }),
       third_party_notices: Type.Optional(Type.Array(Type.String()))
     }),
-    limitations: Type.Array(Type.String({ minLength: 1 }), { minItems: 1 })
+    limitations: Type.Array(Type.String({ minLength: 1 }), { minItems: 1 }),
+    live: Type.Optional(TaskPackLiveCapabilitySchema)
   },
   { additionalProperties: false }
 );

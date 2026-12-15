@@ -201,4 +201,56 @@ describe('P10 task pack validator & schema engine', () => {
       )
     ).toThrow(/ADR-005|AGPL|ultralytics/i);
   });
+
+  it('validates P49 live capability blocks and blocks live calibration-check or invalid cadence', () => {
+    const validLive = validateTaskPackManifest(
+      makeValidManifest({
+        live: {
+          supports_live_input: true,
+          live_mode: 'stationary_bench',
+          cadence: {
+            min_fps: 1,
+            preferred_fps: 5,
+            max_fps: 10,
+            backpressure_policy: 'latest_frame_wins'
+          },
+          calibration: {
+            require_for_physical_units: true,
+            fallback_coordinate_space: 'pixel'
+          }
+        }
+      })
+    );
+    expect(validLive.live?.supports_live_input).toBe(true);
+
+    expect(() =>
+      validateTaskPackManifest(
+        makeValidManifest({
+          execution: {
+            adapter: 'opencv_calibration',
+            max_runtime_seconds: 120,
+            max_memory_mb: 1024,
+            cancellation_supported: true
+          },
+          live: { supports_live_input: true }
+        })
+      )
+    ).toThrow(/cannot declare supports_live_input=true/i);
+
+    expect(() =>
+      validateTaskPackManifest(
+        makeValidManifest({
+          live: {
+            supports_live_input: true,
+            cadence: {
+              min_fps: 2,
+              preferred_fps: 10,
+              max_fps: 5,
+              backpressure_policy: 'latest_frame_wins'
+            }
+          }
+        })
+      )
+    ).toThrow(/min_fps <= preferred_fps <= max_fps/i);
+  });
 });

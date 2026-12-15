@@ -56,5 +56,11 @@
   },
   "limitations": [
     "Requires planar scale or homography to convert intrinsics into physical mm dimensions."
-  ]
+  ],
+  "live": {
+    "supports_live_input": false,
+    "unsupported_scenarios": [
+      "Continuous live video frames (multi-angle still calibration views required for global bundle adjustment)"
+    ]
+  }
 }
