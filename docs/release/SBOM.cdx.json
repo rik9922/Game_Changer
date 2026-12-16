@@ -1,10 +1,10 @@
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "serialNumber": "urn:uuid:c2b5ea07-b148-421d-ab75-097907be6676",
+  "serialNumber": "urn:uuid:7d5661f7-7c65-4893-af25-818a717d1113",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-14T16:10:16.059Z",
+    "timestamp": "2026-12-16T15:37:02.962Z",
     "component": {
       "type": "application",
       "name": "camera-intelligence-platform",

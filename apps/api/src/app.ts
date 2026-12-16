@@ -11,6 +11,7 @@ import { AppError, buildErrorEnvelope } from './common/errors.js';
 import { isOriginAllowedForLocalApp } from './common/origin.js';
 import type { AppConfig } from './config/env.js';
 import type { AppDb } from './db/client.js';
+import { adminRoutes } from './modules/admin/admin.routes.js';
 import { createRequireAuth } from './modules/auth/auth.plugin.js';
 import { authRoutes } from './modules/auth/auth.routes.js';
 import { AuthService } from './modules/auth/auth.service.js';
@@ -37,8 +38,8 @@ import {
   type LiveFrameProcessor,
   PythonLoopbackLiveProcessor
 } from './modules/live/live-frame-bridge.js';
-import { liveRoutes } from './modules/live/live.routes.js';
 import { LiveSessionsService } from './modules/live/live-sessions.service.js';
+import { liveRoutes } from './modules/live/live.routes.js';
 import { captureSessionRoutes } from './modules/media/capture-sessions.routes.js';
 import {
   type DeletionBlockerProvider,
@@ -447,6 +448,12 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
     webOrigin: deps.config.webOrigin,
     requireAuth,
     collabHub
+  });
+
+  await app.register(adminRoutes, {
+    db: deps.db,
+    requireAuth,
+    liveSessionsService
   });
 
   app.addHook('onClose', async () => {

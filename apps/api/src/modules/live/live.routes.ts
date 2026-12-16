@@ -423,7 +423,12 @@ export const liveRoutes: FastifyPluginAsync<LiveRoutesOptions> = async (fastify,
           ? request.headers['x-forwarded-host']
           : undefined;
       if (
-        !isOriginAllowedForLocalApp(originHeader, opts.webOrigin, request.headers.host, forwardedHost)
+        !isOriginAllowedForLocalApp(
+          originHeader,
+          opts.webOrigin,
+          request.headers.host,
+          forwardedHost
+        )
       ) {
         socket.close(1008, 'Origin rejected');
         return;
@@ -431,11 +436,7 @@ export const liveRoutes: FastifyPluginAsync<LiveRoutesOptions> = async (fastify,
 
       let resolved: { actor: LiveActor; deviceId: string | null } | null;
       try {
-        resolved = await resolveWsActor(
-          request,
-          request.params.sessionId,
-          request.query.ticket
-        );
+        resolved = await resolveWsActor(request, request.params.sessionId, request.query.ticket);
       } catch (err) {
         if (err instanceof AppError && err.statusCode === 4003) {
           socket.close(4003, 'DEVICE_REVOKED');
@@ -459,12 +460,7 @@ export const liveRoutes: FastifyPluginAsync<LiveRoutesOptions> = async (fastify,
       }
 
       const afterSeq = request.query.after_seq ?? 0;
-      const dbHistory = await svc.listSessionEvents(
-        session.id,
-        resolved.actor,
-        afterSeq,
-        200
-      );
+      const dbHistory = await svc.listSessionEvents(session.id, resolved.actor, afterSeq, 200);
       const hubHistory = svc.liveHub.getSince(session.workspace_id, session.id, afterSeq);
       const mergedBySeq = new Map<number, LiveSessionEventRecord>();
       for (const evt of dbHistory.events) {
@@ -515,6 +511,23 @@ export const liveRoutes: FastifyPluginAsync<LiveRoutesOptions> = async (fastify,
       }
     },
     async (socket, request) => {
+      // Attach message listener synchronously before async DB/auth awaits so early frames
+      // arriving immediately after upgrade (including oversize frames) are never missed.
+      let closed = false;
+      const preReadyState: { frame: { raw: unknown; isBinary: boolean } | null } = { frame: null };
+      const readyState: { onMessage: ((raw: unknown, isBinary: boolean) => void) | null } = {
+        onMessage: null
+      };
+
+      socket.on('message', (raw: unknown, isBinary: boolean) => {
+        if (closed) return;
+        if (readyState.onMessage) {
+          readyState.onMessage(raw, isBinary);
+          return;
+        }
+        preReadyState.frame = { raw, isBinary };
+      });
+
       const originHeader =
         typeof request.headers.origin === 'string' ? request.headers.origin : undefined;
       const forwardedHost =
@@ -522,20 +535,25 @@ export const liveRoutes: FastifyPluginAsync<LiveRoutesOptions> = async (fastify,
           ? request.headers['x-forwarded-host']
           : undefined;
       if (
-        !isOriginAllowedForLocalApp(originHeader, opts.webOrigin, request.headers.host, forwardedHost)
+        !isOriginAllowedForLocalApp(
+          originHeader,
+          opts.webOrigin,
+          request.headers.host,
+          forwardedHost
+        )
       ) {
+        closed = true;
+        preReadyState.frame = null;
         socket.close(1008, 'Origin rejected');
         return;
       }
 
       let resolved: { actor: LiveActor; deviceId: string | null } | null;
       try {
-        resolved = await resolveWsActor(
-          request,
-          request.params.sessionId,
-          request.query.ticket
-        );
+        resolved = await resolveWsActor(request, request.params.sessionId, request.query.ticket);
       } catch (err) {
+        closed = true;
+        preReadyState.frame = null;
         if (err instanceof AppError && err.statusCode === 4003) {
           socket.close(4003, 'DEVICE_REVOKED');
           return;
@@ -544,6 +562,8 @@ export const liveRoutes: FastifyPluginAsync<LiveRoutesOptions> = async (fastify,
         return;
       }
       if (!resolved) {
+        closed = true;
+        preReadyState.frame = null;
         socket.close(1008, 'Authentication required');
         return;
       }
@@ -552,11 +572,15 @@ export const liveRoutes: FastifyPluginAsync<LiveRoutesOptions> = async (fastify,
       try {
         session = await svc.getSession(request.params.sessionId, resolved.actor);
       } catch {
+        closed = true;
+        preReadyState.frame = null;
         socket.close(1008, 'Session access denied');
         return;
       }
 
       if (session.status !== 'running' && session.status !== 'degraded') {
+        closed = true;
+        preReadyState.frame = null;
         socket.close(4009, 'SESSION_NOT_ACTIVE');
         return;
       }
@@ -579,7 +603,6 @@ export const liveRoutes: FastifyPluginAsync<LiveRoutesOptions> = async (fastify,
       let droppedSuperseded = 0;
       let consecutiveBadPackets = 0;
       let transientSeq = 0;
-      let closed = false;
 
       const sendAck = (seq: number, accepted: boolean) => {
         if (socket.readyState === socket.OPEN) {
@@ -670,15 +693,18 @@ export const liveRoutes: FastifyPluginAsync<LiveRoutesOptions> = async (fastify,
           ).milestone_events;
           const milestones = Array.isArray(rawMilestones) ? rawMilestones : [];
 
-          if (milestones.length > 0 || result.frame_seq % 10 === 0) {
+          const latestSummary = {
+            last_frame_seq: result.frame_seq,
+            coordinate_space: result.coordinate_space,
+            ...(result.session_aggregate ?? {})
+          };
+          svc.recordLatestStreamSummary(session.id, latestSummary);
+
+          if (milestones.length > 0 || result.frame_seq === 1 || result.frame_seq % 10 === 0) {
             await svc.persistStreamOutcome({
               sessionId: session.id,
               workspaceId: session.workspace_id,
-              summaryUpdate: {
-                last_frame_seq: result.frame_seq,
-                coordinate_space: result.coordinate_space,
-                ...(result.session_aggregate ?? {})
-              },
+              summaryUpdate: latestSummary,
               milestoneEvents: milestones
             });
           }
@@ -701,7 +727,7 @@ export const liveRoutes: FastifyPluginAsync<LiveRoutesOptions> = async (fastify,
         }
       };
 
-      socket.on('message', (raw: unknown, isBinary: boolean) => {
+      readyState.onMessage = (raw: unknown, isBinary: boolean) => {
         if (!isBinary) {
           consecutiveBadPackets += 1;
           if (consecutiveBadPackets >= 10) {
@@ -719,10 +745,16 @@ export const liveRoutes: FastifyPluginAsync<LiveRoutesOptions> = async (fastify,
         }
         waitingPacket = packet;
         void drainLoop();
-      });
+      };
+      if (preReadyState.frame !== null) {
+        const queued = preReadyState.frame;
+        preReadyState.frame = null;
+        readyState.onMessage(queued.raw, queued.isBinary);
+      }
 
       const cleanup = () => {
         closed = true;
+        preReadyState.frame = null;
         waitingPacket = null;
         unregisterSocket();
       };

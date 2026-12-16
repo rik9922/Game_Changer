@@ -1,0 +1,20 @@
+{
+  "schemaVersion": "p57.live_fullstack_e2e.v1",
+  "executedAtUtc": "2026-12-16T15:51:47.113Z",
+  "passed": true,
+  "sessionId": "lsn_2081fac9-5a6a-4285-9b99-c70009f366e4",
+  "inferenceSnapshot": {
+    "workerFpsLabel": "72.3 FPS",
+    "fpsVal": 72.3
+  },
+  "snapshotsAndClipsCount": 2,
+  "serverState": {
+    "sessionStatus": "completed",
+    "lastEventSeq": 4,
+    "framesProcessed": 13,
+    "heavySlotBusy": false,
+    "totalLiveSessions": 1,
+    "mediaAssetsCount": 2
+  },
+  "pageErrors": []
+}

@@ -1,4 +1,9 @@
-import type { CalibrationProfile, Device, TaskPackSummary } from '@camera-intel/api-contracts';
+import type {
+  CalibrationProfile,
+  Device,
+  LiveFrameHeaderV1Contract,
+  TaskPackSummary
+} from '@camera-intel/api-contracts';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -19,7 +24,27 @@ import {
   StatusPill,
   useNotifications
 } from '../components/ui/index.js';
-import { listCalibrationProfiles, listWorkspaceDevices, uploadProjectFile } from '../lib/api.js';
+import {
+  ApiClientError,
+  createLiveSession,
+  getLiveSession,
+  getLiveSessionSummary,
+  issueLiveStreamTicket,
+  listCalibrationProfiles,
+  listLiveSessionEvents,
+  listProjectLiveSessions,
+  listWorkspaceDevices,
+  pauseLiveSession,
+  promoteLiveSnapshot,
+  resumeLiveSession,
+  sendLiveHeartbeat,
+  startLiveSession,
+  stopLiveSession,
+  updateLiveSessionConfig,
+  uploadProjectFile
+} from '../lib/api.js';
+
+const LIVE_CLIP_MAX_SECONDS = 30;
 import { getStudioErrorMessage, useStudio } from '../studio/StudioContext.js';
 import { LiveEventDrawer } from './LiveEventDrawer.js';
 import { LiveOverlayCanvas } from './LiveOverlayCanvas.js';
@@ -29,6 +54,11 @@ import {
   type SchedulerSnapshot,
   type VideoWithRvfcLike
 } from './frameScheduler.js';
+import {
+  cacheLiveSessionSummary,
+  enqueueLiveOfflineOp,
+  syncPendingLiveOps
+} from './liveOfflineStore.js';
 import {
   type CountingPolicy,
   INITIAL_LIVE_METRICS,
@@ -40,10 +70,13 @@ import {
   buildLabelledHarnessTick,
   deriveLiveStatusCode,
   getLocalLiveSession,
+  liveSessionDtoToRecord,
+  liveSessionEventDtoToTimeline,
   loadLocalLiveSessions,
   saveLocalLiveSession,
   transitionLiveState
 } from './liveSessionMachine.js';
+import { LiveStreamClient, mapLiveResultToUiOverlay } from './liveStreamClient.js';
 
 const LIVE_CANDIDATE_PACKS = new Set([
   'baseline-inspection',
@@ -98,8 +131,59 @@ export function LiveLaunchPage() {
   const camCaps = useMemo(() => checkCameraCapabilities(), []);
 
   useEffect(() => {
-    setRecentSessions(loadLocalLiveSessions());
-  }, []);
+    let active = true;
+    const local = loadLocalLiveSessions();
+    setRecentSessions(local);
+
+    if (selectedWorkspaceId) {
+      const flush = () => {
+        void syncPendingLiveOps(selectedWorkspaceId, async (op) => {
+          if (op.op_type === 'session.stop') {
+            await stopLiveSession(op.session_id);
+          }
+        });
+      };
+      flush();
+      window.addEventListener('online', flush);
+
+      if (selectedProjectId) {
+        void listProjectLiveSessions(selectedProjectId)
+          .then((remoteList) => {
+            if (!active) return;
+            const merged = new Map<string, LiveSessionRecord>();
+            for (const loc of local) {
+              merged.set(loc.id, loc);
+            }
+            for (const dto of remoteList) {
+              const existing = merged.get(dto.id);
+              const rec = liveSessionDtoToRecord(
+                dto,
+                selectedProject?.name,
+                existing?.timeline ?? []
+              );
+              merged.set(dto.id, {
+                ...rec,
+                snapshotAssetIds: existing?.snapshotAssetIds ?? []
+              });
+            }
+            setRecentSessions(
+              Array.from(merged.values()).sort((a, b) =>
+                b.createdAtIso.localeCompare(a.createdAtIso)
+              )
+            );
+          })
+          .catch(() => undefined);
+      }
+      return () => {
+        active = false;
+        window.removeEventListener('online', flush);
+      };
+    }
+
+    return () => {
+      active = false;
+    };
+  }, [selectedProject?.name, selectedProjectId, selectedWorkspaceId]);
 
   useEffect(() => {
     if (!selectedWorkspaceId) {
@@ -184,7 +268,7 @@ export function LiveLaunchPage() {
                   : 'Local Node Ready · Worker Idle'}
             </StatusPill>
             <StatusPill tone="info" dot>
-              UI Studio Ready (P47) · Worker Streaming Next (P48–P51)
+              Live WebSocket &amp; Offline Sync Active
             </StatusPill>
           </>
         }
@@ -216,10 +300,9 @@ export function LiveLaunchPage() {
       )}
 
       {!workerReady && (
-        <InfoBanner tone="info" title="Python Worker Idle / P49 Streaming Pending">
-          Local camera preview, P15 snapshot capture, and explicitly labelled P47 UI Harness
-          simulations work immediately. Real continuous worker inference connects in Phases P48–P51;
-          use Batch Analysis for live worker jobs today.
+        <InfoBanner tone="info" title="Python Worker Idle">
+          Local camera preview, P15 snapshot capture, and explicitly labelled UI Harness simulations
+          work immediately. Start the Python vision worker for continuous live inference.
         </InfoBanner>
       )}
 
@@ -248,7 +331,7 @@ export function LiveLaunchPage() {
                       </div>
                     </div>
                     <StatusPill tone={candidate ? 'success' : 'neutral'} dot>
-                      {candidate ? 'Live Supported (P49)' : 'Batch Only'}
+                      {candidate ? 'Live Supported' : 'Batch Only'}
                     </StatusPill>
                   </div>
                 );
@@ -300,7 +383,7 @@ export function LiveLaunchPage() {
                     <div className="small muted mono">Device {dev.id} · LAN Transfer Ready</div>
                   </div>
                   <StatusPill tone="info" dot>
-                    Remote Stream (P52)
+                    LAN Live Stream Ready
                   </StatusPill>
                 </div>
               ))
@@ -360,13 +443,27 @@ export function LiveLaunchPage() {
                     </td>
                     <td className="mono">{ses.metrics.coordinateSpace}</td>
                     <td>
-                      <Link
-                        to="/live/sessions/$sessionId"
-                        params={{ sessionId: ses.id }}
-                        className="cip-btn cip-btn-secondary cip-btn-sm"
-                      >
-                        Inspect
-                      </Link>
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        {(ses.state === 'running' ||
+                          ses.state === 'paused' ||
+                          ses.state === 'degraded' ||
+                          ses.state === 'reconnecting') && (
+                          <Link
+                            to="/live/session/$sessionId"
+                            params={{ sessionId: ses.id }}
+                            className="cip-btn cip-btn-primary cip-btn-sm"
+                          >
+                            Monitor Live Stream →
+                          </Link>
+                        )}
+                        <Link
+                          to="/live/sessions/$sessionId"
+                          params={{ sessionId: ses.id }}
+                          className="cip-btn cip-btn-secondary cip-btn-sm"
+                        >
+                          Inspect
+                        </Link>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -401,10 +498,12 @@ export function LiveSetupPreflightPage() {
       'particle-inspection'
   );
   const [sourceLabel, setSourceLabel] = useState('Workstation Browser Camera');
+  const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
   const [calibrationId, setCalibrationId] = useState('');
   const [countingPolicy, setCountingPolicy] = useState<CountingPolicy>('stationary_bench');
   const [profiles, setProfiles] = useState<CalibrationProfile[]>([]);
   const [devices, setDevices] = useState<Device[]>([]);
+  const [launching, setLaunching] = useState(false);
 
   const camCaps = useMemo(() => checkCameraCapabilities(), []);
   const workerReady = Boolean(nodeInfo?.capabilities.vision_worker_connected);
@@ -441,44 +540,84 @@ export function LiveSetupPreflightPage() {
 
   const preflightPassed = camCaps.hasGetUserMedia && camCaps.isSecureContext;
 
-  function handleLaunchSession() {
-    const id = makeSessionId();
-    const project = projects.find((p) => p.id === projectId);
-    const pack = taskPacks.find((p) => p.id === packId);
-    const calProfile = profiles.find((p) => p.id === calibrationId) ?? null;
+  async function handleLaunchSession() {
+    if (launching || !packCandidate) return;
+    setLaunching(true);
+    try {
+      const project = projects.find((p) => p.id === projectId);
+      const pack = taskPacks.find((p) => p.id === packId);
+      const calProfile = profiles.find((p) => p.id === calibrationId) ?? null;
 
-    const record: LiveSessionRecord = {
-      id,
-      projectId: project?.id ?? (projectId || null),
-      projectName: project?.name ?? 'Unassigned Workspace Project',
-      taskPackId: packId,
-      taskPackName: pack?.display_name ?? packId,
-      sourceLabel,
-      calibrationProfileId: calProfile?.id ?? null,
-      calibrationProfileName: calProfile?.name ?? null,
-      countingPolicy,
-      state: 'camera_permission_required',
-      createdAtIso: new Date().toISOString(),
-      endedAtIso: null,
-      elapsedSec: 0,
-      storageBasis: 'local_ui_cache_p47',
-      metrics: INITIAL_LIVE_METRICS(Boolean(calProfile), countingPolicy),
-      timeline: [
-        {
-          id: `evt_setup_${Date.now()}`,
-          seq: 1,
-          timestampIso: new Date().toISOString(),
-          elapsedSec: 0,
-          kind: 'lifecycle',
-          title: 'Preflight completed — session created',
-          detail: `Pack ${packId} · Policy ${countingPolicy} · ${calProfile ? `Calibrated (${calProfile.name})` : 'Pixel-only (px)'}`,
-          severity: 'info'
+      let id = makeSessionId();
+      let serverBacked = false;
+      const targetProjectId = project?.id ?? (projectId || null);
+
+      if (targetProjectId) {
+        try {
+          const created = await createLiveSession(targetProjectId, {
+            task_pack_id: packId,
+            task_pack_version: pack?.latest_version?.version ?? '0.1.0',
+            calibration_profile_id: calProfile?.id ?? null,
+            source_label: sourceLabel,
+            device_id: selectedDeviceId,
+            processing_location: 'local_worker_python',
+            config: {
+              counting_semantics:
+                countingPolicy === 'flow_counting' ? 'flow_counting' : 'stationary_bench'
+            }
+          });
+          id = created.id;
+          serverBacked = true;
+          await cacheLiveSessionSummary({
+            session_id: created.id,
+            workspace_id: created.workspace_id,
+            project_id: created.project_id,
+            session: created,
+            cached_at: new Date().toISOString()
+          });
+        } catch {
+          // Offline or unauthenticated fallback uses local UI cache ID
         }
-      ],
-      snapshotAssetIds: []
-    };
-    saveLocalLiveSession(record);
-    void navigate({ to: '/live/session/$sessionId', params: { sessionId: id } });
+      }
+
+      const record: LiveSessionRecord = {
+        id,
+        projectId: targetProjectId,
+        projectName: project?.name ?? 'Unassigned Workspace Project',
+        taskPackId: packId,
+        taskPackVersion: pack?.latest_version?.version ?? '0.1.0',
+        taskPackName: pack?.display_name ?? packId,
+        sourceLabel,
+        deviceId: selectedDeviceId,
+        serverBacked,
+        calibrationProfileId: calProfile?.id ?? null,
+        calibrationProfileName: calProfile?.name ?? null,
+        countingPolicy,
+        state: 'camera_permission_required',
+        createdAtIso: new Date().toISOString(),
+        endedAtIso: null,
+        elapsedSec: 0,
+        storageBasis: 'local_ui_cache_p47',
+        metrics: INITIAL_LIVE_METRICS(Boolean(calProfile), countingPolicy),
+        timeline: [
+          {
+            id: `evt_setup_${Date.now()}`,
+            seq: 1,
+            timestampIso: new Date().toISOString(),
+            elapsedSec: 0,
+            kind: 'lifecycle',
+            title: 'Preflight completed — session created',
+            detail: `Pack ${packId} · Policy ${countingPolicy} · ${calProfile ? `Calibrated (${calProfile.name})` : 'Pixel-only (px)'}`,
+            severity: 'info'
+          }
+        ],
+        snapshotAssetIds: []
+      };
+      saveLocalLiveSession(record);
+      void navigate({ to: '/live/session/$sessionId', params: { sessionId: id } });
+    } finally {
+      setLaunching(false);
+    }
   }
 
   return (
@@ -541,13 +680,25 @@ export function LiveSetupPreflightPage() {
               <span className="cip-field-label">Camera Source</span>
               <select
                 className="cip-select"
-                value={sourceLabel}
-                onChange={(e) => setSourceLabel(e.target.value)}
+                value={selectedDeviceId ?? 'workstation'}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === 'workstation') {
+                    setSelectedDeviceId(null);
+                    setSourceLabel('Workstation Browser Camera');
+                  } else {
+                    const matched = devices.find((d) => d.id === val);
+                    setSelectedDeviceId(val);
+                    setSourceLabel(
+                      matched ? `Paired Device: ${matched.label}` : 'Paired Mobile Device'
+                    );
+                  }
+                }}
               >
-                <option value="Workstation Browser Camera">Workstation Browser Camera</option>
+                <option value="workstation">Workstation Browser Camera</option>
                 {devices.map((d) => (
-                  <option key={d.id} value={`Paired Device: ${d.label}`}>
-                    Paired Device: {d.label} (LAN Streaming P52)
+                  <option key={d.id} value={d.id}>
+                    Paired Device: {d.label} (LAN Live Stream)
                   </option>
                 ))}
               </select>
@@ -614,7 +765,7 @@ export function LiveSetupPreflightPage() {
             <div className="cip-pack-readiness-row">
               <span>Python Vision Worker</span>
               <StatusPill tone={workerReady ? 'success' : 'info'}>
-                {workerReady ? 'CONNECTED (P49 TARGET)' : 'IDLE (UI HARNESS AVAILABLE)'}
+                {workerReady ? 'CONNECTED' : 'IDLE (UI HARNESS AVAILABLE)'}
               </StatusPill>
             </div>
             <div className="cip-pack-readiness-row">
@@ -643,11 +794,11 @@ export function LiveSetupPreflightPage() {
               <Button
                 variant="primary"
                 size="lg"
-                onClick={handleLaunchSession}
+                onClick={() => void handleLaunchSession()}
                 disabled={!packCandidate}
                 data-testid="live-setup-launch-btn"
               >
-                Create &amp; Enter Live Studio
+                {launching ? 'Creating Live Session...' : 'Create & Enter Live Studio'}
               </Button>
               <Link to="/capture" className="cip-btn cip-btn-secondary cip-btn-lg">
                 Upload / Still Capture Instead
@@ -666,7 +817,7 @@ export function LiveSetupPreflightPage() {
 export function LiveWorkspacePage() {
   const { sessionId } = useParams({ from: '/live/session/$sessionId' });
   const navigate = useNavigate();
-  const { nodeInfo, selectedProjectId } = useStudio();
+  const { nodeInfo, selectedWorkspaceId, selectedProjectId } = useStudio();
   const { notify } = useNotifications();
 
   const [sessionRecord, setSessionRecord] = useState<LiveSessionRecord>(() => {
@@ -704,16 +855,34 @@ export function LiveWorkspacePage() {
   const [resolutionLabel, setResolutionLabel] = useState<string | null>(null);
   const [harnessLoopRunning, setHarnessLoopRunning] = useState(false);
   const [savingSnapshot, setSavingSnapshot] = useState(false);
+  const [recordingClip, setRecordingClip] = useState(false);
+  const [savingClip, setSavingClip] = useState(false);
+  const [clipElapsedSec, setClipElapsedSec] = useState(0);
   const [elapsedSec, setElapsedSec] = useState(sessionRecord.elapsedSec);
   const [localCameras, setLocalCameras] = useState<MediaDeviceInfo[]>([]);
   const [selectedDeviceId, setSelectedDeviceId] = useState('');
   const [targetFps, setTargetFps] = useState(5);
   const [simulatedLagMs, setSimulatedLagMs] = useState<0 | 150 | 350>(0);
   const [schedulerSnap, setSchedulerSnap] = useState<SchedulerSnapshot | null>(null);
+  const [liveAnalysisRunning, setLiveAnalysisRunning] = useState(false);
+  const [eventsConnected, setEventsConnected] = useState(false);
+  const [mediaWsConnected, setMediaWsConnected] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const schedulerRef = useRef<CameraFrameScheduler | null>(null);
+  const streamClientRef = useRef<LiveStreamClient | null>(null);
+  const heartbeatRef = useRef<number | null>(null);
+  const ageTimerRef = useRef<number | null>(null);
+  const lastResultEpochRef = useRef<number | null>(null);
+  const liveAnalysisActiveRef = useRef(false);
+  const latestFrameSeqRef = useRef(0);
+  const clipRecorderRef = useRef<MediaRecorder | null>(null);
+  const clipChunksRef = useRef<Blob[]>([]);
+  const clipTimerRef = useRef<number | null>(null);
+  const clipUploadEnabledRef = useRef(false);
+  const sessionRecordRef = useRef(sessionRecord);
+  sessionRecordRef.current = sessionRecord;
   const elapsedSecRef = useRef(elapsedSec);
   const simulatedLagRef = useRef(simulatedLagMs);
   const stepHarnessRef = useRef<(abstained?: boolean) => void>(() => undefined);
@@ -755,8 +924,50 @@ export function LiveWorkspacePage() {
     [elapsedSec, sessionRecord]
   );
 
-  // Stop scheduler + camera hardware reliably on unmount or pagehide
+  const stopLiveStreamTransport = useCallback(() => {
+    liveAnalysisActiveRef.current = false;
+    setLiveAnalysisRunning(false);
+    if (heartbeatRef.current !== null) {
+      window.clearInterval(heartbeatRef.current);
+      heartbeatRef.current = null;
+    }
+    if (ageTimerRef.current !== null) {
+      window.clearInterval(ageTimerRef.current);
+      ageTimerRef.current = null;
+    }
+    if (streamClientRef.current) {
+      streamClientRef.current.disconnect();
+      streamClientRef.current = null;
+    }
+    setEventsConnected(false);
+    setMediaWsConnected(false);
+  }, []);
+
+  const stopClipRecorder = useCallback((uploadClip: boolean) => {
+    clipUploadEnabledRef.current = uploadClip;
+    if (clipTimerRef.current !== null) {
+      window.clearInterval(clipTimerRef.current);
+      clipTimerRef.current = null;
+    }
+    const recorder = clipRecorderRef.current;
+    if (recorder && recorder.state !== 'inactive') {
+      try {
+        recorder.stop();
+      } catch {
+        // Ignore already-stopped recorder state during teardown
+      }
+    }
+    if (!uploadClip) {
+      clipChunksRef.current = [];
+    }
+    setRecordingClip(false);
+    setClipElapsedSec(0);
+  }, []);
+
+  // Stop recorder + scheduler + WS + camera hardware reliably on unmount or pagehide
   const releaseCamera = useCallback(() => {
+    stopClipRecorder(false);
+    stopLiveStreamTransport();
     if (schedulerRef.current) {
       schedulerRef.current.stop();
       schedulerRef.current = null;
@@ -770,7 +981,42 @@ export function LiveWorkspacePage() {
     }
     setCameraActive(false);
     setResolutionLabel(null);
-  }, []);
+  }, [stopClipRecorder, stopLiveStreamTransport]);
+
+  // Flush offline outbox when connectivity returns & hydrate direct-URL server sessions
+  useEffect(() => {
+    if (!selectedWorkspaceId) return;
+    const flush = () => {
+      void syncPendingLiveOps(selectedWorkspaceId, async (op) => {
+        if (op.op_type === 'session.stop') {
+          await stopLiveSession(op.session_id);
+        }
+      });
+    };
+    flush();
+    window.addEventListener('online', flush);
+    return () => {
+      window.removeEventListener('online', flush);
+    };
+  }, [selectedWorkspaceId]);
+
+  useEffect(() => {
+    if (getLocalLiveSession(sessionId)) return;
+    let active = true;
+    void getLiveSession(sessionId)
+      .then((remote) => {
+        if (!active) return;
+        const hydrated = liveSessionDtoToRecord(remote);
+        setSessionRecord(hydrated);
+        setSessionState(hydrated.state);
+        setMetrics(hydrated.metrics);
+        saveLocalLiveSession(hydrated);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [sessionId]);
 
   useEffect(() => {
     const onPageHide = () => {
@@ -869,10 +1115,39 @@ export function LiveWorkspacePage() {
         const sched = new CameraFrameScheduler({
           video: videoRef.current as unknown as VideoWithRvfcLike,
           targetFps,
-          consumer: async () => {
-            const lag = simulatedLagRef.current;
-            if (lag > 0) {
-              await new Promise((r) => window.setTimeout(r, lag));
+          maxWidth: 640,
+          maxHeight: 480,
+          consumer: async (frame) => {
+            try {
+              const lag = simulatedLagRef.current;
+              if (lag > 0) {
+                await new Promise((r) => window.setTimeout(r, lag));
+              }
+              if (liveAnalysisActiveRef.current && streamClientRef.current && frame.bytes) {
+                const rec = sessionRecordRef.current;
+                const header: LiveFrameHeaderV1Contract = {
+                  schema_version: 'live.frame.v1',
+                  session_id: rec.id,
+                  stream_id: `wks_${rec.id}`,
+                  seq: frame.seq,
+                  capture_ts_ms: frame.captureTsMs,
+                  monotonic_ms: frame.monotonicMs,
+                  device_id: null,
+                  camera_label: rec.sourceLabel || 'Workstation Browser Camera',
+                  width: frame.width,
+                  height: frame.height,
+                  rotation_deg: 0,
+                  mime_type: 'image/jpeg',
+                  task_pack_id: rec.taskPackId,
+                  task_pack_version: rec.taskPackVersion ?? '0.1.0',
+                  calibration_profile_id: rec.calibrationProfileId
+                };
+                if (streamClientRef.current.sendFrame(header, frame.bytes)) {
+                  latestFrameSeqRef.current = frame.seq;
+                }
+              }
+            } finally {
+              frame.close();
             }
           },
           onSnapshot: (snap) => {
@@ -979,10 +1254,212 @@ export function LiveWorkspacePage() {
     return () => window.clearInterval(timer);
   }, [harnessLoopRunning]);
 
+  const connectLiveClient = useCallback(
+    async (targetId: string, mode: 'media_and_events' | 'events_only') => {
+      stopLiveStreamTransport();
+      const ticket = await issueLiveStreamTicket(targetId);
+      const client = new LiveStreamClient({
+        sessionId: targetId,
+        streamToken: ticket.stream_token,
+        mode,
+        refreshTicket: async () => {
+          const next = await issueLiveStreamTicket(targetId);
+          return next.stream_token;
+        },
+        onConnectionChange: (conn) => {
+          setEventsConnected(conn.eventsConnected);
+          setMediaWsConnected(conn.mediaConnected);
+          if (conn.reconnecting) {
+            setSessionState('reconnecting');
+          }
+        },
+        onFrameResult: (result, e2eLatencyMs) => {
+          lastResultEpochRef.current = Date.now();
+          const mapped = mapLiveResultToUiOverlay(result, {
+            countingPolicy: sessionRecordRef.current.countingPolicy,
+            e2eLatencyMs,
+            resultAgeMs: 0
+          });
+          setDetections(mapped.detections);
+          setMetrics((prev) => ({
+            ...prev,
+            ...mapped.telemetryPatch,
+            previewFps: prev.previewFps
+          }));
+        },
+        onSessionState: (nextStatus, payload) => {
+          setSessionState(nextStatus as LiveSessionState);
+          const reason = typeof payload.reason === 'string' ? payload.reason : nextStatus;
+          appendTimelineEvent({
+            timestampIso: new Date().toISOString(),
+            elapsedSec: elapsedSecRef.current,
+            kind: nextStatus === 'cancelled' || nextStatus === 'failed' ? 'alert' : 'lifecycle',
+            title: `Session state: ${nextStatus}`,
+            detail: `Live control plane transitioned to ${nextStatus} (${reason}).`,
+            severity:
+              nextStatus === 'cancelled' || nextStatus === 'failed'
+                ? 'danger'
+                : nextStatus === 'running'
+                  ? 'success'
+                  : 'info'
+          });
+        },
+        onDeviceRevoked: (reason) => {
+          stopLiveStreamTransport();
+          setSessionState('cancelled');
+          appendTimelineEvent({
+            timestampIso: new Date().toISOString(),
+            elapsedSec: elapsedSecRef.current,
+            kind: 'alert',
+            title: 'Paired device revoked — stream terminated',
+            detail: `Remote camera access revoked (${reason}).`,
+            severity: 'danger'
+          });
+          notify({
+            title: 'Paired device revoked',
+            message: `Live stream stopped cleanly (${reason}).`,
+            severity: 'warning'
+          });
+        },
+        onSessionExpired: (reason) => {
+          stopLiveStreamTransport();
+          setSessionState('expired');
+          notify({
+            title: 'Live session expired',
+            message: `Lease expired (${reason}). Start a new session to resume.`,
+            severity: 'warning'
+          });
+        },
+        onError: (err) => {
+          notify({
+            title: 'Live stream transport warning',
+            message: err.message,
+            severity: 'warning'
+          });
+        }
+      });
+
+      streamClientRef.current = client;
+      client.connect();
+
+      ageTimerRef.current = window.setInterval(() => {
+        if (lastResultEpochRef.current === null) return;
+        const ageMs = Math.max(0, Date.now() - lastResultEpochRef.current);
+        setMetrics((prev) => ({ ...prev, resultAgeMs: ageMs }));
+      }, 500);
+
+      if (mode === 'media_and_events') {
+        liveAnalysisActiveRef.current = true;
+        setLiveAnalysisRunning(true);
+        heartbeatRef.current = window.setInterval(() => {
+          void sendLiveHeartbeat(targetId).catch(() => undefined);
+        }, 15_000);
+      }
+    },
+    [appendTimelineEvent, notify, stopLiveStreamTransport]
+  );
+
+  async function handleStartLiveAnalysis() {
+    const rec = sessionRecordRef.current;
+    const targetProjectId = rec.projectId ?? selectedProjectId;
+    if (!targetProjectId) {
+      notify({
+        title: 'Project required for server live streaming',
+        message: 'Select a workspace project in Setup before starting worker inference.',
+        severity: 'warning'
+      });
+      return;
+    }
+
+    setHarnessLoopRunning(false);
+    try {
+      let activeSessionId = rec.id;
+      if (!rec.serverBacked) {
+        const created = await createLiveSession(targetProjectId, {
+          task_pack_id: rec.taskPackId,
+          calibration_profile_id: rec.calibrationProfileId,
+          source_label: rec.sourceLabel,
+          device_id: rec.deviceId ?? null,
+          processing_location: 'local_worker_python',
+          config: {
+            target_fps: targetFps,
+            counting_semantics:
+              rec.countingPolicy === 'flow_counting' ? 'flow_counting' : 'stationary_bench'
+          }
+        });
+        activeSessionId = created.id;
+        const upgraded: LiveSessionRecord = {
+          ...rec,
+          id: activeSessionId,
+          projectId: targetProjectId,
+          serverBacked: true
+        };
+        setSessionRecord(upgraded);
+        saveLocalLiveSession(upgraded);
+      }
+
+      await startLiveSession(activeSessionId);
+      setSessionState('running');
+      lastResultEpochRef.current = null;
+      await connectLiveClient(activeSessionId, 'media_and_events');
+      appendTimelineEvent({
+        timestampIso: new Date().toISOString(),
+        elapsedSec: elapsedSecRef.current,
+        kind: 'lifecycle',
+        title: 'Live worker analysis started',
+        detail: `Streaming bounded ${targetFps} FPS frames to local Python vision worker.`,
+        severity: 'success'
+      });
+    } catch (err) {
+      stopLiveStreamTransport();
+      notify({
+        title: 'Unable to start live worker analysis',
+        message: getStudioErrorMessage(err),
+        severity: 'danger'
+      });
+    }
+  }
+
+  async function handleConnectRemoteMonitor() {
+    try {
+      setSessionState((prev) => (prev === 'camera_permission_required' ? 'running' : prev));
+      lastResultEpochRef.current = null;
+      await connectLiveClient(sessionRecord.id, 'events_only');
+      appendTimelineEvent({
+        timestampIso: new Date().toISOString(),
+        elapsedSec: elapsedSecRef.current,
+        kind: 'lifecycle',
+        title: 'Connected to remote mobile live stream',
+        detail: `Subscribed to /events/ws for ${sessionRecord.sourceLabel}.`,
+        severity: 'success'
+      });
+    } catch (err) {
+      notify({
+        title: 'Unable to connect remote event stream',
+        message: getStudioErrorMessage(err),
+        severity: 'danger'
+      });
+    }
+  }
+
   function handleTogglePause() {
     setHarnessLoopRunning(false);
     if (sessionState === 'paused') {
+      schedulerRef.current?.resume();
       setSessionState((prev) => transitionLiveState(prev, { type: 'RESUME' }));
+      if (sessionRecord.serverBacked) {
+        void resumeLiveSession(sessionRecord.id)
+          .then(() =>
+            liveAnalysisRunning ? issueLiveStreamTicket(sessionRecord.id) : Promise.resolve(null)
+          )
+          .then((ticket) => {
+            if (ticket && streamClientRef.current) {
+              streamClientRef.current.reconnectMedia(ticket.stream_token);
+              liveAnalysisActiveRef.current = true;
+            }
+          })
+          .catch(() => undefined);
+      }
       appendTimelineEvent({
         timestampIso: new Date().toISOString(),
         elapsedSec,
@@ -992,7 +1469,12 @@ export function LiveWorkspacePage() {
         severity: 'info'
       });
     } else if (sessionState === 'running' || sessionState === 'degraded') {
+      schedulerRef.current?.pause();
+      liveAnalysisActiveRef.current = false;
       setSessionState((prev) => transitionLiveState(prev, { type: 'PAUSE' }));
+      if (sessionRecord.serverBacked) {
+        void pauseLiveSession(sessionRecord.id).catch(() => undefined);
+      }
       appendTimelineEvent({
         timestampIso: new Date().toISOString(),
         elapsedSec,
@@ -1033,20 +1515,40 @@ export function LiveWorkspacePage() {
       if (!ctx) throw new Error('Unable to acquire 2D canvas context for snapshot');
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
 
-      const blob = await new Promise<Blob>((resolve, reject) => {
-        canvas.toBlob(
-          (b) => (b ? resolve(b) : reject(new Error('Canvas snapshot encoding returned null'))),
-          'image/png'
-        );
-      });
-      const file = new File([blob], `live_snapshot_${sessionId}_${Date.now()}.png`, {
-        type: 'image/png'
-      });
-      const finalized = await uploadProjectFile(targetProjectId, file, {
-        retentionMode: 'standard',
-        width: canvas.width,
-        height: canvas.height
-      });
+      let assetId: string;
+      if (sessionRecord.serverBacked) {
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.92);
+        const commaIdx = dataUrl.indexOf(',');
+        const imageBase64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+        const snapRes = await promoteLiveSnapshot(sessionRecord.id, {
+          mime_type: 'image/jpeg',
+          image_base64: imageBase64,
+          frame_seq: latestFrameSeqRef.current,
+          capture_ts_ms: Date.now(),
+          result_snapshot: {
+            unique_session_count: metrics.uniqueSessionCount,
+            active_tracks: metrics.activeTracks,
+            detections_count: detections.length
+          }
+        });
+        assetId = snapRes.asset.id;
+      } else {
+        const blob = await new Promise<Blob>((resolve, reject) => {
+          canvas.toBlob(
+            (b) => (b ? resolve(b) : reject(new Error('Canvas snapshot encoding returned null'))),
+            'image/png'
+          );
+        });
+        const file = new File([blob], `live_snapshot_${sessionId}_${Date.now()}.png`, {
+          type: 'image/png'
+        });
+        const finalized = await uploadProjectFile(targetProjectId, file, {
+          retentionMode: 'standard',
+          width: canvas.width,
+          height: canvas.height
+        });
+        assetId = finalized.asset.id;
+      }
 
       const snapshotEvt: LiveTimelineEvent = {
         id: `evt_snap_${Date.now()}`,
@@ -1054,23 +1556,23 @@ export function LiveWorkspacePage() {
         timestampIso: new Date().toISOString(),
         elapsedSec,
         kind: 'snapshot',
-        title: `P15 Snapshot quarantined & promoted (${finalized.asset.id})`,
+        title: `P15 Snapshot quarantined & promoted (${assetId})`,
         detail: `Captured ${canvas.width}x${canvas.height} frame into project ${targetProjectId}.`,
         severity: 'success',
-        snapshotAssetId: finalized.asset.id
+        snapshotAssetId: assetId
       };
       setTimeline((prev) => [snapshotEvt, ...prev].slice(0, 60));
       setSessionRecord((prev) => {
         const next: LiveSessionRecord = {
           ...prev,
-          snapshotAssetIds: [finalized.asset.id, ...prev.snapshotAssetIds]
+          snapshotAssetIds: [assetId, ...prev.snapshotAssetIds]
         };
         saveLocalLiveSession(next);
         return next;
       });
       notify({
         title: 'Snapshot promoted to P15 Media Asset',
-        message: `Asset ID ${finalized.asset.id} stored securely.`,
+        message: `Asset ID ${assetId} stored securely.`,
         severity: 'success'
       });
     } catch (err) {
@@ -1084,9 +1586,166 @@ export function LiveWorkspacePage() {
     }
   }
 
+  function handleToggleRecordClip() {
+    if (recordingClip) {
+      stopClipRecorder(true);
+      return;
+    }
+    const targetProjectId = sessionRecord.projectId ?? selectedProjectId;
+    if (!targetProjectId) {
+      notify({
+        title: 'Project required for live clip upload',
+        message: 'Select a workspace project in Setup before recording a bounded video clip.',
+        severity: 'warning'
+      });
+      return;
+    }
+    if (!streamRef.current || !cameraActive) {
+      notify({
+        title: 'Start camera preview first',
+        message: 'Activate the local camera preview before recording a live clip.',
+        severity: 'warning'
+      });
+      return;
+    }
+    const caps = checkCameraCapabilities();
+    if (!caps.hasMediaRecorder || !caps.preferredVideoMimeType) {
+      notify({
+        title: 'MediaRecorder unavailable',
+        message: 'This browser does not expose supported WebM or MP4 clip recording.',
+        severity: 'warning'
+      });
+      return;
+    }
+
+    const mimeChoice = caps.preferredVideoMimeType;
+    clipChunksRef.current = [];
+    clipUploadEnabledRef.current = true;
+
+    let recorder: MediaRecorder;
+    try {
+      recorder = new MediaRecorder(streamRef.current, { mimeType: mimeChoice.recorderMimeType });
+    } catch {
+      try {
+        recorder = new MediaRecorder(streamRef.current);
+      } catch (err) {
+        notify({
+          title: 'Failed to start clip recorder',
+          message: getStudioErrorMessage(err),
+          severity: 'danger'
+        });
+        return;
+      }
+    }
+
+    clipRecorderRef.current = recorder;
+    recorder.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) {
+        clipChunksRef.current.push(ev.data);
+      }
+    };
+    recorder.onerror = () => {
+      stopClipRecorder(false);
+      notify({
+        title: 'Clip recording error',
+        message: 'MediaRecorder encountered an error while capturing live video.',
+        severity: 'danger'
+      });
+    };
+    recorder.onstop = () => {
+      const shouldUpload = clipUploadEnabledRef.current;
+      const chunks = [...clipChunksRef.current];
+      clipChunksRef.current = [];
+      clipRecorderRef.current = null;
+      if (!shouldUpload || chunks.length === 0) {
+        return;
+      }
+      const blob = new Blob(chunks, { type: mimeChoice.normalizedMimeType });
+      if (blob.size === 0) return;
+      const ext = mimeChoice.normalizedMimeType === 'video/mp4' ? 'mp4' : 'webm';
+      const clipFile = new File([blob], `live_clip_${sessionId}_${Date.now()}.${ext}`, {
+        type: mimeChoice.normalizedMimeType
+      });
+
+      setSavingClip(true);
+      void uploadProjectFile(targetProjectId, clipFile, { retentionMode: 'standard' })
+        .then((finalized) => {
+          const assetId = finalized.asset.id;
+          const clipEvt: LiveTimelineEvent = {
+            id: `evt_clip_${Date.now()}`,
+            seq: seqRef.current++,
+            timestampIso: new Date().toISOString(),
+            elapsedSec: elapsedSecRef.current,
+            kind: 'snapshot',
+            title: `P15 Live Clip quarantined & saved (${assetId})`,
+            detail: `Recorded ${ext.toUpperCase()} clip (${Math.max(1, Math.round(blob.size / 1024))} KiB) into project ${targetProjectId}.`,
+            severity: 'success',
+            snapshotAssetId: assetId
+          };
+          setTimeline((prev) => [clipEvt, ...prev].slice(0, 60));
+          setSessionRecord((prev) => {
+            const next: LiveSessionRecord = {
+              ...prev,
+              snapshotAssetIds: [assetId, ...prev.snapshotAssetIds]
+            };
+            saveLocalLiveSession(next);
+            return next;
+          });
+          notify({
+            title: 'Live clip uploaded to P15 Media Library',
+            message: `Asset ID ${assetId} stored for post-hoc batch review.`,
+            severity: 'success'
+          });
+        })
+        .catch((err) => {
+          notify({
+            title: 'Live clip upload failed',
+            message: getStudioErrorMessage(err),
+            severity: 'danger'
+          });
+        })
+        .finally(() => {
+          setSavingClip(false);
+        });
+    };
+
+    setClipElapsedSec(0);
+    setRecordingClip(true);
+    let elapsedTicks = 0;
+    clipTimerRef.current = window.setInterval(() => {
+      elapsedTicks += 1;
+      setClipElapsedSec(elapsedTicks);
+      if (elapsedTicks >= LIVE_CLIP_MAX_SECONDS) {
+        stopClipRecorder(true);
+      }
+    }, 1000);
+    recorder.start(500);
+    appendTimelineEvent({
+      timestampIso: new Date().toISOString(),
+      elapsedSec: elapsedSecRef.current,
+      kind: 'lifecycle',
+      title: `Recording optional bounded live clip (max ${LIVE_CLIP_MAX_SECONDS}s)`,
+      detail: 'Raw frames remain ephemeral unless saved as an explicit clip or P15 snapshot.',
+      severity: 'info'
+    });
+  }
+
   function handleStopSession() {
     setHarnessLoopRunning(false);
     releaseCamera();
+    if (sessionRecord.serverBacked) {
+      void stopLiveSession(sessionRecord.id).catch((err) => {
+        if (err instanceof ApiClientError && err.code === 'NETWORK_UNREACHABLE') {
+          void enqueueLiveOfflineOp({
+            id: `lop_stop_${sessionRecord.id}_${Date.now()}`,
+            workspace_id: selectedWorkspaceId ?? 'local_workspace',
+            session_id: sessionRecord.id,
+            op_type: 'session.stop',
+            payload: {}
+          });
+        }
+      });
+    }
     const stoppingState = transitionLiveState(sessionState, { type: 'STOP' });
     const doneState =
       stoppingState === 'stopping'
@@ -1099,20 +1758,23 @@ export function LiveWorkspacePage() {
       elapsedSec,
       kind: 'lifecycle',
       title: 'Session stopped cleanly',
-      detail: 'Camera tracks stopped and local UI session summary saved.',
+      detail: 'Camera tracks stopped and session summary saved.',
       severity: 'success'
     };
     const nextTimeline = [doneEvent, ...timeline];
     setSessionState(doneState);
     setTimeline(nextTimeline);
     persistSnapshotState(doneState, metrics, nextTimeline);
-    void navigate({ to: '/live/session/$sessionId/summary', params: { sessionId } });
+    void navigate({
+      to: '/live/session/$sessionId/summary',
+      params: { sessionId: sessionRecord.id }
+    });
   }
 
   const derivedStatus = deriveLiveStatusCode({
     sessionState,
-    cameraActive,
-    workerConnected,
+    cameraActive: cameraActive || Boolean(sessionRecord.deviceId && eventsConnected),
+    workerConnected: workerConnected || mediaWsConnected || eventsConnected,
     harnessRunning: harnessLoopRunning || metrics.sourceMode === 'labelled_ui_harness',
     resultAgeMs: metrics.resultAgeMs,
     staleAfterMs: metrics.staleAfterMs,
@@ -1201,6 +1863,17 @@ export function LiveWorkspacePage() {
                     const nextFps = Number(e.target.value);
                     setTargetFps(nextFps);
                     schedulerRef.current?.updateTargetFps(nextFps);
+                    if (sessionRecord.serverBacked) {
+                      void updateLiveSessionConfig(sessionRecord.id, { target_fps: nextFps }).catch(
+                        (err) => {
+                          notify({
+                            title: 'Target FPS rejected by server contract',
+                            message: getStudioErrorMessage(err),
+                            severity: 'warning'
+                          });
+                        }
+                      );
+                    }
                   }}
                 >
                   <option value={2}>2 FPS (Ultra-Light)</option>
@@ -1227,8 +1900,9 @@ export function LiveWorkspacePage() {
 
             <div className="cip-eyebrow">UI HARNESS CONTROLS (PHASE 6)</div>
             <p className="small muted" style={{ margin: '6px 0 10px' }}>
-              Simulates overlay alignment, delays, and abstentions until P49 worker streaming lands.
-              Events carry explicit <code className="cip-inline-code">UI HARNESS TEST</code> badges.
+              Deterministic overlay, delay, and abstention test controls for offline UI
+              verification. Events carry explicit{' '}
+              <code className="cip-inline-code">UI HARNESS TEST</code> badges.
             </p>
             <div className="stack" style={{ gap: 8 }}>
               <Button variant="secondary" size="sm" onClick={() => handleStepHarnessTick(false)}>
@@ -1276,16 +1950,41 @@ export function LiveWorkspacePage() {
             {!cameraActive && (
               <div className="cip-live-empty-stage">
                 <Icon name="camera" size={28} />
-                <div style={{ fontWeight: 700, fontSize: 15 }}>
-                  Camera Preview Idle — Click Start Camera
-                </div>
-                <p className="small muted" style={{ maxWidth: 420, margin: 0 }}>
-                  Hardware camera never activates automatically. Grant permission cleanly or use the
-                  labelled UI Harness buttons to test overlays.
-                </p>
-                <Button variant="primary" size="md" onClick={() => void handleStartCamera()}>
-                  Start Camera Preview
-                </Button>
+                {sessionRecord.deviceId ? (
+                  <>
+                    <div style={{ fontWeight: 700, fontSize: 15 }}>
+                      {eventsConnected
+                        ? `Monitoring Remote Mobile Stream · ${sessionRecord.sourceLabel}`
+                        : `Paired Mobile Source Ready · ${sessionRecord.sourceLabel}`}
+                    </div>
+                    <p className="small muted" style={{ maxWidth: 420, margin: 0 }}>
+                      Frames arrive over local LAN WebSocket from the paired mobile companion and
+                      render live detections and measurements on this canvas.
+                    </p>
+                    {!eventsConnected && (
+                      <Button
+                        variant="primary"
+                        size="md"
+                        onClick={() => void handleConnectRemoteMonitor()}
+                      >
+                        Connect Remote Mobile Stream
+                      </Button>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <div style={{ fontWeight: 700, fontSize: 15 }}>
+                      Camera Preview Idle — Click Start Camera
+                    </div>
+                    <p className="small muted" style={{ maxWidth: 420, margin: 0 }}>
+                      Hardware camera never activates automatically. Grant permission cleanly or use
+                      the labelled UI Harness buttons to test overlays.
+                    </p>
+                    <Button variant="primary" size="md" onClick={() => void handleStartCamera()}>
+                      Start Camera Preview
+                    </Button>
+                  </>
+                )}
               </div>
             )}
 
@@ -1294,13 +1993,33 @@ export function LiveWorkspacePage() {
 
           <div className="cip-live-action-bar">
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              {!cameraActive ? (
+              {!cameraActive && !sessionRecord.deviceId ? (
                 <Button variant="primary" size="md" onClick={() => void handleStartCamera()}>
                   Start Camera
                 </Button>
-              ) : (
+              ) : cameraActive ? (
                 <Button variant="secondary" size="md" onClick={releaseCamera}>
                   Release Camera
+                </Button>
+              ) : null}
+              {cameraActive && !liveAnalysisRunning && (
+                <Button
+                  variant="primary"
+                  size="md"
+                  onClick={() => void handleStartLiveAnalysis()}
+                  data-testid="start-live-analysis-btn"
+                >
+                  Start Live Analysis
+                </Button>
+              )}
+              {sessionRecord.deviceId && !eventsConnected && (
+                <Button
+                  variant="primary"
+                  size="md"
+                  onClick={() => void handleConnectRemoteMonitor()}
+                  data-testid="connect-remote-stream-btn"
+                >
+                  Connect Remote Mobile Stream
                 </Button>
               )}
               <Button
@@ -1322,6 +2041,19 @@ export function LiveWorkspacePage() {
                 disabled={savingSnapshot || !cameraActive}
               >
                 {savingSnapshot ? 'Promoting P15...' : 'Save Snapshot (P15)'}
+              </Button>
+              <Button
+                variant={recordingClip ? 'danger' : 'secondary'}
+                size="md"
+                onClick={handleToggleRecordClip}
+                disabled={!cameraActive || savingClip}
+                data-testid="live-record-clip-btn"
+              >
+                {savingClip
+                  ? 'Saving Clip...'
+                  : recordingClip
+                    ? `Stop Clip (${clipElapsedSec}s / ${LIVE_CLIP_MAX_SECONDS}s)`
+                    : 'Record Clip'}
               </Button>
               <Button variant="danger" size="md" onClick={handleStopSession}>
                 Stop Session
@@ -1443,7 +2175,47 @@ export function LiveWorkspacePage() {
  */
 export function LiveSessionSummaryPage() {
   const { sessionId } = useParams({ from: '/live/session/$sessionId/summary' });
-  const record = getLocalLiveSession(sessionId);
+  const [record, setRecord] = useState<LiveSessionRecord | null>(() =>
+    getLocalLiveSession(sessionId)
+  );
+  const [serverSummary, setServerSummary] = useState<Record<string, unknown> | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void Promise.allSettled([getLiveSession(sessionId), getLiveSessionSummary(sessionId)]).then(
+      ([sesRes, sumRes]) => {
+        if (!active) return;
+        const summaryData = sumRes.status === 'fulfilled' ? sumRes.value : null;
+        if (summaryData) {
+          setServerSummary(summaryData);
+        }
+        if (sesRes.status === 'fulfilled') {
+          setRecord((prev) => {
+            const base = liveSessionDtoToRecord(
+              sesRes.value,
+              prev?.projectName,
+              prev?.timeline ?? []
+            );
+            const mergedCount =
+              typeof summaryData?.unique_session_count === 'number'
+                ? summaryData.unique_session_count
+                : base.metrics.uniqueSessionCount;
+            return {
+              ...base,
+              snapshotAssetIds: prev?.snapshotAssetIds ?? [],
+              metrics: {
+                ...base.metrics,
+                uniqueSessionCount: mergedCount
+              }
+            };
+          });
+        }
+      }
+    );
+    return () => {
+      active = false;
+    };
+  }, [sessionId]);
 
   function handleExportJson() {
     if (!record) return;
@@ -1478,8 +2250,8 @@ export function LiveSessionSummaryPage() {
 
       {!record ? (
         <EmptyState
-          title="Session record not found in browser session cache"
-          description="Live session records persist in local browser session cache during P47 before P51 PostgreSQL live_sessions migration."
+          title="Session record not found"
+          description="This session ID was not found in the local browser cache or active PostgreSQL live sessions."
           action={
             <Link to="/live" className="cip-btn cip-btn-primary cip-btn-md">
               Launch New Live Session
@@ -1505,7 +2277,11 @@ export function LiveSessionSummaryPage() {
               </div>
               <div className="cip-pack-readiness-row">
                 <span>Unique Count ({record.countingPolicy})</span>
-                <strong className="mono">{record.metrics.uniqueSessionCount}</strong>
+                <strong className="mono">
+                  {typeof serverSummary?.unique_session_count === 'number'
+                    ? serverSummary.unique_session_count
+                    : record.metrics.uniqueSessionCount}
+                </strong>
               </div>
               <div className="cip-pack-readiness-row">
                 <span>P15 Promoted Snapshots</span>
@@ -1518,8 +2294,8 @@ export function LiveSessionSummaryPage() {
             <SectionHeading title="Storage & Evidence Disclosure" />
             <InfoBanner tone="info" title="Ephemeral Stream + Durable Snapshots">
               Continuous stream frames are not silently retained on disk. Only explicit snapshots (
-              {record.snapshotAssetIds.length}) enter P15 verified media custody. Full server{' '}
-              <code className="cip-inline-code">live_sessions</code> persistence lands in P51.
+              {record.snapshotAssetIds.length}) enter P15 verified media custody alongside durable
+              PostgreSQL <code className="cip-inline-code">live_sessions</code> summary provenance.
             </InfoBanner>
             <div style={{ marginTop: 16 }}>
               <Link
@@ -1541,9 +2317,43 @@ export function LiveSessionSummaryPage() {
  * LIVE-14: Live Session History (`/live/sessions`).
  */
 export function LiveSessionsHistoryPage() {
+  const { selectedProjectId, selectedProject } = useStudio();
   const [search, setSearch] = useState('');
+  const [serverSessions, setServerSessions] = useState<LiveSessionRecord[]>([]);
+
+  useEffect(() => {
+    if (!selectedProjectId) {
+      setServerSessions([]);
+      return;
+    }
+    let active = true;
+    void listProjectLiveSessions(selectedProjectId)
+      .then((list) => {
+        if (!active) return;
+        setServerSessions(list.map((dto) => liveSessionDtoToRecord(dto, selectedProject?.name)));
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [selectedProject?.name, selectedProjectId]);
+
   const sessions = useMemo(() => {
-    const all = loadLocalLiveSessions();
+    const merged = new Map<string, LiveSessionRecord>();
+    for (const loc of loadLocalLiveSessions()) {
+      merged.set(loc.id, loc);
+    }
+    for (const srv of serverSessions) {
+      const existing = merged.get(srv.id);
+      merged.set(srv.id, {
+        ...srv,
+        timeline: existing?.timeline ?? srv.timeline,
+        snapshotAssetIds: existing?.snapshotAssetIds ?? srv.snapshotAssetIds
+      });
+    }
+    const all = Array.from(merged.values()).sort((a, b) =>
+      b.createdAtIso.localeCompare(a.createdAtIso)
+    );
     const q = search.trim().toLowerCase();
     if (!q) return all;
     return all.filter(
@@ -1552,7 +2362,7 @@ export function LiveSessionsHistoryPage() {
         s.taskPackId.toLowerCase().includes(q) ||
         s.projectName.toLowerCase().includes(q)
     );
-  }, [search]);
+  }, [search, serverSessions]);
 
   return (
     <div className="stack" data-testid="live-history-page">
@@ -1606,13 +2416,27 @@ export function LiveSessionsHistoryPage() {
                     <td className="mono">{formatDuration(ses.elapsedSec)}</td>
                     <td className="mono">{ses.snapshotAssetIds.length}</td>
                     <td>
-                      <Link
-                        to="/live/sessions/$sessionId"
-                        params={{ sessionId: ses.id }}
-                        className="cip-btn cip-btn-secondary cip-btn-sm"
-                      >
-                        Replay / Audit
-                      </Link>
+                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                        {(ses.state === 'running' ||
+                          ses.state === 'paused' ||
+                          ses.state === 'degraded' ||
+                          ses.state === 'reconnecting') && (
+                          <Link
+                            to="/live/session/$sessionId"
+                            params={{ sessionId: ses.id }}
+                            className="cip-btn cip-btn-primary cip-btn-sm"
+                          >
+                            Monitor / Resume
+                          </Link>
+                        )}
+                        <Link
+                          to="/live/sessions/$sessionId"
+                          params={{ sessionId: ses.id }}
+                          className="cip-btn cip-btn-secondary cip-btn-sm"
+                        >
+                          Replay / Audit
+                        </Link>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -1630,8 +2454,42 @@ export function LiveSessionsHistoryPage() {
  */
 export function LiveSessionDetailPage() {
   const { sessionId } = useParams({ from: '/live/sessions/$sessionId' });
-  const record = getLocalLiveSession(sessionId);
+  const [record, setRecord] = useState<LiveSessionRecord | null>(() =>
+    getLocalLiveSession(sessionId)
+  );
   const [selectedEvent, setSelectedEvent] = useState<LiveTimelineEvent | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void Promise.allSettled([
+      getLiveSession(sessionId),
+      listLiveSessionEvents(sessionId, 0, 200)
+    ]).then(([sesRes, evtsRes]) => {
+      if (!active) return;
+      if (sesRes.status !== 'fulfilled') return;
+      const dto = sesRes.value;
+      const serverTimeline =
+        evtsRes.status === 'fulfilled'
+          ? evtsRes.value.events
+              .map((e) => liveSessionEventDtoToTimeline(e, dto.started_at))
+              .reverse()
+          : [];
+      setRecord((prev) => {
+        const mapped = liveSessionDtoToRecord(
+          dto,
+          prev?.projectName,
+          serverTimeline.length > 0 ? serverTimeline : (prev?.timeline ?? [])
+        );
+        return {
+          ...mapped,
+          snapshotAssetIds: prev?.snapshotAssetIds ?? []
+        };
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [sessionId]);
 
   return (
     <div className="stack" data-testid="live-session-detail-page">

@@ -1,5 +1,17 @@
 import type {
+  AdminAuditListResponse,
+  AdminDeviceListResponse,
+  AdminDeviceRow,
   AdminDiagnosticsTracesResponse,
+  AdminJobListResponse,
+  AdminJobRow,
+  AdminLiveSessionListResponse,
+  AdminOverviewResponse,
+  AdminTerminateLiveSessionResponse,
+  AdminUserListResponse,
+  AdminUserRow,
+  AdminWorkspaceListResponse,
+  AdminWorkspaceRow,
   AnalysisJob,
   AnalysisJobListResponse,
   AnalysisResult,
@@ -1631,87 +1643,117 @@ export async function getAdminDiagnosticsTraces(opts?: {
 export async function createLiveSession(
   projectId: string,
   payload: CreateLiveSessionRequest,
-  idempotencyKey?: string
+  idempotencyKey?: string,
+  deviceToken?: string
 ): Promise<LiveSession> {
   const res = await requestJson<LiveSession>(
     `/api/v1/projects/${encodeURIComponent(projectId)}/live-sessions`,
     {
       method: 'POST',
       headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
-      body: JSON.stringify(payload)
+      body: JSON.stringify(payload),
+      deviceToken
     }
   );
   return res.data;
 }
 
-export async function listProjectLiveSessions(projectId: string): Promise<LiveSession[]> {
+export async function listProjectLiveSessions(
+  projectId: string,
+  deviceToken?: string
+): Promise<LiveSession[]> {
   const res = await requestJson<LiveSessionListResponse>(
-    `/api/v1/projects/${encodeURIComponent(projectId)}/live-sessions`
+    `/api/v1/projects/${encodeURIComponent(projectId)}/live-sessions`,
+    { deviceToken }
   );
   return res.data.sessions;
 }
 
-export async function getLiveSession(sessionId: string): Promise<LiveSession> {
+export async function getLiveSession(
+  sessionId: string,
+  deviceToken?: string
+): Promise<LiveSession> {
   const res = await requestJson<LiveSession>(
-    `/api/v1/live-sessions/${encodeURIComponent(sessionId)}`
+    `/api/v1/live-sessions/${encodeURIComponent(sessionId)}`,
+    { deviceToken }
   );
   return res.data;
 }
 
-export async function startLiveSession(sessionId: string): Promise<LiveSession> {
+export async function startLiveSession(
+  sessionId: string,
+  deviceToken?: string
+): Promise<LiveSession> {
   const res = await requestJson<LiveSession>(
     `/api/v1/live-sessions/${encodeURIComponent(sessionId)}/start`,
-    { method: 'POST', body: JSON.stringify({}) }
+    { method: 'POST', body: JSON.stringify({}), deviceToken }
   );
   return res.data;
 }
 
-export async function pauseLiveSession(sessionId: string): Promise<LiveSession> {
+export async function pauseLiveSession(
+  sessionId: string,
+  deviceToken?: string
+): Promise<LiveSession> {
   const res = await requestJson<LiveSession>(
     `/api/v1/live-sessions/${encodeURIComponent(sessionId)}/pause`,
-    { method: 'POST', body: JSON.stringify({}) }
+    { method: 'POST', body: JSON.stringify({}), deviceToken }
   );
   return res.data;
 }
 
-export async function resumeLiveSession(sessionId: string): Promise<LiveSession> {
+export async function resumeLiveSession(
+  sessionId: string,
+  deviceToken?: string
+): Promise<LiveSession> {
   const res = await requestJson<LiveSession>(
     `/api/v1/live-sessions/${encodeURIComponent(sessionId)}/resume`,
-    { method: 'POST', body: JSON.stringify({}) }
+    { method: 'POST', body: JSON.stringify({}), deviceToken }
   );
   return res.data;
 }
 
-export async function stopLiveSession(sessionId: string): Promise<LiveSession> {
+export async function stopLiveSession(
+  sessionId: string,
+  deviceToken?: string
+): Promise<LiveSession> {
   const res = await requestJson<LiveSession>(
     `/api/v1/live-sessions/${encodeURIComponent(sessionId)}/stop`,
-    { method: 'POST', body: JSON.stringify({}) }
+    { method: 'POST', body: JSON.stringify({}), deviceToken }
   );
   return res.data;
 }
 
-export async function sendLiveHeartbeat(sessionId: string): Promise<LiveHeartbeatResponse> {
+export async function sendLiveHeartbeat(
+  sessionId: string,
+  deviceToken?: string
+): Promise<LiveHeartbeatResponse> {
   const res = await requestJson<LiveHeartbeatResponse>(
     `/api/v1/live-sessions/${encodeURIComponent(sessionId)}/heartbeat`,
-    { method: 'POST', body: JSON.stringify({}) }
+    { method: 'POST', body: JSON.stringify({}), deviceToken }
   );
   return res.data;
 }
 
 export async function updateLiveSessionConfig(
   sessionId: string,
-  payload: UpdateLiveSessionConfigRequest
+  payload: UpdateLiveSessionConfigRequest,
+  deviceToken?: string
 ): Promise<LiveSession> {
   const res = await requestJson<LiveSession>(
     `/api/v1/live-sessions/${encodeURIComponent(sessionId)}/config`,
-    { method: 'PATCH', body: JSON.stringify(payload) }
+    { method: 'PATCH', body: JSON.stringify(payload), deviceToken }
   );
   return res.data;
 }
 
-export async function getLiveSessionSummary(sessionId: string): Promise<Record<string, unknown>> {
+export async function getLiveSessionSummary(
+  sessionId: string,
+  deviceToken?: string
+): Promise<Record<string, unknown>> {
   const res = await requestJson<Record<string, unknown>>(
-    `/api/v1/live-sessions/${encodeURIComponent(sessionId)}/summary`
+    `/api/v1/live-sessions/${encodeURIComponent(sessionId)}/summary`,
+    { deviceToken }
   );
   return res.data;
 }
@@ -1719,29 +1761,97 @@ export async function getLiveSessionSummary(sessionId: string): Promise<Record<s
 export async function listLiveSessionEvents(
   sessionId: string,
   afterSeq = 0,
-  limit = 100
+  limit = 100,
+  deviceToken?: string
 ): Promise<LiveSessionEventListResponse> {
   const res = await requestJson<LiveSessionEventListResponse>(
-    `/api/v1/live-sessions/${encodeURIComponent(sessionId)}/events?after_seq=${afterSeq}&limit=${limit}`
+    `/api/v1/live-sessions/${encodeURIComponent(sessionId)}/events?after_seq=${afterSeq}&limit=${limit}`,
+    { deviceToken }
   );
   return res.data;
 }
 
-export async function issueLiveStreamTicket(sessionId: string): Promise<LiveStreamTicketResponse> {
+export async function issueLiveStreamTicket(
+  sessionId: string,
+  deviceToken?: string
+): Promise<LiveStreamTicketResponse> {
   const res = await requestJson<LiveStreamTicketResponse>(
     `/api/v1/live-sessions/${encodeURIComponent(sessionId)}/stream-token`,
-    { method: 'POST', body: JSON.stringify({}) }
+    { method: 'POST', body: JSON.stringify({}), deviceToken }
   );
   return res.data;
 }
 
 export async function promoteLiveSnapshot(
   sessionId: string,
-  payload: CreateLiveSnapshotRequest
+  payload: CreateLiveSnapshotRequest,
+  deviceToken?: string
 ): Promise<LiveSessionSnapshotResponse> {
   const res = await requestJson<LiveSessionSnapshotResponse>(
     `/api/v1/live-sessions/${encodeURIComponent(sessionId)}/snapshots`,
-    { method: 'POST', body: JSON.stringify(payload) }
+    { method: 'POST', body: JSON.stringify(payload), deviceToken }
   );
   return res.data;
+}
+
+export async function getAdminOverview(): Promise<AdminOverviewResponse> {
+  const res = await requestJson<AdminOverviewResponse>('/api/v1/admin/overview');
+  return res.data;
+}
+
+export async function listAdminWorkspaces(): Promise<AdminWorkspaceRow[]> {
+  const res = await requestJson<AdminWorkspaceListResponse>('/api/v1/admin/workspaces');
+  return res.data.workspaces;
+}
+
+export async function listAdminUsers(): Promise<AdminUserRow[]> {
+  const res = await requestJson<AdminUserListResponse>('/api/v1/admin/users');
+  return res.data.users;
+}
+
+export async function listAdminLiveSessions(status?: string): Promise<LiveSession[]> {
+  const qs = status?.trim() ? `?status=${encodeURIComponent(status.trim())}` : '';
+  const res = await requestJson<AdminLiveSessionListResponse>(`/api/v1/admin/live-sessions${qs}`);
+  return res.data.sessions;
+}
+
+export async function terminateAdminLiveSession(
+  sessionId: string
+): Promise<AdminTerminateLiveSessionResponse> {
+  const res = await requestJson<AdminTerminateLiveSessionResponse>(
+    `/api/v1/admin/live-sessions/${encodeURIComponent(sessionId)}/terminate`,
+    { method: 'POST', body: JSON.stringify({}) }
+  );
+  return res.data;
+}
+
+export async function listAdminJobs(opts?: {
+  state?: string;
+  limit?: number;
+}): Promise<AdminJobRow[]> {
+  const params = new URLSearchParams();
+  if (opts?.state?.trim()) params.set('state', opts.state.trim());
+  if (opts?.limit) params.set('limit', String(opts.limit));
+  const qs = params.toString();
+  const res = await requestJson<AdminJobListResponse>(`/api/v1/admin/jobs${qs ? `?${qs}` : ''}`);
+  return res.data.jobs;
+}
+
+export async function listAdminDevices(): Promise<AdminDeviceRow[]> {
+  const res = await requestJson<AdminDeviceListResponse>('/api/v1/admin/devices');
+  return res.data.devices;
+}
+
+export async function listAdminAuditEvents(opts?: {
+  workspaceId?: string;
+  action?: string;
+  limit?: number;
+}): Promise<AuditEvent[]> {
+  const params = new URLSearchParams();
+  if (opts?.workspaceId?.trim()) params.set('workspace_id', opts.workspaceId.trim());
+  if (opts?.action?.trim()) params.set('action', opts.action.trim());
+  if (opts?.limit) params.set('limit', String(opts.limit));
+  const qs = params.toString();
+  const res = await requestJson<AdminAuditListResponse>(`/api/v1/admin/audit${qs ? `?${qs}` : ''}`);
+  return res.data.events;
 }

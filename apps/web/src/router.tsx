@@ -5,6 +5,14 @@ import {
   createRouter,
   useRouterState
 } from '@tanstack/react-router';
+import {
+  AdminAuditSecurityPage,
+  AdminDiagnosticsConsolePage,
+  AdminJobsDevicesPage,
+  AdminLiveSessionsPage,
+  AdminOverviewPage,
+  AdminUsersWorkspacesPage
+} from './admin/AdminConsolePages.js';
 import { BrandLockup, LoadingState } from './components/ui/index.js';
 import { MobileCompanionView, PAIRED_DEVICE_STORAGE_KEY } from './devices/MobileCompanionView.js';
 import { LiveAnalysisShellPage } from './live/LiveAnalysisShellPage.js';
@@ -39,7 +47,6 @@ import { SignInPage } from './public/SignInPage.js';
 import { isPrivateAppPath, isPublicMarketingPath, useDocumentSeo } from './public/seo.js';
 import { useStudio } from './studio/StudioContext.js';
 import {
-  AdminDiagnosticsPage,
   AnalyzeJobsPage,
   AnnotationStudioPage,
   AssetDetailPage,
@@ -48,10 +55,13 @@ import {
   CaptureDevicesPage,
   DatasetsPage,
   DevicesPage,
+  HelpDiagnosticsPage,
   LocalNodeOpsPage,
   MediaQualityPage,
   ModelDeploymentPage,
   ModelsDeploymentsPage,
+  NotificationsCenterPage,
+  OfflineSyncCenterPage,
   OverviewPage,
   ProjectDetailPage,
   ProjectsPage,
@@ -224,7 +234,55 @@ const projectDetailRoute = createRoute({
 const adminRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/admin',
-  component: AdminDiagnosticsPage
+  component: AdminOverviewPage
+});
+
+const adminLiveRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/live',
+  component: AdminLiveSessionsPage
+});
+
+const adminUsersRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/users',
+  component: AdminUsersWorkspacesPage
+});
+
+const adminWorkspacesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/workspaces',
+  component: AdminUsersWorkspacesPage
+});
+
+const adminJobsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/jobs',
+  component: AdminJobsDevicesPage
+});
+
+const adminDevicesRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/devices',
+  component: AdminJobsDevicesPage
+});
+
+const adminAuditRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/audit',
+  component: AdminAuditSecurityPage
+});
+
+const adminSecurityRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/security',
+  component: AdminAuditSecurityPage
+});
+
+const adminDiagnosticsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admin/diagnostics',
+  component: AdminDiagnosticsConsolePage
 });
 
 const projectMediaRoute = createRoute({
@@ -467,6 +525,24 @@ const liveSessionDetailRoute = createRoute({
   component: LiveSessionDetailPage
 });
 
+const notificationsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/notifications',
+  component: NotificationsCenterPage
+});
+
+const settingsSyncRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/settings/sync',
+  component: OfflineSyncCenterPage
+});
+
+const helpDiagnosticsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/help',
+  component: HelpDiagnosticsPage
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   landingRoute,
@@ -500,6 +576,14 @@ const routeTree = rootRoute.addChildren([
   projectsRoute,
   projectDetailRoute,
   adminRoute,
+  adminLiveRoute,
+  adminUsersRoute,
+  adminWorkspacesRoute,
+  adminJobsRoute,
+  adminDevicesRoute,
+  adminAuditRoute,
+  adminSecurityRoute,
+  adminDiagnosticsRoute,
   projectMediaRoute,
   projectAssetDetailRoute,
   projectAssetQualityRoute,
@@ -520,7 +604,10 @@ const routeTree = rootRoute.addChildren([
   settingsRoute,
   settingsTeamRoute,
   settingsSecurityRoute,
-  settingsNodeRoute
+  settingsNodeRoute,
+  settingsSyncRoute,
+  notificationsRoute,
+  helpDiagnosticsRoute
 ]);
 
 export const router = createRouter({

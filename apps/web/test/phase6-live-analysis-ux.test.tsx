@@ -188,4 +188,15 @@ describe('Phase 6 Live Analysis Frontend & Session UX (P47)', () => {
       );
     }
   });
+
+  it('wires optional bounded MediaRecorder live clip recording and teardown in LiveWorkspacePage', () => {
+    const livePageCode = fs.readFileSync(
+      path.resolve(import.meta.dirname, '../src/live/LiveAnalysisStudioPage.tsx'),
+      'utf8'
+    );
+    expect(livePageCode).toContain('LIVE_CLIP_MAX_SECONDS = 30');
+    expect(livePageCode).toContain('new MediaRecorder');
+    expect(livePageCode).toContain('stopClipRecorder(false)');
+    expect(livePageCode).toContain('data-testid="live-record-clip-btn"');
+  });
 });

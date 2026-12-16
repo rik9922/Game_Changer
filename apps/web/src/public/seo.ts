@@ -54,7 +54,8 @@ const PRIVATE_PREFIXES = [
   '/setup',
   '/login',
   '/create-workspace',
-  '/notifications'
+  '/notifications',
+  '/help'
 ];
 
 export function isPublicMarketingPath(pathname: string): boolean {

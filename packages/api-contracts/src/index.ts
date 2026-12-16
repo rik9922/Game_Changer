@@ -15,3 +15,4 @@ export * from './live.js';
 export * from './corrections.js';
 export * from './reviews-exports.js';
 export * from './collaboration.js';
+export * from './admin.js';

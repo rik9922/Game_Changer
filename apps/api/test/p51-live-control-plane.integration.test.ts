@@ -113,10 +113,7 @@ async function createWsProject(
   return { workspaceId, projectId };
 }
 
-function encodeClientFramePacket(
-  header: LiveFrameHeaderV1Contract,
-  imageBytes: Buffer
-): Buffer {
+function encodeClientFramePacket(header: LiveFrameHeaderV1Contract, imageBytes: Buffer): Buffer {
   const hdrBuf = Buffer.from(JSON.stringify(header), 'utf8');
   const out = Buffer.allocUnsafe(4 + hdrBuf.byteLength + imageBytes.byteLength);
   out.writeUInt32BE(hdrBuf.byteLength, 0);
@@ -141,7 +138,10 @@ function waitForWsClose(ws: InjectWsClient): Promise<{ code: number; reason: str
       return;
     }
     ws.once('close', (code, reasonBuf) => {
-      resolve({ code, reason: typeof reasonBuf === 'string' ? reasonBuf : reasonBuf.toString('utf8') });
+      resolve({
+        code,
+        reason: typeof reasonBuf === 'string' ? reasonBuf : reasonBuf.toString('utf8')
+      });
     });
   });
 }
@@ -327,7 +327,7 @@ describe('P51 Live Control Plane, Event Bus, Snapshots & Python Bridge', () => {
         payload: { target_fps: 8 }
       });
       expect(okCfg.statusCode).toBe(200);
-      expect((okCfg.json<{ config: { target_fps: number } }>().config).target_fps).toBe(8);
+      expect(okCfg.json<{ config: { target_fps: number } }>().config.target_fps).toBe(8);
 
       // Pause releases slot -> Session 2 can run -> Stop releases slot cleanly
       const pause1 = await app.inject({
@@ -534,8 +534,12 @@ describe('P51 Live Control Plane, Event Bus, Snapshots & Python Bridge', () => {
         acks.push(JSON.parse(String(data)) as { type: string; seq: number; accepted: boolean });
       });
 
-      // Send 2 real PNG frames through Python Loopback Worker
-      const pngBytes = makeValidPngBuffer(0x33, 64);
+      // Send 2 real 64x64 checker PNG frames through Python Loopback Worker
+      const pngBytes = makeValidPngBuffer(0x33, 0x44, {
+        width: 64,
+        height: 64,
+        pattern: 'checker'
+      });
       for (let seq = 1; seq <= 2; seq += 1) {
         const pkt = encodeClientFramePacket(
           {
@@ -612,22 +616,21 @@ describe('P51 Live Control Plane, Event Bus, Snapshots & Python Bridge', () => {
       expect(snapBody.asset.verification_status).toBe('verified');
 
       const delCheck = await app.inject({
-        method: 'POST',
+        method: 'GET',
         url: `/api/v1/assets/${snapBody.snapshot.media_asset_id}/deletion-check`,
-        headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken }
+        headers: { cookie: auth.cookie }
       });
       expect(delCheck.statusCode).toBe(200);
       expect(
-        delCheck.json<{ blockers: Array<{ blocker_class: string }> }>().blockers.map(
-          (b) => b.blocker_class
-        )
+        delCheck
+          .json<{ blockers: Array<{ blocker_class: string }> }>()
+          .blockers.map((b) => b.blocker_class)
       ).toContain('historical_analysis');
 
       // 6) Oversize packet > 2 MiB on a second media socket closes with 1009
-      const oversizeWs = (await app.injectWS(
-        `/api/v1/live-sessions/${sessionId}/media/ws`,
-        { headers: { origin: 'http://localhost:5173', cookie: auth.cookie } }
-      )) as unknown as InjectWsClient;
+      const oversizeWs = (await app.injectWS(`/api/v1/live-sessions/${sessionId}/media/ws`, {
+        headers: { origin: 'http://localhost:5173', cookie: auth.cookie }
+      })) as unknown as InjectWsClient;
       const oversizeClosePromise = waitForWsClose(oversizeWs);
       oversizeWs.send(Buffer.alloc(LIVE_FRAME_MAX_PACKET_BYTES + 16));
       const oversizeClose = await oversizeClosePromise;
@@ -652,6 +655,36 @@ describe('P51 Live Control Plane, Event Bus, Snapshots & Python Bridge', () => {
       });
       expect(afterRevokeSession.statusCode).toBe(200);
       expect(afterRevokeSession.json<{ status: string }>().status).toBe('cancelled');
+
+      // P52: Desktop event stream & DB history capture cancelled state with device_revoked reason
+      const revokeEventsRes = await app.inject({
+        method: 'GET',
+        url: `/api/v1/live-sessions/${sessionId}/events?after_seq=0`,
+        headers: { cookie: auth.cookie }
+      });
+      expect(revokeEventsRes.statusCode).toBe(200);
+      const cancelEvt = revokeEventsRes
+        .json<{
+          events: Array<{ event_type: string; payload: { status?: string; reason?: string } }>;
+        }>()
+        .events.find((e) => e.event_type === 'session.state' && e.payload.status === 'cancelled');
+      expect(cancelEvt?.payload.reason).toBe('device_revoked');
+
+      // P52: Reconnect with old stream ticket closes immediately at 4003 DEVICE_REVOKED
+      const staleMediaWs = (await app.injectWS(
+        `/api/v1/live-sessions/${sessionId}/media/ws?ticket=${encodeURIComponent(stream_token)}`,
+        { headers: { origin: 'http://localhost:5173' } }
+      )) as unknown as InjectWsClient;
+      const staleClose = await waitForWsClose(staleMediaWs);
+      expect(staleClose.code).toBe(4003);
+
+      // P52: Revoked device Bearer token cannot mint new stream tickets
+      const revokedTicketRes = await app.inject({
+        method: 'POST',
+        url: `/api/v1/live-sessions/${sessionId}/stream-token`,
+        headers: { authorization: `Bearer ${device_token}` }
+      });
+      expect(revokedTicketRes.statusCode).toBe(401);
 
       eventWs.close();
     } finally {

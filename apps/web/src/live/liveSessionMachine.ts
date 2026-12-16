@@ -1,3 +1,4 @@
+import type { LiveSession, LiveSessionEventRecord } from '@camera-intel/api-contracts';
 import type { StatusTone } from '../components/ui/index.js';
 
 export type LiveSessionState =
@@ -357,7 +358,7 @@ export interface LiveTelemetryMetrics {
   qualityWarnings: string[];
   trackingDegraded?: boolean;
   degradationReasons?: string[];
-  sourceMode: 'awaiting_p49_stream' | 'labelled_ui_harness';
+  sourceMode: 'awaiting_p49_stream' | 'labelled_ui_harness' | 'live_worker_stream';
 }
 
 export interface LiveTimelineEvent {
@@ -380,6 +381,7 @@ export interface LiveSessionRecord {
   projectId: string | null;
   projectName: string;
   taskPackId: string;
+  taskPackVersion?: string;
   taskPackName: string;
   sourceLabel: string;
   calibrationProfileId: string | null;
@@ -390,6 +392,8 @@ export interface LiveSessionRecord {
   endedAtIso: string | null;
   elapsedSec: number;
   storageBasis: 'local_ui_cache_p47';
+  deviceId?: string | null;
+  serverBacked?: boolean;
   metrics: LiveTelemetryMetrics;
   timeline: LiveTimelineEvent[];
   snapshotAssetIds: string[];
@@ -421,6 +425,95 @@ export const INITIAL_LIVE_METRICS = (
   degradationReasons: [],
   sourceMode: 'awaiting_p49_stream'
 });
+
+export function liveSessionDtoToRecord(
+  dto: LiveSession,
+  projectName?: string,
+  timeline: LiveTimelineEvent[] = []
+): LiveSessionRecord {
+  const countingPolicy: CountingPolicy =
+    dto.config?.counting_semantics === 'flow_counting' ? 'flow_counting' : 'stationary_bench';
+  const startMs = dto.started_at ? Date.parse(dto.started_at) : Date.parse(dto.created_at);
+  const endMs = dto.ended_at ? Date.parse(dto.ended_at) : Date.now();
+  const elapsedSec =
+    Number.isFinite(startMs) && Number.isFinite(endMs)
+      ? Math.max(0, Math.round((endMs - startMs) / 1000))
+      : 0;
+  const summaryCount =
+    typeof dto.summary?.unique_session_count === 'number' ? dto.summary.unique_session_count : 0;
+  const summaryCoord = dto.summary?.coordinate_space === 'planar_mm' ? 'planar_mm' : 'pixel';
+  const baseMetrics = INITIAL_LIVE_METRICS(
+    Boolean(dto.calibration_profile_id) || summaryCoord === 'planar_mm',
+    countingPolicy
+  );
+
+  return {
+    id: dto.id,
+    projectId: dto.project_id,
+    projectName: projectName ?? dto.project_id,
+    taskPackId: dto.task_pack_id,
+    taskPackVersion: dto.task_pack_version,
+    taskPackName: dto.task_pack_id,
+    sourceLabel: dto.source_label,
+    deviceId: dto.device_id,
+    serverBacked: true,
+    calibrationProfileId: dto.calibration_profile_id,
+    calibrationProfileName: dto.calibration_profile_id,
+    countingPolicy,
+    state: dto.status as LiveSessionState,
+    createdAtIso: dto.created_at,
+    endedAtIso: dto.ended_at,
+    elapsedSec,
+    storageBasis: 'local_ui_cache_p47',
+    metrics: {
+      ...baseMetrics,
+      uniqueSessionCount: summaryCount,
+      coordinateSpace: summaryCoord,
+      sourceMode: dto.status === 'running' ? 'live_worker_stream' : baseMetrics.sourceMode
+    },
+    timeline,
+    snapshotAssetIds: []
+  };
+}
+
+export function liveSessionEventDtoToTimeline(
+  evt: LiveSessionEventRecord,
+  startedAtIso?: string | null
+): LiveTimelineEvent {
+  const evtMs = Date.parse(evt.occurred_at);
+  const startMs = startedAtIso ? Date.parse(startedAtIso) : evtMs;
+  const elapsedSec =
+    Number.isFinite(evtMs) && Number.isFinite(startMs)
+      ? Math.max(0, Math.round((evtMs - startMs) / 1000))
+      : 0;
+  const snapshotAssetId =
+    typeof evt.payload?.media_asset_id === 'string' ? evt.payload.media_asset_id : undefined;
+
+  return {
+    id: evt.id,
+    seq: evt.event_seq,
+    timestampIso: evt.occurred_at,
+    elapsedSec,
+    kind:
+      evt.event_type === 'live.snapshot'
+        ? 'snapshot'
+        : evt.event_type === 'live.alert' || evt.event_type === 'live.error'
+          ? 'alert'
+          : evt.event_type === 'live.quality_warning'
+            ? 'quality'
+            : 'lifecycle',
+    title: `${evt.event_type}`,
+    detail: JSON.stringify(evt.payload),
+    severity:
+      evt.severity === 'danger' ||
+      evt.severity === 'warning' ||
+      evt.severity === 'success' ||
+      evt.severity === 'info'
+        ? evt.severity
+        : 'info',
+    snapshotAssetId
+  };
+}
 
 export function buildLabelledHarnessTick(
   step: number,

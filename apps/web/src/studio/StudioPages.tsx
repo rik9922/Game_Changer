@@ -18,6 +18,7 @@ import { DeploymentsLineagePanel } from '../deployments/DeploymentsLineagePanel.
 import { DevicePairingPanel } from '../devices/DevicePairingPanel.js';
 import { LocalNodeOpsPage } from '../governance/LocalNodeOpsPage.js';
 import { JobsQueuePanel } from '../jobs/JobsQueuePanel.js';
+import { partitionAssetsByVerification } from '../jobs/batchAnalysisHelpers.js';
 import { MediaLibraryPanel } from '../media/MediaLibraryPanel.js';
 import { CreateWorkspacePage } from '../public/CreateWorkspacePage.js';
 import { SignInPage } from '../public/SignInPage.js';
@@ -26,7 +27,10 @@ import { ReviewExportPanel } from '../reviews/ReviewExportPanel.js';
 import { TaskPacksPanel } from '../task-packs/TaskPacksPanel.js';
 import { ModelStudioPanel } from '../training/ModelStudioPanel.js';
 import { getStudioErrorMessage, useStudio } from './StudioContext.js';
+export { HelpDiagnosticsPage } from '../governance/HelpDiagnosticsPage.js';
 export { LocalNodeOpsPage } from '../governance/LocalNodeOpsPage.js';
+export { NotificationsCenterPage } from '../governance/NotificationsCenterPage.js';
+export { OfflineSyncCenterPage } from '../governance/OfflineSyncCenterPage.js';
 export { ReportsExportPage } from '../governance/ReportsExportPage.js';
 export { SecurityAuditPage } from '../governance/SecurityAuditPage.js';
 export { WorkspaceTeamPage } from '../governance/WorkspaceTeamPage.js';
@@ -47,6 +51,7 @@ export function CaptureDevicesPage() {
     selectedWorkspace,
     selectedProjectId,
     selectedProject,
+    assets,
     refreshAssets
   } = useStudio();
 
@@ -59,6 +64,8 @@ export function CaptureDevicesPage() {
     );
   }
 
+  const p15Readiness = partitionAssetsByVerification(assets);
+
   return (
     <div className="cip-page-stack">
       <PageHeader
@@ -66,18 +73,39 @@ export function CaptureDevicesPage() {
         title="Live capture studio"
         subtitle={
           selectedProject
-            ? `Project: ${selectedProject.name} · Browser camera & offline upload studio`
+            ? `Project: ${selectedProject.name} · Secondary still/clip capture & offline upload studio`
             : 'Select a project to ingest captured media into evidence'
         }
         badges={
-          <StatusPill tone={selectedProject ? 'success' : 'warning'}>
-            {selectedProject ? 'PROJECT READY' : 'SELECT PROJECT'}
-          </StatusPill>
+          <>
+            <StatusPill tone={selectedProject ? 'success' : 'warning'}>
+              {selectedProject ? 'PROJECT READY' : 'SELECT PROJECT'}
+            </StatusPill>
+            {selectedProject && (
+              <StatusPill tone="info">
+                P15 Verified: {p15Readiness.verified.length}/{p15Readiness.totalCount}
+              </StatusPill>
+            )}
+          </>
         }
         actions={
-          <Link to="/devices" className="cip-btn cip-btn-secondary cip-btn-md">
-            Device pairing →
-          </Link>
+          <>
+            <Link to="/live" className="cip-btn cip-btn-primary cip-btn-md">
+              Continuous Live Analysis →
+            </Link>
+            {selectedProjectId && (
+              <Link
+                to="/projects/$projectId/analyze"
+                params={{ projectId: selectedProjectId }}
+                className="cip-btn cip-btn-secondary cip-btn-md"
+              >
+                Batch Inspection Studio
+              </Link>
+            )}
+            <Link to="/devices" className="cip-btn cip-btn-secondary cip-btn-md">
+              Device pairing →
+            </Link>
+          </>
         }
       />
 
@@ -408,8 +436,17 @@ export function AnalyzeJobsPage() {
     selectedProject,
     assets,
     jobsRefreshSignal,
-    taskPacks
+    taskPacks,
+    refreshAssets,
+    uploadAssetAction
   } = useStudio();
+  const [importOpen, setImportOpen] = useState(false);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [retentionMode, setRetentionMode] = useState<RetentionMode>('standard');
+  const [uploading, setUploading] = useState(false);
+  const [uploadErr, setUploadErr] = useState<string | null>(null);
+  const [uploadMsg, setUploadMsg] = useState<string | null>(null);
+
   if (!selectedWorkspaceId || !selectedProjectId) {
     return (
       <EmptyState
@@ -418,6 +455,25 @@ export function AnalyzeJobsPage() {
       />
     );
   }
+
+  async function handleBatchImport(e: FormEvent) {
+    e.preventDefault();
+    if (!selectedFile) return;
+    setUploading(true);
+    setUploadErr(null);
+    setUploadMsg(null);
+    try {
+      await uploadAssetAction(selectedFile, retentionMode);
+      setUploadMsg(`Imported ${selectedFile.name} into P15 quarantine verification.`);
+      setSelectedFile(null);
+      setImportOpen(false);
+    } catch (err) {
+      setUploadErr(getStudioErrorMessage(err));
+    } finally {
+      setUploading(false);
+    }
+  }
+
   return (
     <div className="cip-page-stack">
       <PageHeader
@@ -425,11 +481,20 @@ export function AnalyzeJobsPage() {
         title="Inspection studio"
         subtitle={
           selectedProject
-            ? `Project: ${selectedProject.name} · Classical CV & model inference pipeline`
+            ? `Project: ${selectedProject.name} · Secondary batch image & video analysis on shared Task Pack contracts`
             : 'Run visual Task Packs against verified project media'
         }
+        badges={<StatusPill tone="info">SECONDARY WORKFLOW · BATCH IMAGE &amp; VIDEO</StatusPill>}
         actions={
           <>
+            <Link to="/live" className="cip-btn cip-btn-primary cip-btn-md">
+              Live Analysis →
+            </Link>
+            {selectedWorkspace?.role !== 'viewer' && (
+              <Button variant="secondary" size="md" onClick={() => setImportOpen(true)}>
+                Import Media
+              </Button>
+            )}
             <Link
               to="/projects/$projectId/task-packs"
               params={{ projectId: selectedProjectId }}
@@ -448,6 +513,8 @@ export function AnalyzeJobsPage() {
         }
       />
 
+      {uploadMsg && <div className="alert success">{uploadMsg}</div>}
+
       <JobsQueuePanel
         workspaceId={selectedWorkspaceId}
         projectId={selectedProjectId}
@@ -455,7 +522,114 @@ export function AnalyzeJobsPage() {
         canSubmitJobs={selectedWorkspace?.role !== 'viewer'}
         refreshSignal={jobsRefreshSignal}
         taskPacks={taskPacks}
+        onAssetsChanged={() => void refreshAssets(selectedProjectId)}
       />
+
+      <Modal
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        title="Import media for batch inspection"
+        subtitle="Uploaded images and videos enter structural quarantine before Task Pack analysis."
+        footer={
+          <>
+            <Button variant="secondary" size="md" onClick={() => setImportOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form="batch-media-import-form"
+              variant="primary"
+              size="md"
+              disabled={uploading || !selectedFile}
+            >
+              {uploading ? 'Uploading...' : 'Upload Evidence'}
+            </Button>
+          </>
+        }
+      >
+        <form
+          id="batch-media-import-form"
+          className="form"
+          onSubmit={(e) => void handleBatchImport(e)}
+        >
+          <label htmlFor="batch-import-file">
+            Media file (JPEG, PNG, WebP, MP4, WebM, MOV)
+            <input
+              id="batch-import-file"
+              type="file"
+              accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime"
+              onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
+              required
+            />
+          </label>
+          <label htmlFor="batch-retention-mode">
+            Retention policy
+            <select
+              id="batch-retention-mode"
+              value={retentionMode}
+              onChange={(e) => setRetentionMode(e.target.value as RetentionMode)}
+            >
+              <option value="standard">standard</option>
+              <option value="training_enabled">training_enabled</option>
+              <option value="ephemeral">ephemeral</option>
+            </select>
+          </label>
+          {uploadErr && <ErrorAlert message={uploadErr} />}
+        </form>
+      </Modal>
+
+      <Modal
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        title="Import media for batch inspection"
+        subtitle="Uploaded images and videos enter structural quarantine before Task Pack analysis."
+        footer={
+          <>
+            <Button variant="secondary" size="md" onClick={() => setImportOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form="batch-media-import-form"
+              variant="primary"
+              size="md"
+              disabled={uploading || !selectedFile}
+            >
+              {uploading ? 'Uploading...' : 'Upload Evidence'}
+            </Button>
+          </>
+        }
+      >
+        <form
+          id="batch-media-import-form"
+          className="form"
+          onSubmit={(e) => void handleBatchImport(e)}
+        >
+          <label htmlFor="batch-import-file">
+            Media file (JPEG, PNG, WebP, MP4, WebM, MOV)
+            <input
+              id="batch-import-file"
+              type="file"
+              accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime"
+              onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
+              required
+            />
+          </label>
+          <label htmlFor="batch-retention-mode">
+            Retention policy
+            <select
+              id="batch-retention-mode"
+              value={retentionMode}
+              onChange={(e) => setRetentionMode(e.target.value as RetentionMode)}
+            >
+              <option value="standard">standard</option>
+              <option value="training_enabled">training_enabled</option>
+              <option value="ephemeral">ephemeral</option>
+            </select>
+          </label>
+          {uploadErr && <ErrorAlert message={uploadErr} />}
+        </form>
+      </Modal>
     </div>
   );
 }

@@ -12,7 +12,7 @@ export interface PublicTaskPackSpec {
   adapter: string;
   description: string;
   coverImage: string;
-  liveReadiness: 'Live Target (P49)' | 'Batch Only';
+  liveReadiness: 'Live Supported' | 'Batch Only';
   licence: string;
   thirdPartyNotices: string[];
   calibrationRequirement: string;
@@ -32,7 +32,7 @@ export const PUBLIC_TASK_PACKS: PublicTaskPackSpec[] = [
     description:
       'Controlled dry granular visible particle counting, watershed instance separation, 2D size/shape analysis, optional planar calibration sizing, and distinguishable foreign-object detection.',
     coverImage: '/assets/task-packs/particle-inspection.png',
-    liveReadiness: 'Live Target (P49)',
+    liveReadiness: 'Live Supported',
     licence: 'MIT',
     thirdPartyNotices: ['OpenCV (Apache-2.0)', 'NumPy (BSD-3-Clause)'],
     calibrationRequirement: 'Optional for planar_mm (defaults to pixel coordinates)',
@@ -68,7 +68,7 @@ export const PUBLIC_TASK_PACKS: PublicTaskPackSpec[] = [
     description:
       'General-purpose classical OpenCV thresholding, morphology, connected components, and optional planar calibration projection.',
     coverImage: '/assets/task-packs/baseline-inspection.png',
-    liveReadiness: 'Live Target (P49)',
+    liveReadiness: 'Live Supported',
     licence: 'MIT',
     thirdPartyNotices: ['OpenCV (Apache-2.0)', 'NumPy (BSD-3-Clause)'],
     calibrationRequirement: 'Optional for pixel geometry (planar_mm requires co-planar target)',
@@ -129,7 +129,7 @@ export const PUBLIC_TASK_PACKS: PublicTaskPackSpec[] = [
     description:
       'Reference Task Pack verifying declarative parameter schemas, constrained Python adapter execution, and strict output schema validation.',
     coverImage: '/assets/task-packs/sample-color-stats.png',
-    liveReadiness: 'Live Target (P49)',
+    liveReadiness: 'Live Supported',
     licence: 'MIT',
     thirdPartyNotices: ['OpenCV (Apache-2.0)', 'NumPy (BSD-3-Clause)'],
     calibrationRequirement: 'Pixel luminance & channel diagnostics only',
@@ -299,7 +299,7 @@ export const PUBLIC_FEATURE_PAGES: PublicFeatureSpec[] = [
     operationalGuarantees: [
       'Explicit permission request (no hidden background camera capture).',
       'Clean server-side coordination via PostgreSQL runtime_resource_slots between Live and Batch workloads.',
-      'Shell routes active in P45; full streaming pipeline completing across P47–P52.'
+      'Continuous WebSocket live streaming, ByteTrack tracking, and paired mobile LAN streaming active under /live.'
     ],
     relatedTo: '/docs/$slug',
     relatedSlug: 'live-analysis',
@@ -428,7 +428,7 @@ export const PUBLIC_DOCS_ARTICLES: PublicDocArticle[] = [
     title: 'Live Camera Frame Scheduling & Backpressure Architecture',
     summary:
       'Understand Preview FPS vs Inference FPS, latest-frame-wins frame dropping, and single heavy compute slot coordination.',
-    updatedLabel: 'Architecture P43 · Rollout P47–P51',
+    updatedLabel: 'Verified Production Pipeline',
     sections: [
       {
         heading: 'Decoupled Frame Transport',
@@ -444,7 +444,7 @@ export const PUBLIC_DOCS_ARTICLES: PublicDocArticle[] = [
       }
     ],
     callout:
-      'Continuous live worker streaming and MIT ByteTrack tracking ship across Phases P47–P52 under /live.'
+      'Continuous live worker streaming, MIT ByteTrack tracking, and mobile LAN streaming operate live under /live.'
   },
   {
     slug: 'camera-and-pairing',

@@ -683,6 +683,9 @@ class LiveInferenceEngine:
         session_aggregate = {
             **tracker_agg,
             "rolling_inference_fps": metrics_snap["rolling_inference_fps"],
+            "frames_processed": metrics_snap["frames_processed"],
+            "frames_abstained": metrics_snap["frames_abstained"],
+            "frames_dropped_superseded": metrics_snap["frames_dropped_superseded"],
             "latency_p50_ms": metrics_snap["latency_p50_ms"],
             "latency_p95_ms": metrics_snap["latency_p95_ms"],
             "drop_ratio": metrics_snap["drop_ratio"],

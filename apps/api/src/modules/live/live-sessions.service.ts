@@ -124,6 +124,7 @@ export class LiveSessionsService {
   readonly heartbeatTimeoutSeconds: number;
   readonly frameProcessor: LiveFrameProcessor | null;
   private readonly autoVerifyOnFinalize: boolean;
+  private readonly latestStreamSummaries = new Map<string, Record<string, unknown>>();
 
   constructor(
     private readonly db: AppDb,
@@ -380,8 +381,7 @@ export class LiveSessionsService {
     let versionRecord = packSummary.latest_version;
     if (input.body.task_pack_version) {
       const versions = await this.taskPackService.listTaskPackVersions(packSummary.id);
-      versionRecord =
-        versions.find((v) => v.version === input.body.task_pack_version) ?? null;
+      versionRecord = versions.find((v) => v.version === input.body.task_pack_version) ?? null;
       if (!versionRecord) {
         throw new AppError(
           404,
@@ -642,6 +642,7 @@ export class LiveSessionsService {
       return { row: refreshed[0] ?? updated[0], evt };
     });
 
+    this.latestStreamSummaries.delete(s.id);
     this.liveHub.publish(result.row.workspaceId, result.row.id, result.evt);
     return serializeLiveSession(result.row);
   }
@@ -700,6 +701,7 @@ export class LiveSessionsService {
       return { row: refreshed[0] ?? updated[0]!, evt };
     });
 
+    this.latestStreamSummaries.delete(s.id);
     this.liveHub.publish(result.row.workspaceId, result.row.id, result.evt);
     return serializeLiveSession(result.row);
   }
@@ -765,6 +767,7 @@ export class LiveSessionsService {
       return { row: refreshed[0]!, evt };
     });
 
+    this.latestStreamSummaries.delete(s.id);
     this.liveHub.publish(result.row.workspaceId, result.row.id, result.evt);
     return serializeLiveSession(result.row);
   }
@@ -788,8 +791,10 @@ export class LiveSessionsService {
       );
     }
 
+    const cachedSummary = this.latestStreamSummaries.get(s.id) ?? {};
     const mergedSummary = {
       ...(s.summaryJson ?? {}),
+      ...cachedSummary,
       ...(summaryOverride ?? {}),
       schema_version: 'live.session_summary.v1',
       session_id: s.id,
@@ -837,6 +842,7 @@ export class LiveSessionsService {
       return { row: refreshed[0]!, evt };
     });
 
+    this.latestStreamSummaries.delete(s.id);
     this.liveHub.publish(result.row.workspaceId, result.row.id, result.evt);
     this.liveHub.closeSessionSockets(s.id, 1000, 'SESSION_COMPLETED');
     return serializeLiveSession(result.row);
@@ -1111,7 +1117,11 @@ export class LiveSessionsService {
   async issueStreamTicket(sessionId: string, actor: LiveActor): Promise<LiveStreamTicketResponse> {
     const access = await this.resolveSessionAccess(sessionId, actor, true);
     if (TERMINAL_STATES.has(access.session.status as LiveSessionStateContract)) {
-      throw new AppError(409, 'SESSION_NOT_ACTIVE', 'Cannot issue ticket for terminal live session');
+      throw new AppError(
+        409,
+        'SESSION_NOT_ACTIVE',
+        'Cannot issue ticket for terminal live session'
+      );
     }
 
     const exp = Date.now() + STREAM_TICKET_TTL_SECONDS * 1000;
@@ -1125,10 +1135,7 @@ export class LiveSessionsService {
       exp
     };
     const encoded = Buffer.from(JSON.stringify(claims), 'utf8').toString('base64url');
-    const sig = crypto
-      .createHmac('sha256', this.sessionSecret)
-      .update(encoded)
-      .digest('base64url');
+    const sig = crypto.createHmac('sha256', this.sessionSecret).update(encoded).digest('base64url');
 
     return {
       session_id: access.session.id,
@@ -1213,10 +1220,7 @@ export class LiveSessionsService {
     };
   }
 
-  async getSessionSummary(
-    sessionId: string,
-    actor: LiveActor
-  ): Promise<Record<string, unknown>> {
+  async getSessionSummary(sessionId: string, actor: LiveActor): Promise<Record<string, unknown>> {
     const access = await this.resolveSessionAccess(sessionId, actor, false);
     const s = access.session;
     return {
@@ -1229,8 +1233,13 @@ export class LiveSessionsService {
       calibration_profile_id: s.calibrationProfileId ?? null,
       processing_location: s.processingLocation,
       status: s.status,
-      ...(s.summaryJson ?? {})
+      ...(s.summaryJson ?? {}),
+      ...(this.latestStreamSummaries.get(s.id) ?? {})
     };
+  }
+
+  recordLatestStreamSummary(sessionId: string, summaryUpdate: Record<string, unknown>): void {
+    this.latestStreamSummaries.set(sessionId, summaryUpdate);
   }
 
   async resolveVerifiedCalibration(

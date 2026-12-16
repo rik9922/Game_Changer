@@ -27,6 +27,7 @@ import {
   cancelAnalysisJob,
   createAnalysisJob,
   createResultCorrection,
+  generateAssetDerivative,
   getAnalysisResult,
   listAssetDerivatives,
   listAssetRestorationRuns,
@@ -34,8 +35,16 @@ import {
   listJobEvents,
   listProjectAnalysisJobs,
   listResultCorrections,
-  retryAnalysisJob
+  retryAnalysisJob,
+  verifyAssetStructure
 } from '../lib/api.js';
+import {
+  buildVideoSamplingConfig,
+  getAssetVerificationBadge,
+  packDeclaresVideoSampling,
+  partitionAssetsByVerification,
+  resolveTaskPackExecutionModes
+} from './batchAnalysisHelpers.js';
 
 export interface JobsQueuePanelProps {
   workspaceId?: string;
@@ -44,6 +53,7 @@ export interface JobsQueuePanelProps {
   canSubmitJobs: boolean;
   refreshSignal?: number;
   taskPacks?: TaskPackSummary[];
+  onAssetsChanged?: () => void;
 }
 
 interface SchemaPropertySpec {
@@ -96,7 +106,8 @@ export function JobsQueuePanel({
   assets,
   canSubmitJobs,
   refreshSignal = 0,
-  taskPacks
+  taskPacks,
+  onAssetsChanged
 }: JobsQueuePanelProps) {
   const packInputId = useId();
   const sampleIdInputId = useId();
@@ -126,6 +137,11 @@ export function JobsQueuePanel({
   const [selectedDerivativeId, setSelectedDerivativeId] = useState('');
   const [derivativeCautionConfirmed, setDerivativeCautionConfirmed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [verifyingAssetId, setVerifyingAssetId] = useState<string | null>(null);
+  const [extractingVideoId, setExtractingVideoId] = useState<string | null>(null);
+  const [videoSampleFps, setVideoSampleFps] = useState(1);
+  const [videoMaxFrames, setVideoMaxFrames] = useState(12);
+  const [videoStrategy, setVideoStrategy] = useState<'uniform' | 'keyframe_hint'>('uniform');
 
   const [expandedEvents, setExpandedEvents] = useState<Record<string, JobEvent[]>>({});
   const [expandedResults, setExpandedResults] = useState<Record<string, AnalysisResult>>({});
@@ -271,6 +287,30 @@ export function JobsQueuePanel({
     [taskPacks, taskPackId]
   );
 
+  const verificationPartition = useMemo(() => partitionAssetsByVerification(assets), [assets]);
+  const packExecutionModes = useMemo(
+    () => resolveTaskPackExecutionModes(selectedPack ?? undefined, taskPackId),
+    [selectedPack, taskPackId]
+  );
+  const selectedAssets = useMemo(
+    () => assets.filter((a) => selectedAssetIds.includes(a.id)),
+    [assets, selectedAssetIds]
+  );
+  const selectedVideos = useMemo(
+    () => selectedAssets.filter((a) => a.asset_kind === 'video'),
+    [selectedAssets]
+  );
+  const videoSampling = useMemo(
+    () =>
+      buildVideoSamplingConfig({
+        enabled: selectedVideos.length > 0,
+        sampleFps: videoSampleFps,
+        maxFrames: videoMaxFrames,
+        strategy: videoStrategy
+      }),
+    [selectedVideos.length, videoMaxFrames, videoSampleFps, videoStrategy]
+  );
+
   const schemaFields = useMemo(() => {
     const rawSchema = selectedPack?.latest_version?.parameters_schema as
       | { properties?: Record<string, SchemaPropertySpec> }
@@ -323,6 +363,10 @@ export function JobsQueuePanel({
         }
       }
 
+      if (selectedVideos.length > 0 && packDeclaresVideoSampling(selectedPack ?? undefined)) {
+        builtParameters.video_sampling = videoSampling;
+      }
+
       const sampleMetadataPayload =
         sampleIdInput.trim() || batchIdInput.trim() || materialNameInput.trim()
           ? {
@@ -352,6 +396,51 @@ export function JobsQueuePanel({
       setError(getErrorText(err));
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleVerifyAsset(assetId: string) {
+    setVerifyingAssetId(assetId);
+    setError(null);
+    setStatusMessage(null);
+    try {
+      const res = await verifyAssetStructure(assetId);
+      setStatusMessage(
+        `Queued structural verification job ${res.job.id} (${res.asset.verification_status}).`
+      );
+      onAssetsChanged?.();
+    } catch (err) {
+      setError(getErrorText(err));
+    } finally {
+      setVerifyingAssetId(null);
+    }
+  }
+
+  async function handleExtractVideoDerivative(assetId: string) {
+    setExtractingVideoId(assetId);
+    setError(null);
+    setStatusMessage(null);
+    try {
+      const deriv = await generateAssetDerivative(assetId, { derivative_kind: 'normalized' });
+      setStatusMessage(
+        `Queued bounded ffmpeg representative frame extraction (${deriv.id.slice(0, 12)}).`
+      );
+      if (primaryAssetId === assetId) {
+        const updated = await listAssetDerivatives(assetId).catch(() => [] as MediaDerivative[]);
+        setAssetDerivatives(
+          updated.filter(
+            (d) =>
+              d.status === 'ready' &&
+              d.derivative_kind !== 'thumbnail' &&
+              d.derivative_kind !== 'preview'
+          )
+        );
+      }
+      onAssetsChanged?.();
+    } catch (err) {
+      setError(getErrorText(err));
+    } finally {
+      setExtractingVideoId(null);
     }
   }
 
@@ -462,6 +551,49 @@ export function JobsQueuePanel({
           {statusMessage}
         </div>
       )}
+
+      {/* P15 Verification & Media Mix Readiness Strip */}
+      <Card>
+        <div className="cip-batch-readiness-strip" data-testid="batch-p15-readiness-strip">
+          <div className="row-between" style={{ gap: 12, flexWrap: 'wrap' }}>
+            <div>
+              <div className="cip-eyebrow">P15 EVIDENCE READINESS · SECONDARY BATCH QUEUE</div>
+              <div className="small muted" style={{ marginTop: 2 }}>
+                <strong className="mono">{verificationPartition.verified.length}</strong> /{' '}
+                <strong className="mono">{verificationPartition.totalCount}</strong> assets
+                structurally verified ({verificationPartition.imageCount} images ·{' '}
+                {verificationPartition.videoCount} videos)
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <StatusPill tone="success">
+                {verificationPartition.verified.length} Verified
+              </StatusPill>
+              {verificationPartition.verifyingOrQuarantined.length > 0 && (
+                <StatusPill tone="warning">
+                  {verificationPartition.verifyingOrQuarantined.length} Quarantined
+                </StatusPill>
+              )}
+              {verificationPartition.legacyUnverified.length > 0 && (
+                <StatusPill tone="warning">
+                  {verificationPartition.legacyUnverified.length} Legacy Unverified
+                </StatusPill>
+              )}
+              {verificationPartition.failedOrBlocked.length > 0 && (
+                <StatusPill tone="danger">
+                  {verificationPartition.failedOrBlocked.length} Failed / Purged
+                </StatusPill>
+              )}
+            </div>
+          </div>
+          <div className="cip-batch-progress-track" aria-hidden="true">
+            <div
+              className="cip-batch-progress-fill"
+              style={{ width: `${verificationPartition.readinessPercent}%` }}
+            />
+          </div>
+        </div>
+      </Card>
 
       {/* Active / Selected Inspection Spotlight matching Figma 15:649 */}
       <div className="cip-inspection-grid">
@@ -678,6 +810,28 @@ export function JobsQueuePanel({
               )}
             </div>
 
+            <div className="cip-batch-mode-banner" data-testid="batch-pack-contract-banner">
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <StatusPill tone={packExecutionModes.supportsLive ? 'info' : 'neutral'}>
+                  {packExecutionModes.modeBadge}
+                </StatusPill>
+                <span className="small mono">
+                  {taskPackId}@{packExecutionModes.version}
+                </span>
+                <span className="small muted">
+                  Inputs: {packExecutionModes.supportedInputKinds.join(', ')} ·{' '}
+                  {packExecutionModes.supportsCalibration
+                    ? 'Planar Calibration Supported'
+                    : 'Pixel-Only Geometry'}
+                </span>
+              </div>
+              {packExecutionModes.supportsLive && (
+                <Link to="/live/setup" className="cip-btn cip-btn-secondary cip-btn-sm">
+                  Open in Live Analysis →
+                </Link>
+              )}
+            </div>
+
             {schemaFields.length > 0 && (
               <div data-testid="job-dynamic-parameters">
                 <span className="muted small">Task Pack Parameters (from schema)</span>
@@ -869,25 +1023,219 @@ export function JobsQueuePanel({
                 <ul className="list" data-testid="job-asset-selector">
                   {assets.map((asset) => {
                     const checked = selectedAssetIds.includes(asset.id);
+                    const vBadge = getAssetVerificationBadge(asset);
                     return (
                       <li key={asset.id} className="project-item">
-                        <label className="checkbox-row">
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => toggleAssetSelection(asset.id)}
-                          />
-                          <span>
-                            <strong>{asset.original_filename}</strong>{' '}
-                            <span className="muted small">({asset.sha256.slice(0, 12)})</span>
-                          </span>
-                        </label>
+                        <div className="row-between" style={{ gap: 8, width: '100%' }}>
+                          <label className="checkbox-row">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleAssetSelection(asset.id)}
+                            />
+                            <span>
+                              <strong>{asset.original_filename}</strong>{' '}
+                              <span className="muted small mono">
+                                ({asset.sha256.slice(0, 12)})
+                              </span>
+                            </span>
+                          </label>
+                          <div className="cip-batch-asset-meta">
+                            <StatusPill tone="neutral">
+                              {asset.asset_kind === 'video' ? 'VIDEO' : 'IMAGE'}
+                            </StatusPill>
+                            <StatusPill tone={vBadge.tone}>{vBadge.label}</StatusPill>
+                            {vBadge.canVerify && (
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                disabled={verifyingAssetId === asset.id}
+                                onClick={() => void handleVerifyAsset(asset.id)}
+                              >
+                                {verifyingAssetId === asset.id ? 'Verifying...' : 'Verify P15'}
+                              </Button>
+                            )}
+                          </div>
+                        </div>
                       </li>
                     );
                   })}
                 </ul>
               )}
             </div>
+
+            {selectedVideos.length > 0 && (
+              <div className="cip-batch-video-box" data-testid="batch-video-sampling-panel">
+                <div className="row-between" style={{ gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+                  <div>
+                    <strong style={{ fontSize: 13 }}>
+                      Bounded Video Frame Sampling ({selectedVideos.length} video selected)
+                    </strong>
+                    <div className="small muted">
+                      16 GB M5 guard: bounded 0.5–5 FPS sampling, max 60 frames (~
+                      {videoSampling.estimatedWindowSec}s window).
+                    </div>
+                  </div>
+                  <StatusPill tone="info">STILL / DERIVATIVE EXTRACTION</StatusPill>
+                </div>
+
+                <div className="visual-schema-grid">
+                  <label className="small">
+                    Sample FPS (0.5–5)
+                    <input
+                      type="number"
+                      min={0.5}
+                      max={5}
+                      step={0.5}
+                      value={videoSampleFps}
+                      onChange={(e) => setVideoSampleFps(Number(e.target.value))}
+                    />
+                  </label>
+                  <label className="small">
+                    Max Frames (1–60)
+                    <input
+                      type="number"
+                      min={1}
+                      max={60}
+                      step={1}
+                      value={videoMaxFrames}
+                      onChange={(e) => setVideoMaxFrames(Number(e.target.value))}
+                    />
+                  </label>
+                  <label className="small">
+                    Sampling Strategy
+                    <select
+                      value={videoStrategy}
+                      onChange={(e) =>
+                        setVideoStrategy(e.target.value as 'uniform' | 'keyframe_hint')
+                      }
+                    >
+                      <option value="uniform">Uniform time interval</option>
+                      <option value="keyframe_hint">Keyframe hint priority</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div
+                  style={{
+                    display: 'flex',
+                    gap: 8,
+                    marginTop: 10,
+                    alignItems: 'center',
+                    flexWrap: 'wrap'
+                  }}
+                >
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={extractingVideoId === selectedVideos[0]!.id}
+                    onClick={() => void handleExtractVideoDerivative(selectedVideos[0]!.id)}
+                  >
+                    {extractingVideoId === selectedVideos[0]!.id
+                      ? 'Extracting frame...'
+                      : 'Extract Verified Frame Derivative (ffmpeg)'}
+                  </Button>
+                  <Link to="/live/setup" className="cip-btn cip-btn-secondary cip-btn-sm">
+                    Use Live Analysis for Continuous Stream →
+                  </Link>
+                </div>
+                {!packDeclaresVideoSampling(selectedPack ?? undefined) && (
+                  <p className="small muted" style={{ margin: '8px 0 0 0' }}>
+                    Note: Current built-in pack{' '}
+                    <code className="cip-inline-code">{taskPackId}</code> analyzes verified still
+                    frames or extracted derivatives cleanly without passing extra schema keys.
+                  </p>
+                )}
+              </div>
+            )}
+
+            {selectedVideos.length > 0 && (
+              <div className="cip-batch-video-box" data-testid="batch-video-sampling-panel">
+                <div className="row-between" style={{ gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+                  <div>
+                    <strong style={{ fontSize: 13 }}>
+                      Bounded Video Frame Sampling ({selectedVideos.length} video selected)
+                    </strong>
+                    <div className="small muted">
+                      16 GB M5 guard: bounded 0.5–5 FPS sampling, max 60 frames (~
+                      {videoSampling.estimatedWindowSec}s window).
+                    </div>
+                  </div>
+                  <StatusPill tone="info">STILL / DERIVATIVE EXTRACTION</StatusPill>
+                </div>
+
+                <div className="visual-schema-grid">
+                  <label className="small">
+                    Sample FPS (0.5–5)
+                    <input
+                      type="number"
+                      min={0.5}
+                      max={5}
+                      step={0.5}
+                      value={videoSampleFps}
+                      onChange={(e) => setVideoSampleFps(Number(e.target.value))}
+                    />
+                  </label>
+                  <label className="small">
+                    Max Frames (1–60)
+                    <input
+                      type="number"
+                      min={1}
+                      max={60}
+                      step={1}
+                      value={videoMaxFrames}
+                      onChange={(e) => setVideoMaxFrames(Number(e.target.value))}
+                    />
+                  </label>
+                  <label className="small">
+                    Sampling Strategy
+                    <select
+                      value={videoStrategy}
+                      onChange={(e) =>
+                        setVideoStrategy(e.target.value as 'uniform' | 'keyframe_hint')
+                      }
+                    >
+                      <option value="uniform">Uniform time interval</option>
+                      <option value="keyframe_hint">Keyframe hint priority</option>
+                    </select>
+                  </label>
+                </div>
+
+                <div
+                  style={{
+                    display: 'flex',
+                    gap: 8,
+                    marginTop: 10,
+                    alignItems: 'center',
+                    flexWrap: 'wrap'
+                  }}
+                >
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={extractingVideoId === selectedVideos[0]!.id}
+                    onClick={() => void handleExtractVideoDerivative(selectedVideos[0]!.id)}
+                  >
+                    {extractingVideoId === selectedVideos[0]!.id
+                      ? 'Extracting frame...'
+                      : 'Extract Verified Frame Derivative (ffmpeg)'}
+                  </Button>
+                  <Link to="/live/setup" className="cip-btn cip-btn-secondary cip-btn-sm">
+                    Use Live Analysis for Continuous Stream →
+                  </Link>
+                </div>
+                {!packDeclaresVideoSampling(selectedPack ?? undefined) && (
+                  <p className="small muted" style={{ margin: '8px 0 0 0' }}>
+                    Note: Current built-in pack{' '}
+                    <code className="cip-inline-code">{taskPackId}</code> analyzes verified still
+                    frames or extracted derivatives cleanly without passing extra schema keys.
+                  </p>
+                )}
+              </div>
+            )}
 
             <div>
               <button

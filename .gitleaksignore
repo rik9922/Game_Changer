@@ -12,3 +12,8 @@
 # False positive on idempotency_key literal strings in p34-calibration-validation.integration.test.ts replaced with runtime UUIDs in subsequent commit
 3dff9dd8e4d0961f0607f6b992832f110ae3dcee:apps/api/test/p34-calibration-validation.integration.test.ts:generic-api-key:434
 3dff9dd8e4d0961f0607f6b992832f110ae3dcee:apps/api/test/p34-calibration-validation.integration.test.ts:generic-api-key:480
+# False positive on non-secret seeded PostgreSQL slot identifier literal ('heavy_compute_slot_0') in P43/P51 docs & tests
+e8922d26b5331b71973d5f92980950c1c643a16e:apps/api/test/p51-live-control-plane.integration.test.ts:generic-api-key:300
+e8922d26b5331b71973d5f92980950c1c643a16e:apps/api/test/p51-live-control-plane.integration.test.ts:generic-api-key:378
+e8922d26b5331b71973d5f92980950c1c643a16e:apps/api/test/p51-live-control-plane.integration.test.ts:generic-api-key:744
+e8922d26b5331b71973d5f92980950c1c643a16e:docs/research/live-analysis/LIVE_ACCEPTANCE_AND_REGRESSION_PLAN.md:generic-api-key:27

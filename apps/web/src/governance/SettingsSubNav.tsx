@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router';
 
-/** Shared sub-navigation strip across Figma Desktop 20–22 Settings routes. */
+/** Shared sub-navigation strip across Settings, Sync, Notifications & Help routes. */
 export function SettingsSubNav() {
   return (
     <div className="cip-card cip-card-pad-compact">
@@ -13,6 +13,18 @@ export function SettingsSubNav() {
         >
           Workspace &amp; team
         </Link>
+        <Link to="/notifications" className="cip-tab" activeProps={{ className: 'cip-tab active' }}>
+          Notifications
+        </Link>
+        <Link to="/settings/sync" className="cip-tab" activeProps={{ className: 'cip-tab active' }}>
+          Offline &amp; sync
+        </Link>
+        <Link to="/notifications" className="cip-tab" activeProps={{ className: 'cip-tab active' }}>
+          Notifications
+        </Link>
+        <Link to="/settings/sync" className="cip-tab" activeProps={{ className: 'cip-tab active' }}>
+          Offline &amp; sync
+        </Link>
         <Link
           to="/settings/security"
           className="cip-tab"
@@ -22,6 +34,9 @@ export function SettingsSubNav() {
         </Link>
         <Link to="/settings/node" className="cip-tab" activeProps={{ className: 'cip-tab active' }}>
           Local node operations
+        </Link>
+        <Link to="/help" className="cip-tab" activeProps={{ className: 'cip-tab active' }}>
+          Help &amp; diagnostics
         </Link>
       </nav>
     </div>

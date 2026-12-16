@@ -1,12 +1,13 @@
 # Installation & Safe Upgrade Guide
 
-**Baseline:** `P00`–`P40` runtime (`21` SQL migrations, `59` tables, MIT `LICENSE`) + `P31` reproducible CI/lockfile hardening
+**Baseline:** `P00`–`P57` runtime (`22` SQL migrations, `62` PostgreSQL tables, `64` web routes, live streaming & admin console, MIT `LICENSE`) + `P31` reproducible CI/lockfile hardening
 
 ## 1. Prerequisites (Zero-Cost Local Stack)
 
 - **macOS (Apple Silicon) / Linux** with **Node.js >= 24.0.0** and **`pnpm >= 11`** (`11.22.0`)
 - **Python 3.12** (`>=3.12,<3.13`) with **`uv`** (managed from `pyproject.toml` + `uv.lock` into `.venv/`)
 - **PostgreSQL 17** running locally on `127.0.0.1:5432`
+- **`ffmpeg` & `ffprobe`** on `PATH` (required for server-side video validation, representative frame extraction, and batch sampling)
 - **Optional LAN mobile camera HTTPS:** `mkcert` (`./scripts/dev/setup-lan-https.sh`)
 
 ## 2. Clean Install
@@ -65,8 +66,8 @@ bash scripts/release/upgrade.sh
 
 `upgrade.sh` executes four steps in order:
 1. Creates a timestamped PostgreSQL dump, media tree copy, and SHA-256 manifest via `./scripts/db/backup.sh`.
-2. Verifies full restore of all `59` database tables into an isolated temporary verification database (`./scripts/db/restore-verify.sh`).
-3. Applies forward-compatible SQL migrations (`pnpm db:migrate`), rebuilds all packages (`pnpm build`), and confirms migration status (`pnpm db:status`).
+2. Verifies full restore of all `62` database tables into an isolated temporary verification database (`./scripts/db/restore-verify.sh`).
+3. Applies forward-compatible SQL migrations (`pnpm db:migrate` across `0001`–`0022`), rebuilds all packages (`pnpm build`), and confirms migration status (`pnpm db:status`).
 4. Prints exact rollback instructions referencing the verified backup snapshot (pass `--cleanup-backup` for automated verification drills).
 
 Security and release compliance verification:

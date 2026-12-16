@@ -1,4 +1,5 @@
 import type { AssignableWorkspaceRole, WorkspaceMember } from '@camera-intel/api-contracts';
+import { Link } from '@tanstack/react-router';
 import { type FormEvent, useCallback, useEffect, useId, useState } from 'react';
 import {
   Button,
@@ -14,13 +15,52 @@ import {
 } from '../components/ui/index.js';
 import { addWorkspaceMember, listWorkspaceMembers, revokeWorkspaceMember } from '../lib/api.js';
 import { getStudioErrorMessage, useStudio } from '../studio/StudioContext.js';
+import { ThemeToggle } from '../theme/ThemeContext.js';
 import { SettingsSubNav } from './SettingsSubNav.js';
 
-const ROLE_MATRIX = [
-  { role: 'Owner', scope: 'Full workspace control, ownership transfer & policy' },
-  { role: 'Admin', scope: 'Manage members, projects, approvals & retention policies' },
-  { role: 'Member', scope: 'Capture media, run inspections, annotate & curate datasets' },
-  { role: 'Viewer', scope: 'Read-only access to authorised results and exports' }
+const PERMISSIONS_MATRIX = [
+  {
+    capability: 'Capture & Live Analysis',
+    owner: 'Full',
+    admin: 'Full',
+    member: 'Full',
+    viewer: 'Read-only'
+  },
+  {
+    capability: 'Batch Analysis & Calibration',
+    owner: 'Full',
+    admin: 'Full',
+    member: 'Full',
+    viewer: 'Read-only'
+  },
+  {
+    capability: 'Reviews & Official Approvals',
+    owner: 'Approve',
+    admin: 'Approve',
+    member: 'Annotate',
+    viewer: 'View'
+  },
+  {
+    capability: 'Datasets & Training Runs',
+    owner: 'Full',
+    admin: 'Full',
+    member: 'Curate/Train',
+    viewer: 'View'
+  },
+  {
+    capability: 'Model Deployments & Rollback',
+    owner: 'Full',
+    admin: 'Full',
+    member: 'View',
+    viewer: 'View'
+  },
+  {
+    capability: 'Members, Audit & Node Ops',
+    owner: 'Full',
+    admin: 'Full',
+    member: 'Denied',
+    viewer: 'Denied'
+  }
 ];
 
 function initials(name: string): string {
@@ -31,9 +71,9 @@ function initials(name: string): string {
   return name.slice(0, 2).toUpperCase();
 }
 
-/** 20 · App / Workspace & team (Figma node 18:830). */
+/** 20 · App / Workspace & team (`SET-01`, `SET-02`, `SET-03`, `SET-05`). */
 export function WorkspaceTeamPage() {
-  const { selectedWorkspaceId, selectedWorkspace } = useStudio();
+  const { user, selectedWorkspaceId, selectedWorkspace } = useStudio();
   const emailId = useId();
   const roleId = useId();
 
@@ -131,7 +171,12 @@ export function WorkspaceTeamPage() {
             <div className="row" style={{ alignItems: 'center', marginBottom: 14 }}>
               <div
                 className="cip-device-monogram"
-                style={{ width: 48, height: 48, background: 'var(--cip-brand-700)', color: '#fff' }}
+                style={{
+                  width: 48,
+                  height: 48,
+                  background: 'var(--cip-brand-700)',
+                  color: 'var(--cip-text-on-primary)'
+                }}
               >
                 {initials(selectedWorkspace.name)}
               </div>
@@ -149,17 +194,58 @@ export function WorkspaceTeamPage() {
             </div>
           </Card>
 
-          <Card>
-            <SectionHeading title="Role permissions" />
-            <div className="stack">
-              {ROLE_MATRIX.map((r) => (
-                <div key={r.role} className="row-between small" style={{ gap: 12 }}>
-                  <strong>{r.role}</strong>
-                  <span className="muted" style={{ textAlign: 'right' }}>
-                    {r.scope}
-                  </span>
+          <Card data-testid="settings-personal-profile">
+            <SectionHeading title="Personal profile & appearance (SET-05)" />
+            <div className="row" style={{ alignItems: 'center', marginBottom: 12 }}>
+              <div className="cip-device-monogram">
+                {initials(user?.display_name ?? selectedWorkspace.name)}
+              </div>
+              <div>
+                <strong style={{ fontSize: 15 }}>{user?.display_name ?? 'Local Operator'}</strong>
+                <div className="small muted">
+                  {user?.email ?? 'Authenticated workspace session'}
                 </div>
-              ))}
+              </div>
+            </div>
+            <div className="row" style={{ marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
+              <StatusPill tone="info">ROLE: {selectedWorkspace.role.toUpperCase()}</StatusPill>
+              <ThemeToggle />
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <Link to="/notifications" className="cip-btn cip-btn-secondary cip-btn-sm">
+                Notifications centre →
+              </Link>
+              <Link to="/settings/sync" className="cip-btn cip-btn-secondary cip-btn-sm">
+                Offline &amp; sync centre →
+              </Link>
+            </div>
+          </Card>
+
+          <Card data-testid="settings-permissions-matrix">
+            <SectionHeading title="Role permissions matrix (SET-03)" />
+            <div className="cip-pub-table-wrap">
+              <table className="cip-table cip-perm-matrix">
+                <thead>
+                  <tr>
+                    <th>Capability</th>
+                    <th>Owner</th>
+                    <th>Admin</th>
+                    <th>Member</th>
+                    <th>Viewer</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {PERMISSIONS_MATRIX.map((row) => (
+                    <tr key={row.capability}>
+                      <td>{row.capability}</td>
+                      <td className="mono small">{row.owner}</td>
+                      <td className="mono small">{row.admin}</td>
+                      <td className="mono small">{row.member}</td>
+                      <td className="mono small">{row.viewer}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </Card>
         </div>

@@ -3,7 +3,10 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import readline from 'node:readline';
-import type { LiveFrameHeaderV1Contract, LiveResultEnvelopeV1Contract } from '@camera-intel/api-contracts';
+import type {
+  LiveFrameHeaderV1Contract,
+  LiveResultEnvelopeV1Contract
+} from '@camera-intel/api-contracts';
 import { LiveFrameHeaderV1Schema } from '@camera-intel/api-contracts';
 import { Value } from '@sinclair/typebox/value';
 import { findRepoRoot } from '../../config/env.js';

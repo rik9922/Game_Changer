@@ -47,10 +47,37 @@ function resolveBreadcrumb(pathname: string): BreadcrumbMeta {
   if (pathname === '/reports' || pathname.includes('/reports')) {
     return { section: 'Manage', title: 'Reports & export' };
   }
+  if (pathname === '/notifications') {
+    return { section: 'Manage', title: 'Notification centre' };
+  }
+  if (pathname === '/settings/sync') {
+    return { section: 'Manage', title: 'Offline & sync centre' };
+  }
+  if (pathname === '/help') {
+    return { section: 'Manage', title: 'Help & diagnostics' };
+  }
   if (pathname === '/settings/security') {
     return { section: 'Manage', title: 'Security, retention & audit' };
   }
-  if (pathname === '/settings/node' || pathname === '/admin') {
+  if (pathname === '/admin') {
+    return { section: 'Admin Console', title: 'Overview' };
+  }
+  if (pathname === '/admin/live') {
+    return { section: 'Admin Console', title: 'Live & workers' };
+  }
+  if (pathname === '/admin/users' || pathname === '/admin/workspaces') {
+    return { section: 'Admin Console', title: 'Users & workspaces' };
+  }
+  if (pathname === '/admin/jobs' || pathname === '/admin/devices') {
+    return { section: 'Admin Console', title: 'Jobs & devices' };
+  }
+  if (pathname === '/admin/audit' || pathname === '/admin/security') {
+    return { section: 'Admin Console', title: 'Audit & security' };
+  }
+  if (pathname === '/admin/diagnostics') {
+    return { section: 'Admin Console', title: 'Diagnostics' };
+  }
+  if (pathname === '/settings/node') {
     return { section: 'Manage', title: 'Local node operations' };
   }
   if (pathname === '/settings' || pathname === '/settings/team') {
@@ -630,26 +657,66 @@ export function StudioShell({ children }: { children: ReactNode }) {
                   </span>
                   {!sidebarCollapsed && <span>Settings</span>}
                 </Link>
-                {isAdminOrOwner && !sidebarCollapsed && (
+                {!sidebarCollapsed && (
                   <div className="cip-nav-sublinks">
                     <Link
-                      to="/settings/security"
+                      to="/notifications"
                       className="cip-nav-sublink"
                       activeProps={{ 'data-status': 'active' }}
                       onClick={() => setMobileNavOpen(false)}
-                      data-testid="nav-security"
+                      data-testid="nav-notifications"
                     >
-                      Security &amp; audit
+                      Notifications
                     </Link>
                     <Link
-                      to="/settings/node"
+                      to="/settings/sync"
                       className="cip-nav-sublink"
                       activeProps={{ 'data-status': 'active' }}
                       onClick={() => setMobileNavOpen(false)}
-                      data-testid="nav-admin"
+                      data-testid="nav-sync"
                     >
-                      Local node
+                      Offline &amp; sync
                     </Link>
+                    <Link
+                      to="/help"
+                      className="cip-nav-sublink"
+                      activeProps={{ 'data-status': 'active' }}
+                      onClick={() => setMobileNavOpen(false)}
+                      data-testid="nav-help"
+                    >
+                      Help &amp; diagnostics
+                    </Link>
+                    {isAdminOrOwner && (
+                      <>
+                        <Link
+                          to="/admin"
+                          className="cip-nav-sublink"
+                          activeProps={{ 'data-status': 'active' }}
+                          onClick={() => setMobileNavOpen(false)}
+                          data-testid="nav-admin-console"
+                        >
+                          Admin console
+                        </Link>
+                        <Link
+                          to="/settings/security"
+                          className="cip-nav-sublink"
+                          activeProps={{ 'data-status': 'active' }}
+                          onClick={() => setMobileNavOpen(false)}
+                          data-testid="nav-security"
+                        >
+                          Security &amp; audit
+                        </Link>
+                        <Link
+                          to="/settings/node"
+                          className="cip-nav-sublink"
+                          activeProps={{ 'data-status': 'active' }}
+                          onClick={() => setMobileNavOpen(false)}
+                          data-testid="nav-admin"
+                        >
+                          Local node
+                        </Link>
+                      </>
+                    )}
                   </div>
                 )}
               </div>

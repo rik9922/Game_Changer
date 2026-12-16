@@ -40,3 +40,23 @@ Executed `1,542` back-to-back combined iterations of `run_baseline_inspection` +
 
 - Heavy worker execution remains bounded (`WORKER_MAX_ACTIVE_JOBS = 1` default, image pixel cap, frame sampling bounds) to keep headroom available for PostgreSQL, Fastify API, and browser UI.
 - Multi-hour continuous heavy neural-network thermal soak remains `NOT TESTED` on this classical baseline milestone.
+
+---
+
+## 4. Phase 16 (`P57 / POC-08`) 5-Minute Live Inference Soak (`M5 / 16 GB`)
+
+Executed `.venv/bin/python scripts/poc/live-analysis/poc08_soak_benchmark.py --duration-minutes 5 --fps 10 --bucket-seconds 60 --output implementation/evidence/phase-57/poc08-soak-results.json` against a live `LiveInferenceSocketServer` subprocess streaming `640×480` JPEG frames over loopback TCP through `baseline-inspection@0.1.0` and `particle-inspection@0.1.0` with `LiveObjectTracker` + `LiveMetricsEngine` + `maxQueue=1` backpressure:
+
+| Bucket | Elapsed (s) | Task Pack | Processed / Submitted | Dropped / Errors | `e2e` p50 / p95 (ms) | `worker` p50 / p95 (ms) | Server RSS (MiB) | CPU (%) |
+| ---: | ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `0` | `60.0` | `baseline-inspection` | `600 / 600` | `0 / 0` | `6.960 / 8.386` | `5.799 / 7.223` | `152.12` | `4.8` |
+| `1` | `120.0` | `baseline-inspection` | `600 / 600` | `0 / 0` | `6.160 / 8.426` | `4.964 / 7.190` | `152.12` | `5.7` |
+| `2` | `180.0` | `baseline-inspection` → `particle-inspection` | `600 / 600` | `0 / 0` | `15.370 / 26.630` | `14.932 / 26.016` | `152.12` | `26.1` |
+| `3` | `240.0` | `particle-inspection` | `600 / 600` | `0 / 0` | `25.355 / 27.053` | `24.744 / 26.445` | `152.12` | `25.9` |
+| `4` | `300.0` | `particle-inspection` | `600 / 600` | `0 / 0` | `25.285 / 27.153` | `24.708 / 26.524` | `152.12` | `25.8` |
+
+- **Total Duration:** `300.0 s` (`3000` submitted, `3000` processed, `0` dropped, `0` errors, `100%` frame accounting)
+- **Peak & Steady-State Worker RSS:** `152.12 MiB` constant (`post_warmup_rss_slope_mb_per_min = 0.0`)
+- **Thermal Latency Drift (`particle-inspection` bucket 4 vs bucket 3 `p95`):** `1.004` (`27.153 ms / 27.053 ms`)
+- **Clean Server Teardown:** `clean_shutdown = true` (`SIGTERM` exit code `0`)
+- **Extended Duration Disclosure (`NOT TESTED`):** `15-minute` and `30-minute` continuous live thermal soaks were not executed (`NOT TESTED`); run `--duration-minutes 15` or `--duration-minutes 30` with `poc08_soak_benchmark.py` when extended soak sign-off is needed.

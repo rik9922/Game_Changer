@@ -24,6 +24,7 @@ import {
   getPairedDeviceMe,
   uploadProjectFile
 } from '../lib/api.js';
+import { MobileLiveStreamPanel } from './MobileLiveStreamPanel.js';
 
 export const PAIRED_DEVICE_STORAGE_KEY = 'ci_paired_device_v1';
 
@@ -124,6 +125,7 @@ export function MobileCompanionView({
   const [activeTab, setActiveTab] = useState<CompanionTab>(() =>
     initialPairingToken || !loadStoredSession()?.deviceToken ? 'pair' : 'home'
   );
+  const [captureMode, setCaptureMode] = useState<'live_stream' | 'still_upload'>('live_stream');
   const [pendingUploads, setPendingUploads] = useState<PendingUploadRecord[]>([]);
   const [transferBusy, setTransferBusy] = useState(false);
   const [lastCompleted, setLastCompleted] = useState<{
@@ -243,6 +245,21 @@ export function MobileCompanionView({
     window.history.replaceState({}, '', window.location.pathname);
     onExitCompanion();
   }
+
+  const handleDeviceRevoked = useCallback((reason: string) => {
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.removeItem(PAIRED_DEVICE_STORAGE_KEY);
+    }
+    setDeviceToken(null);
+    setDeviceInfo(null);
+    setProjects([]);
+    setSelectedProjectId(null);
+    setActiveTab('pair');
+    setNotice(null);
+    setError(
+      `This mobile camera session was revoked (${reason}). Pair again with a fresh QR code to continue.`
+    );
+  }, []);
 
   async function handleFlushTransfers() {
     if (!selectedProjectId || !deviceToken || pendingUploads.length === 0) return;
@@ -549,14 +566,50 @@ export function MobileCompanionView({
                 <StatusPill tone="info">{pendingUploads.length} queued</StatusPill>
               </div>
 
+              <div style={{ display: 'flex', gap: 8 }} role="tablist" aria-label="Capture mode">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={captureMode === 'live_stream' ? 'primary' : 'secondary'}
+                  onClick={() => setCaptureMode('live_stream')}
+                  data-testid="mobile-mode-live-stream"
+                >
+                  Live Stream (LAN)
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={captureMode === 'still_upload' ? 'primary' : 'secondary'}
+                  onClick={() => setCaptureMode('still_upload')}
+                  data-testid="mobile-mode-still-upload"
+                >
+                  Still / Clip Upload
+                </Button>
+              </div>
+
               {selectedProjectId ? (
-                <CameraCapturePanel
-                  projectId={selectedProjectId}
-                  deviceToken={deviceToken}
-                  onAssetSaved={() => {
-                    void refreshPendingQueue(selectedProjectId);
-                  }}
-                />
+                captureMode === 'live_stream' ? (
+                  <MobileLiveStreamPanel
+                    workspaceId={deviceInfo.workspace_id}
+                    projectId={selectedProjectId}
+                    deviceId={deviceInfo.id}
+                    deviceLabel={deviceInfo.label}
+                    deviceToken={deviceToken}
+                    onDeviceRevoked={handleDeviceRevoked}
+                    onSnapshotSaved={(assetId) => {
+                      setNotice(`Snapshot promoted as Media Asset ${assetId.slice(0, 10)}.`);
+                      void refreshPendingQueue(selectedProjectId);
+                    }}
+                  />
+                ) : (
+                  <CameraCapturePanel
+                    projectId={selectedProjectId}
+                    deviceToken={deviceToken}
+                    onAssetSaved={() => {
+                      void refreshPendingQueue(selectedProjectId);
+                    }}
+                  />
+                )
               ) : (
                 <EmptyState
                   title="Select target project"
