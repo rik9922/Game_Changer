@@ -151,6 +151,9 @@ export function extractResultOverlayBoxes(
     { items: resultPayload.foreign_objects, tone: 'foreign' },
     { items: resultPayload.defect_candidates, tone: 'foreign' }
   ];
+  const seenKeys = new Set(
+    boxes.map((b) => `${b.tone}:${b.id}:${b.bbox.x}:${b.bbox.y}:${b.bbox.width}:${b.bbox.height}`)
+  );
   for (const { items: flatList, tone } of candidateArrays) {
     if (!Array.isArray(flatList)) continue;
     for (let i = 0; i < flatList.length; i++) {
@@ -159,8 +162,12 @@ export function extractResultOverlayBoxes(
       const obj = entry as Record<string, unknown>;
       const bbox = parseBox(obj.bbox ?? obj.bbox_px);
       if (!bbox) continue;
+      const id = String(obj.id ?? obj.feature_id ?? obj.candidate_id ?? `${tone}-${i}`);
+      const key = `${tone}:${id}:${bbox.x}:${bbox.y}:${bbox.width}:${bbox.height}`;
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
       boxes.push({
-        id: String(obj.id ?? `${tone}-${i}`),
+        id,
         bbox,
         centroid: parsePoint(obj.centroid ?? obj.centroid_px),
         label: typeof obj.label === 'string' ? obj.label : undefined,

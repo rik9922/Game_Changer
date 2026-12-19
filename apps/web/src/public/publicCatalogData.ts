@@ -426,7 +426,7 @@ export const PUBLIC_FEATURE_PAGES: PublicFeatureSpec[] = [
       'Plug domain-specific inspection logic into a shared local runtime using declarative JSON schemas, pinned adapters, and explicit capability manifests.',
     architectureHighlights: [
       'Every Task Pack declares strict parameters_schema, result_schema, resource budgets, and third-party notices.',
-      'Five built-in MIT/Apache-2.0 baselines cover manufacturing surface anomaly screening, granular particle counting, general segmentation, intrinsic calibration, and color diagnostics.',
+      'Six built-in MIT/Apache-2.0 baselines cover manufacturing surface anomaly screening (v0.1.0 & v0.2.0), microscopy & materials morphology (v0.1.0 & v0.2.0), granular particle counting, general segmentation, intrinsic calibration, and color diagnostics.',
       'Never executes arbitrary downloaded code without explicit sandbox and manifest validation.'
     ],
     operationalGuarantees: [

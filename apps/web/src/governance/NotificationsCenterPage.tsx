@@ -46,7 +46,7 @@ export function NotificationsCenterPage() {
         id: 'sys-worker-idle',
         title: 'Python Vision Worker Disconnected',
         detail:
-          'Start `vision_worker` to run automated quarantine probes, analysis jobs, and training.',
+          'Start vision_worker to run automated quarantine probes, analysis jobs, and training.',
         severity: 'warning',
         href: '/settings/node'
       });

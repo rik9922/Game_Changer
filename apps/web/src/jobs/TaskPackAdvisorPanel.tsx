@@ -7,11 +7,21 @@ import { useEffect, useState } from 'react';
 import { Button, Card, StatusPill } from '../components/ui/index.js';
 import { adviseTaskPackForAsset, compareTaskPackVersionsForAsset } from '../lib/api.js';
 
+function compareSemverTuple(a: string, b: string): number {
+  const pa = a.split('.').map((n) => Number.parseInt(n, 10) || 0);
+  const pb = b.split('.').map((n) => Number.parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i += 1) {
+    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return a.localeCompare(b);
+}
+
 export function resolveComparePairVersions(
   versions: Pick<TaskPackVersion, 'version'>[]
 ): { versionA: string; versionB: string } | null {
   if (versions.length < 2) return null;
-  const sorted = [...versions].map((v) => v.version).sort((a, b) => a.localeCompare(b));
+  const sorted = [...versions].map((v) => v.version).sort(compareSemverTuple);
   return {
     versionA: sorted[0]!,
     versionB: sorted[sorted.length - 1]!

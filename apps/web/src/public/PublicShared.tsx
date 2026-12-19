@@ -45,7 +45,7 @@ export function PublicInfoModal({
       title: 'Local Account Password Recovery',
       body: [
         'Because Camera Intelligence operates offline without an external email/SMTP service, password resets are performed directly on the local node.',
-        'Run `pnpm auth:reset-password` from the project root on the host machine, or ask a workspace owner/admin to update access.'
+        'Run pnpm auth:reset-password from the project root on the host machine, or ask a workspace owner/admin to update access.'
       ]
     }
   };

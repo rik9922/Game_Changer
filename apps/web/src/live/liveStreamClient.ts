@@ -130,6 +130,14 @@ export function mapLiveResultToUiOverlay(
       bboxNorm: item.bbox_norm,
       areaPx: item.measurements.area_px,
       diameterMm: item.measurements.diameter_mm ?? null,
+      diameterUm:
+        typeof (item.measurements as Record<string, unknown>).diameter_um === 'number'
+          ? ((item.measurements as Record<string, unknown>).diameter_um as number)
+          : null,
+      areaUm2:
+        typeof (item.measurements as Record<string, unknown>).area_um2 === 'number'
+          ? ((item.measurements as Record<string, unknown>).area_um2 as number)
+          : null,
       category: classifyDetectionCategory(item.class_label, item.track_state, result.abstained)
     };
   });
@@ -183,6 +191,10 @@ export function mapLiveResultToUiOverlay(
     typeof currentRec.segmentation_mode === 'string' ? currentRec.segmentation_mode : null;
   const polarityUsed =
     typeof currentRec.polarity_used === 'string' ? currentRec.polarity_used : null;
+  const calibrationVerified =
+    typeof currentRec.calibration_verified === 'boolean'
+      ? currentRec.calibration_verified
+      : undefined;
 
   return {
     detections,
@@ -214,6 +226,7 @@ export function mapLiveResultToUiOverlay(
       morphologyMeanCircularity,
       segmentationMode,
       polarityUsed,
+      calibrationVerified,
       sourceMode: 'live_worker_stream'
     },
     evidenceTaxonomy: result.evidence_taxonomy,

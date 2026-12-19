@@ -2430,8 +2430,8 @@ progress {
   border-radius: var(--cip-radius-pill);
   font-size: 10px;
   font-weight: 600;
-  background: rgba(255, 255, 255, 0.92);
-  color: var(--cip-ink-900);
+  background: var(--cip-surface-glass);
+  color: var(--cip-text-primary);
   border: 1px solid var(--cip-border-default);
   pointer-events: none;
 }

@@ -1306,92 +1306,6 @@ export function JobsQueuePanel({
               </div>
             )}
 
-            {selectedVideos.length > 0 && (
-              <div className="cip-batch-video-box" data-testid="batch-video-sampling-panel">
-                <div className="row-between" style={{ gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
-                  <div>
-                    <strong style={{ fontSize: 13 }}>
-                      Bounded Video Frame Sampling ({selectedVideos.length} video selected)
-                    </strong>
-                    <div className="small muted">
-                      16 GB M5 guard: bounded 0.5–5 FPS sampling, max 60 frames (~
-                      {videoSampling.estimatedWindowSec}s window).
-                    </div>
-                  </div>
-                  <StatusPill tone="info">STILL / DERIVATIVE EXTRACTION</StatusPill>
-                </div>
-
-                <div className="visual-schema-grid">
-                  <label className="small">
-                    Sample FPS (0.5–5)
-                    <input
-                      type="number"
-                      min={0.5}
-                      max={5}
-                      step={0.5}
-                      value={videoSampleFps}
-                      onChange={(e) => setVideoSampleFps(Number(e.target.value))}
-                    />
-                  </label>
-                  <label className="small">
-                    Max Frames (1–60)
-                    <input
-                      type="number"
-                      min={1}
-                      max={60}
-                      step={1}
-                      value={videoMaxFrames}
-                      onChange={(e) => setVideoMaxFrames(Number(e.target.value))}
-                    />
-                  </label>
-                  <label className="small">
-                    Sampling Strategy
-                    <select
-                      value={videoStrategy}
-                      onChange={(e) =>
-                        setVideoStrategy(e.target.value as 'uniform' | 'keyframe_hint')
-                      }
-                    >
-                      <option value="uniform">Uniform time interval</option>
-                      <option value="keyframe_hint">Keyframe hint priority</option>
-                    </select>
-                  </label>
-                </div>
-
-                <div
-                  style={{
-                    display: 'flex',
-                    gap: 8,
-                    marginTop: 10,
-                    alignItems: 'center',
-                    flexWrap: 'wrap'
-                  }}
-                >
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    disabled={extractingVideoId === selectedVideos[0]!.id}
-                    onClick={() => void handleExtractVideoDerivative(selectedVideos[0]!.id)}
-                  >
-                    {extractingVideoId === selectedVideos[0]!.id
-                      ? 'Extracting frame...'
-                      : 'Extract Verified Frame Derivative (ffmpeg)'}
-                  </Button>
-                  <Link to="/live/setup" className="cip-btn cip-btn-secondary cip-btn-sm">
-                    Use Live Analysis for Continuous Stream →
-                  </Link>
-                </div>
-                {!packDeclaresVideoSampling(selectedPack ?? undefined) && (
-                  <p className="small muted" style={{ margin: '8px 0 0 0' }}>
-                    Note: Current built-in pack{' '}
-                    <code className="cip-inline-code">{taskPackId}</code> analyzes verified still
-                    frames or extracted derivatives cleanly without passing extra schema keys.
-                  </p>
-                )}
-              </div>
-            )}
-
             <div>
               <button
                 type="submit"
@@ -1445,7 +1359,10 @@ export function JobsQueuePanel({
                   className="job-card"
                   style={
                     isSpotlit
-                      ? { borderColor: 'var(--cip-brand-700)', background: '#FAFBF8' }
+                      ? {
+                          borderColor: 'var(--cip-brand-700)',
+                          background: 'var(--cip-surface-soft)'
+                        }
                       : undefined
                   }
                 >

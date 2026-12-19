@@ -342,7 +342,9 @@ export function PublicTaskPacksPage() {
       return (
         p.id.toLowerCase().includes(q) ||
         p.displayName.toLowerCase().includes(q) ||
-        p.description.toLowerCase().includes(q)
+        p.description.toLowerCase().includes(q) ||
+        p.adapter.toLowerCase().includes(q) ||
+        p.domain.toLowerCase().includes(q)
       );
     });
   }, [query, domain]);
@@ -377,7 +379,16 @@ export function PublicTaskPacksPage() {
               style={{ border: 'none', padding: 0, margin: 0 }}
               aria-label="Filter by domain"
             >
-              {(['all', 'materials', 'general', 'calibration', 'diagnostics'] as const).map((d) => (
+              {(
+                [
+                  'all',
+                  'materials',
+                  'manufacturing',
+                  'general',
+                  'calibration',
+                  'diagnostics'
+                ] as const
+              ).map((d) => (
                 <button
                   key={d}
                   type="button"
@@ -393,7 +404,7 @@ export function PublicTaskPacksPage() {
           {filtered.length === 0 ? (
             <EmptyState
               title="No matching Task Packs"
-              description="Adjust your search term or reset domain filters to inspect all four built-in packs."
+              description={`Adjust your search term or reset domain filters to inspect all ${PUBLIC_TASK_PACKS.length} built-in packs.`}
               action={
                 <Button
                   variant="secondary"

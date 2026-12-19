@@ -26,13 +26,22 @@ if ! command -v uv >/dev/null 2>&1; then
   exit 1
 fi
 
+for MEDIA_BIN in ffmpeg ffprobe; do
+  if ! command -v "$MEDIA_BIN" >/dev/null 2>&1; then
+    echo "ERROR: $MEDIA_BIN is required for video probing and derivative extraction." >&2
+    exit 1
+  fi
+done
+
 if [ ! -x ".venv/bin/python" ]; then
   uv sync --locked --no-dev
 fi
 
 if [ ! -f ".env" ] && [ -f ".env.example" ]; then
-  cp .env.example .env
-  echo "NOTICE: Created .env from .env.example. Configure strong SESSION_SECRET and database credentials before LAN exposure."
+  GENERATED_SECRET="$(node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))")"
+  sed "s|^SESSION_SECRET=.*|SESSION_SECRET=${GENERATED_SECRET}|" .env.example > .env
+  chmod 600 .env
+  echo "NOTICE: Created .env from .env.example with a fresh random SESSION_SECRET. Verify DATABASE_URL before LAN exposure."
 fi
 
 if [ -f ".env" ]; then
@@ -50,6 +59,9 @@ fi
 
 if [ -x "$PG_ISREADY_BIN" ]; then
   "$PG_ISREADY_BIN" -h 127.0.0.1 -p 5432
+else
+  echo "ERROR: pg_isready not found; install PostgreSQL 17 client tools before continuing." >&2
+  exit 1
 fi
 
 pnpm install --frozen-lockfile

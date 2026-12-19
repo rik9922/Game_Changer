@@ -1,7 +1,7 @@
 # Project Risk Register
 
-**Last updated:** 2026-12-19 (`P64` Next-Domain Research & Roadmap Decision)
-**Authoritative companion:** [PROJECT_RISK_REGISTER.md](../../docs/p20-audit-and-roadmap/PROJECT_RISK_REGISTER.md)
+**Last updated:** 2026-12-19 (`P70` Release `v0.3.0` Qualification & Full `P00`–`P69` Audit)
+**Historical `P20` baseline:** [PROJECT_RISK_REGISTER.md](../../docs/p20-audit-and-roadmap/PROJECT_RISK_REGISTER.md)
 
 | ID | Category | Risk | Severity | Likelihood | Current State / Mitigation |
 | :--- | :--- | :--- | :--- | :--- | :--- |

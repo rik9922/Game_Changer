@@ -1,6 +1,6 @@
 # Camera Intelligence Platform (`Game_Changer`)
 
-**Current Engineering Baseline:** `P00`–`P28` `ACCEPTED`; `P29`–`P40` `READY_FOR_REVIEW` (`21` SQL migrations, `59` tables, MIT `LICENSE`); physical specimen holdouts (`P29`/`P33`/`P34`/`P38`/`P39`) `BLOCKED_BY_EXTERNAL_INPUT` pending owner captures  
+**Current Engineering Baseline:** `P00`–`P28` `ACCEPTED`; `P29`–`P70` `READY_FOR_REVIEW` (`22` SQL migrations, `61` app / `62` PostgreSQL tables, `8` MIT Task Pack manifests, MIT `LICENSE`); physical specimen holdouts (`P29`/`P33`/`P34`/`P38`/`P39`/`P63-B`) `BLOCKED_BY_EXTERNAL_INPUT` pending owner captures  
 **Budget constraint:** ₹0 / $0 mandatory infrastructure spend (local-first open-source stack)  
 **Initial hardware:** Apple Silicon MacBook Air M5, 16 GB unified memory, 512 GB SSD; laptop and mobile-device cameras  
 **Product direction:** Camera-first, evidence-first, local-first visual intelligence platform
@@ -21,7 +21,7 @@ For mobile camera pairing over local Wi-Fi, launch Vite on LAN (`VITE_HOST=0.0.0
 
 - **Phase Tracker:** [implementation/status/PHASE_STATUS.md](implementation/status/PHASE_STATUS.md) (`ACCEPTED` requires explicit human owner approval)
 - **Risk Register:** [implementation/risks/RISK_REGISTER.md](implementation/risks/RISK_REGISTER.md) & [PROJECT_RISK_REGISTER.md](docs/p20-audit-and-roadmap/PROJECT_RISK_REGISTER.md)
-- **Operator & Release Guide:** [P30_OPERATOR_RUNBOOK_AND_RELEASE.md](docs/operations/P30_OPERATOR_RUNBOOK_AND_RELEASE.md) · [RELEASE_NOTES_v0.1.0.md](docs/release/RELEASE_NOTES_v0.1.0.md)
+- **Operator & Release Guide:** [P30_OPERATOR_RUNBOOK_AND_RELEASE.md](docs/operations/P30_OPERATOR_RUNBOOK_AND_RELEASE.md) · [RELEASE_NOTES_v0.3.0.md](docs/release/RELEASE_NOTES_v0.3.0.md) · [RELEASE_NOTES_v0.2.0.md](docs/release/RELEASE_NOTES_v0.2.0.md) · [RELEASE_NOTES_v0.1.0.md](docs/release/RELEASE_NOTES_v0.1.0.md)
 - **Installation & Safe Upgrade Guide:** [INSTALLATION_AND_UPGRADE_GUIDE.md](docs/release/INSTALLATION_AND_UPGRADE_GUIDE.md)
 - **Branch Protection & CI Policy:** [BRANCH_PROTECTION_AND_CI.md](docs/operations/BRANCH_PROTECTION_AND_CI.md)
 - **Domain & Release Validation:** [P29_DOMAIN_PILOT_REPORT.md](docs/validation/P29_DOMAIN_PILOT_REPORT.md) · [PARTICLE_INSPECTION_OPERATING_ENVELOPE.md](docs/validation/p39-particle-product/PARTICLE_INSPECTION_OPERATING_ENVELOPE.md) · [OPERATIONAL_BENCHMARKS_AND_REGRESSION_MATRIX.md](docs/validation/p40-release-qualification/OPERATIONAL_BENCHMARKS_AND_REGRESSION_MATRIX.md) · [DOMAIN_EXPANSION_REVIEW.md](docs/validation/p40-release-qualification/DOMAIN_EXPANSION_REVIEW.md)

@@ -2005,7 +2005,7 @@ export function LiveWorkspacePage() {
               <div>
                 <div className="small muted">Active Task Pack</div>
                 <div className="mono" style={{ fontSize: 12, fontWeight: 600 }}>
-                  {sessionRecord.taskPackId}@0.1.0
+                  {sessionRecord.taskPackId}@{sessionRecord.taskPackVersion ?? '0.1.0'}
                 </div>
               </div>
               <div>
@@ -2337,6 +2337,14 @@ export function LiveWorkspacePage() {
                       <strong className="mono">{metrics.polarityUsed}</strong>
                     </div>
                   )}
+                  {typeof metrics.calibrationVerified === 'boolean' && (
+                    <div className="cip-pack-readiness-row">
+                      <span>Calibration Verified</span>
+                      <StatusPill tone={metrics.calibrationVerified ? 'success' : 'neutral'}>
+                        {metrics.calibrationVerified ? 'Verified (µm)' : 'Uncalibrated (px)'}
+                      </StatusPill>
+                    </div>
+                  )}
                   {metrics.captureQualityVerdict && (
                     <div className="cip-pack-readiness-row">
                       <span>Capture Quality Verdict</span>
@@ -2562,7 +2570,9 @@ export function LiveSessionSummaryPage() {
               </div>
               <div className="cip-pack-readiness-row">
                 <span>Task Pack</span>
-                <strong className="mono">{record.taskPackId}@0.1.0</strong>
+                <strong className="mono">
+                  {record.taskPackId}@{record.taskPackVersion ?? '0.1.0'}
+                </strong>
               </div>
               <div className="cip-pack-readiness-row">
                 <span>Unique Count ({record.countingPolicy})</span>

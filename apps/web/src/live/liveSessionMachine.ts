@@ -334,6 +334,8 @@ export interface LiveDetectionBox {
   bboxNorm: [number, number, number, number];
   areaPx: number;
   diameterMm: number | null;
+  diameterUm?: number | null;
+  areaUm2?: number | null;
   category: 'primary' | 'foreign' | 'warning';
 }
 
@@ -370,7 +372,8 @@ export interface LiveTelemetryMetrics {
   morphologyMeanCircularity?: number | null;
   segmentationMode?: string | null;
   polarityUsed?: string | null;
-  sourceMode: 'awaiting_p49_stream' | 'labelled_ui_harness' | 'live_worker_stream';
+  calibrationVerified?: boolean;
+  sourceMode: 'awaiting_stream' | 'labelled_ui_harness' | 'live_worker_stream';
 }
 
 export interface LiveTimelineEvent {
@@ -435,7 +438,7 @@ export const INITIAL_LIVE_METRICS = (
   qualityWarnings: [],
   trackingDegraded: false,
   degradationReasons: [],
-  sourceMode: 'awaiting_p49_stream'
+  sourceMode: 'awaiting_stream'
 });
 
 export function liveSessionDtoToRecord(

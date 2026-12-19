@@ -778,6 +778,81 @@ export function MobileLiveStreamPanel({
             <strong className="mono">{metrics.uniqueSessionCount}</strong>
           </div>
         </div>
+        {(typeof metrics.anomalyScore === 'number' ||
+          typeof metrics.glareSuppressedFraction === 'number' ||
+          typeof metrics.scoringMode === 'string' ||
+          typeof metrics.segmentationMode === 'string' ||
+          typeof metrics.morphologyFeatureCount === 'number' ||
+          metrics.captureQualityVerdict) && (
+          <div
+            style={{
+              marginTop: 10,
+              paddingTop: 8,
+              borderTop: '1px solid var(--cip-border-default)',
+              display: 'grid',
+              gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+              gap: 6,
+              fontSize: 12
+            }}
+          >
+            {typeof metrics.anomalyScore === 'number' && (
+              <div>
+                <span className="muted">Anomaly: </span>
+                <strong className="mono">{metrics.anomalyScore.toFixed(3)}</strong>
+              </div>
+            )}
+            {typeof metrics.glareSuppressedFraction === 'number' && (
+              <div>
+                <span className="muted">Glare sup.: </span>
+                <strong className="mono">
+                  {(metrics.glareSuppressedFraction * 100).toFixed(1)}%
+                </strong>
+              </div>
+            )}
+            {typeof metrics.scoringMode === 'string' && (
+              <div>
+                <span className="muted">Scoring: </span>
+                <strong className="mono">{metrics.scoringMode}</strong>
+              </div>
+            )}
+            {typeof metrics.segmentationMode === 'string' && (
+              <div>
+                <span className="muted">Seg mode: </span>
+                <strong className="mono">{metrics.segmentationMode}</strong>
+              </div>
+            )}
+            {typeof metrics.morphologyFeatureCount === 'number' && (
+              <div>
+                <span className="muted">Features: </span>
+                <strong className="mono">{metrics.morphologyFeatureCount}</strong>
+              </div>
+            )}
+            {typeof metrics.morphologyD50Px === 'number' && (
+              <div>
+                <span className="muted">D50: </span>
+                <strong className="mono">
+                  {typeof metrics.morphologyD50Um === 'number'
+                    ? `${metrics.morphologyD50Um.toFixed(1)} µm`
+                    : `${metrics.morphologyD50Px.toFixed(1)} px`}
+                </strong>
+              </div>
+            )}
+            {metrics.captureQualityVerdict && (
+              <div>
+                <span className="muted">Quality: </span>
+                <strong className="mono">{metrics.captureQualityVerdict}</strong>
+              </div>
+            )}
+            {typeof metrics.calibrationVerified === 'boolean' && (
+              <div>
+                <span className="muted">Scale: </span>
+                <strong className="mono">
+                  {metrics.calibrationVerified ? 'verified µm' : 'pixel'}
+                </strong>
+              </div>
+            )}
+          </div>
+        )}
       </Card>
     </div>
   );

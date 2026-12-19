@@ -593,10 +593,11 @@ export const liveRoutes: FastifyPluginAsync<LiveRoutesOptions> = async (fastify,
         deviceId: effectiveDeviceId
       });
 
-      const verifiedCal = await svc.resolveVerifiedCalibration(
+      let verifiedCal = await svc.resolveVerifiedCalibration(
         session.calibration_profile_id,
         session.workspace_id
       );
+      let lastCalCheckMs = Date.now();
 
       let inFlight = false;
       let waitingPacket: Buffer | null = null;
@@ -631,6 +632,13 @@ export const liveRoutes: FastifyPluginAsync<LiveRoutesOptions> = async (fastify,
             socket.close(4003, 'DEVICE_REVOKED');
             return;
           }
+          if (session.calibration_profile_id && Date.now() - lastCalCheckMs > 10_000) {
+            verifiedCal = await svc.resolveVerifiedCalibration(
+              session.calibration_profile_id,
+              session.workspace_id
+            );
+            lastCalCheckMs = Date.now();
+          }
 
           const decoded = decodeAndValidateBinaryLiveFrame(packet);
           consecutiveBadPackets = 0;
@@ -644,12 +652,17 @@ export const liveRoutes: FastifyPluginAsync<LiveRoutesOptions> = async (fastify,
             typeof session.config.parameters === 'object' && session.config.parameters !== null
               ? (session.config.parameters as Record<string, unknown>)
               : {};
+          const existingTracking =
+            typeof cfgParams.live_tracking === 'object' && cfgParams.live_tracking !== null
+              ? (cfgParams.live_tracking as Record<string, unknown>)
+              : {};
           const mergedParams: Record<string, unknown> = {
             ...cfgParams,
             dropped_superseded: droppedSuperseded,
             ...(typeof session.config.counting_semantics === 'string'
               ? {
                   live_tracking: {
+                    ...existingTracking,
                     counting_semantics: session.config.counting_semantics
                   }
                 }

@@ -128,22 +128,36 @@ export function resolveTaskPackExecutionModes(
 ): TaskPackExecutionModes {
   const manifest = pack?.latest_version?.manifest;
   const liveBlock = manifest?.live as
-    | { supports_live_input?: boolean; max_fps?: number }
+    | { supports_live_input?: boolean; max_fps?: number; cadence?: { max_fps?: number } }
     | undefined;
   const idToCheck = pack?.id ?? fallbackId ?? '';
   const supportsLive =
     typeof liveBlock?.supports_live_input === 'boolean'
       ? liveBlock.supports_live_input
       : LIVE_CANDIDATE_PACKS.has(idToCheck);
+  const rawMaxFps =
+    typeof liveBlock?.cadence?.max_fps === 'number'
+      ? liveBlock.cadence.max_fps
+      : liveBlock?.max_fps;
   const maxLiveFps =
-    supportsLive && typeof liveBlock?.max_fps === 'number' && Number.isFinite(liveBlock.max_fps)
-      ? liveBlock.max_fps
+    supportsLive && typeof rawMaxFps === 'number' && Number.isFinite(rawMaxFps)
+      ? rawMaxFps
       : supportsLive
         ? 10
         : null;
   const supportedInputKinds = Array.isArray(manifest?.supported_input_kinds)
     ? (manifest.supported_input_kinds as string[])
     : ['image'];
+  const reqCal = (manifest?.requirements as { calibration?: string } | undefined)?.calibration;
+  const schemaProps = (
+    manifest?.parameters_schema as { properties?: Record<string, unknown> } | undefined
+  )?.properties;
+  const supportsCalibration =
+    Boolean(manifest?.supports_calibration) ||
+    (typeof reqCal === 'string' && !reqCal.toLowerCase().includes('none')) ||
+    Boolean(
+      schemaProps && ('calibration' in schemaProps || 'stage_micrometer_um_per_px' in schemaProps)
+    );
 
   return {
     supportsBatch: true,
@@ -151,7 +165,7 @@ export function resolveTaskPackExecutionModes(
     modeBadge: supportsLive ? 'LIVE + BATCH' : 'BATCH ONLY',
     maxLiveFps,
     version: pack?.latest_version?.version ?? '0.1.0',
-    supportsCalibration: Boolean(manifest?.supports_calibration),
+    supportsCalibration,
     supportedInputKinds
   };
 }

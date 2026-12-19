@@ -317,7 +317,7 @@ export function StudioShell({ children }: { children: ReactNode }) {
         id: 'sys-worker-idle',
         title: 'Python Vision Worker Disconnected',
         detail:
-          'Start `vision_worker` to run automated quarantine probes, analysis jobs, and training.',
+          'Start vision_worker to run automated quarantine probes, analysis jobs, and training.',
         tone: 'warning'
       });
     }

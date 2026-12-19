@@ -193,8 +193,12 @@ export function renderFallbackOverlayPng(
   height: number,
   overlays: OverlayBoxItem[]
 ): Buffer {
-  const w = Math.max(64, Math.min(1200, width));
-  const h = Math.max(64, Math.min(900, height));
+  const srcW = Math.max(1, width);
+  const srcH = Math.max(1, height);
+  const w = Math.max(64, Math.min(1200, srcW));
+  const h = Math.max(64, Math.min(900, srcH));
+  const sx = w / srcW;
+  const sy = h / srcH;
   const raw = Buffer.alloc((w * 4 + 1) * h);
 
   for (let y = 0; y < h; y += 1) {
@@ -210,10 +214,13 @@ export function renderFallbackOverlayPng(
   }
 
   for (const box of overlays.slice(0, 100)) {
-    const x0 = Math.max(0, Math.min(w - 1, Math.round(box.bbox.x)));
-    const y0 = Math.max(0, Math.min(h - 1, Math.round(box.bbox.y)));
-    const x1 = Math.max(x0 + 1, Math.min(w - 1, x0 + Math.max(2, Math.round(box.bbox.width))));
-    const y1 = Math.max(y0 + 1, Math.min(h - 1, y0 + Math.max(2, Math.round(box.bbox.height))));
+    const x0 = Math.max(0, Math.min(w - 2, Math.round(box.bbox.x * sx)));
+    const y0 = Math.max(0, Math.min(h - 2, Math.round(box.bbox.y * sy)));
+    const x1 = Math.max(x0 + 1, Math.min(w - 1, x0 + Math.max(2, Math.round(box.bbox.width * sx))));
+    const y1 = Math.max(
+      y0 + 1,
+      Math.min(h - 1, y0 + Math.max(2, Math.round(box.bbox.height * sy)))
+    );
     const [r, g, b] =
       box.tone === 'foreign'
         ? [220, 38, 38]

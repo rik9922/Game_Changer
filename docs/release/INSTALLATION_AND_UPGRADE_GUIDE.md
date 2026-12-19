@@ -1,6 +1,6 @@
 # Installation & Safe Upgrade Guide
 
-**Baseline:** `P00`–`P57` runtime (`22` SQL migrations, `62` PostgreSQL tables, `64` web routes, live streaming & admin console, MIT `LICENSE`) + `P31` reproducible CI/lockfile hardening
+**Baseline:** `P00`–`P70` runtime (`22` SQL migrations, `61` app / `62` PostgreSQL tables, `64` web routes, `8` MIT Task Pack manifests incl. `v0.2.0`, live streaming, advisor & admin console, MIT `LICENSE`) + `P31` reproducible CI/lockfile hardening
 
 ## 1. Prerequisites (Zero-Cost Local Stack)
 
@@ -8,6 +8,8 @@
 - **Python 3.12** (`>=3.12,<3.13`) with **`uv`** (managed from `pyproject.toml` + `uv.lock` into `.venv/`)
 - **PostgreSQL 17** running locally on `127.0.0.1:5432`
 - **`ffmpeg` & `ffprobe`** on `PATH` (required for server-side video validation, representative frame extraction, and batch sampling)
+- **PostgreSQL client tools (`psql`, `pg_dump`, `pg_isready`)** on `PATH` (for backup/restore drills and `install-and-verify.sh`)
+- **Security & automation CLIs (optional for dev, required for `just security-full`):** `just`, `gitleaks`, `osv-scanner`
 - **Optional LAN mobile camera HTTPS:** `mkcert` (`./scripts/dev/setup-lan-https.sh`)
 
 ## 2. Clean Install

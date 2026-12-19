@@ -107,7 +107,9 @@ export function HelpDiagnosticsPage() {
           />
           <div className="stack" style={{ gap: 10 }}>
             <div className="cip-pack-readiness-row">
-              <span>Control Plane API (`/health/ready`)</span>
+              <span>
+                Control Plane API (<code className="cip-inline-code">/health/ready</code>)
+              </span>
               <StatusPill
                 tone={
                   healthError ? 'danger' : readyState?.status === 'ready' ? 'success' : 'warning'

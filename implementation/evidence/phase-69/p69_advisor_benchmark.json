@@ -112,17 +112,11 @@
     },
     "blur_frame": {
       "verdict": "fail",
-      "flags": [
-        "severe_blur_will_abstain",
-        "ultra_dense_foreground_packing"
-      ]
+      "flags": ["severe_blur_will_abstain", "ultra_dense_foreground_packing"]
     },
     "dark_frame": {
       "verdict": "fail",
-      "flags": [
-        "severe_blur_will_abstain",
-        "underexposed_dark_frame"
-      ]
+      "flags": ["severe_blur_will_abstain", "underexposed_dark_frame"]
     }
   },
   "ab_comparisons": {
@@ -201,10 +195,7 @@
         "d50_px": null,
         "d50_um": null,
         "mean_circularity": null,
-        "quality_flags": [
-          "specular_glare",
-          "uneven_illumination"
-        ]
+        "quality_flags": ["specular_glare", "uneven_illumination"]
       },
       "version_b": {
         "task_pack_version": "0.2.0",
@@ -222,10 +213,7 @@
         "d50_px": null,
         "d50_um": null,
         "mean_circularity": null,
-        "quality_flags": [
-          "specular_glare",
-          "uneven_illumination"
-        ]
+        "quality_flags": ["specular_glare", "uneven_illumination"]
       },
       "delta": {
         "elapsed_ms_b_minus_a": 5.57,

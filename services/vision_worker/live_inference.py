@@ -448,7 +448,8 @@ class LiveInferenceEngine:
             }
 
         cal_ok, cal_refusal_reason, validated_cal = validate_runtime_calibration_payload(
-            cal_to_validate
+            cal_to_validate,
+            require_server_flag=(calibration is None),
         )
         calibration_refused = False
         pre_quality_flags: list[str] = []
@@ -817,6 +818,8 @@ class LiveInferenceEngine:
         )
         if abstained:
             detections = []
+            if "capture_quality_verdict" in extra_summary:
+                extra_summary["capture_quality_verdict"] = "abstained_quality_fail"
             if "visible_particle_count" in extra_summary:
                 extra_summary["visible_particle_count"] = 0
                 extra_summary["granular_particle_count"] = 0

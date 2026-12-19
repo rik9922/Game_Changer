@@ -514,10 +514,17 @@ export function ReviewExportPanel({
 
       {options.length === 0 ? (
         <Card>
-          <EmptyState
-            title="No completed results"
-            description="Run an analysis job first, then refresh the queue."
-          />
+          {loadingResults ? (
+            <EmptyState
+              title="Loading completed results"
+              description="Fetching analysis results and provenance records for this project."
+            />
+          ) : (
+            <EmptyState
+              title="No completed results"
+              description="Run an analysis job first, then refresh the queue."
+            />
+          )}
         </Card>
       ) : (
         <>
@@ -603,32 +610,6 @@ export function ReviewExportPanel({
                   <div className="rv-model-block">
                     <p className="cip-eyebrow">MODEL OUTPUT</p>
                     <div className="rv-model-facts">
-                      {(() => {
-                        const primary = getReviewPrimarySummary(activeOption.result);
-                        return (
-                          <div>
-                            <span className="small muted">{primary.label}</span>
-                            <strong>{primary.count ?? 'Not reported'}</strong>
-                          </div>
-                        );
-                      })()}
-                      {typeof modelPayload.defect_candidate_count === 'number' ? (
-                        <div>
-                          <span className="small muted">Capture quality verdict</span>
-                          <strong>
-                            {String(modelPayload.capture_quality_verdict ?? 'unknown')}
-                          </strong>
-                        </div>
-                      ) : (
-                        <div>
-                          <span className="small muted">Foreign objects</span>
-                          <strong>
-                            {typeof modelPayload.foreign_object_count === 'number'
-                              ? modelPayload.foreign_object_count
-                              : 'Not reported'}
-                          </strong>
-                        </div>
-                      )}
                       {(() => {
                         const primary = getReviewPrimarySummary(activeOption.result);
                         return (

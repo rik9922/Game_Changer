@@ -311,6 +311,8 @@ def _apply_homography(
 
 def validate_runtime_calibration_payload(
     calibration: dict[str, Any] | None,
+    *,
+    require_server_flag: bool = False,
 ) -> tuple[bool, str | None, dict[str, Any] | None]:
     """Ensure planar physical scaling only uses verified server calibration profiles."""
     if not isinstance(calibration, dict):
@@ -318,6 +320,8 @@ def validate_runtime_calibration_payload(
     if calibration.get("out_of_plane") is True:
         return False, "out_of_plane_unsupported", None
     if calibration.get("calibration_verified_server") is False:
+        return False, "unverified_client_scale_refused", None
+    if require_server_flag and calibration.get("calibration_verified_server") is not True:
         return False, "unverified_client_scale_refused", None
 
     cal_id = calibration.get("calibration_profile_id")

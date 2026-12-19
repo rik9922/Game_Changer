@@ -73,7 +73,11 @@ export function LiveOverlayCanvas({
         detections.map((box) => {
           const [x, y, w, h] = box.bboxNorm;
           const unitTag =
-            box.diameterMm !== null ? `${box.diameterMm.toFixed(2)} mm` : `${box.areaPx} px²`;
+            box.diameterMm !== null
+              ? `${box.diameterMm.toFixed(2)} mm`
+              : typeof box.diameterUm === 'number'
+                ? `${box.diameterUm.toFixed(1)} µm`
+                : `${box.areaPx} px²`;
           const scoreLabel =
             box.confidenceKind === 'calibrated'
               ? `${Math.round(box.confidence * 100)}% cal`
