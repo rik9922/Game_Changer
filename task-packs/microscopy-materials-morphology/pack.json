@@ -1,0 +1,175 @@
+{
+  "manifest_version": "1",
+  "id": "microscopy-materials-morphology",
+  "version": "0.1.0",
+  "display_name": "Microscopy & Materials Lab Morphology (Zenodo Benchmark Stage)",
+  "description": "Local-first non-clinical SEM and optical brightfield/darkfield morphology analysis for lab specimens and mineral/granular materials. Computes watershed instance separation, D10/D50/D90 size distribution, circularity, and solidity, with strict stage-micrometer verification before emitting calibrated_um units. Benchmarked on Zenodo SEM (10.5281/zenodo.23498332) and Optical MAHLI (10.5281/zenodo.12572878); not qualified for clinical or diagnostic use.",
+  "domain": "materials",
+  "publisher": "camera-intel-platform",
+  "intended_use": [
+    "Benchmarking classical 2D morphological segmentation and size/shape statistics on non-clinical SEM and optical lab micrographs",
+    "Extracting visible diameter percentiles (D10/D50/D90), circularity, solidity, and aspect ratio in pixel units or verified micrometer scale"
+  ],
+  "non_goals": [
+    "Clinical pathology, medical diagnosis, tissue biopsy grading, blood smear analysis, or patient screening",
+    "Elemental, mineral phase, or chemical composition inference from grayscale or RGB micrographs",
+    "Unverified physical micrometer reporting when stage_micrometer_verified is missing or false"
+  ],
+  "inputs": {
+    "media": ["image/png", "image/jpeg", "image/webp"],
+    "min_images": 1,
+    "max_images": 10
+  },
+  "parameters_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "background_polarity": {
+        "type": "string",
+        "enum": ["auto", "bright_on_dark", "dark_on_bright"]
+      },
+      "use_clahe": {
+        "type": "boolean"
+      },
+      "split_touching": {
+        "type": "boolean"
+      },
+      "min_feature_area_px": {
+        "type": "integer",
+        "minimum": 4,
+        "maximum": 50000
+      },
+      "max_feature_area_px": {
+        "type": "integer",
+        "minimum": 20,
+        "maximum": 2000000
+      },
+      "watershed_peak_ratio": {
+        "type": "number",
+        "minimum": 0.1,
+        "maximum": 0.95
+      },
+      "min_sharpness_variance": {
+        "type": "number",
+        "minimum": 2,
+        "maximum": 500
+      },
+      "min_mean_luminance": {
+        "type": "number",
+        "minimum": 2,
+        "maximum": 120
+      },
+      "stage_micrometer_um_per_px": {
+        "type": "number",
+        "minimum": 0.0001,
+        "maximum": 1000
+      },
+      "stage_micrometer_verified": {
+        "type": "boolean"
+      },
+      "stage_micrometer_uncertainty_pct": {
+        "type": "number",
+        "minimum": 2.0,
+        "maximum": 50.0
+      },
+      "calibration": {
+        "type": "object",
+        "additionalProperties": true
+      }
+    }
+  },
+  "result_schema": {
+    "type": "object",
+    "required": [
+      "coordinate_space",
+      "calibration_verified",
+      "evidence_category",
+      "benchmark_status",
+      "abstained",
+      "feature_count",
+      "morphology_summary",
+      "items"
+    ],
+    "additionalProperties": true,
+    "properties": {
+      "coordinate_space": { "type": "string", "enum": ["pixel", "calibrated_um"] },
+      "calibration_verified": { "type": "boolean" },
+      "evidence_category": { "type": "string" },
+      "benchmark_status": { "type": "string" },
+      "abstained": { "type": "boolean" },
+      "feature_count": { "type": "integer", "minimum": 0 },
+      "morphology_summary": { "type": "object", "additionalProperties": true },
+      "items": { "type": "array", "minItems": 1, "maxItems": 10 }
+    }
+  },
+  "execution": {
+    "adapter": "opencv_microscopy_morphology",
+    "max_runtime_seconds": 180,
+    "max_memory_mb": 2048,
+    "cancellation_supported": true
+  },
+  "requirements": {
+    "calibration": "optional_stage_micrometer_for_um",
+    "network": false,
+    "min_platform_version": "0.1.0"
+  },
+  "model_references": [
+    {
+      "name": "opencv-microscopy-morphology-baseline",
+      "version": "0.1.0"
+    }
+  ],
+  "licence": {
+    "pack": "MIT",
+    "third_party_notices": [
+      "OpenCV (Apache-2.0)",
+      "SciPy (BSD-3-Clause)",
+      "NumPy (BSD-3-Clause)",
+      "Zenodo SEM Particle Micrographs 10.5281/zenodo.23498332 (CC BY 4.0)",
+      "Zenodo Optical MAHLI Grains 10.5281/zenodo.12572878 (CC BY 4.0)"
+    ]
+  },
+  "limitations": [
+    "Benchmarked only on Zenodo SEM (10.5281/zenodo.23498332) and Optical MAHLI (10.5281/zenodo.12572878) public subsets; NOT lab-qualified for production metrology.",
+    "Strictly non-clinical materials morphology; never performs medical or diagnostic interpretation.",
+    "Measurements remain strictly in pixel units unless stage_micrometer_verified=true (with positive scale) or a server-verified co-planar calibration profile is supplied."
+  ],
+  "live": {
+    "supports_live_input": true,
+    "live_mode": "stationary_bench",
+    "supported_frame_formats": ["image/jpeg", "image/webp"],
+    "preferred_input_dimensions": { "width": 640, "height": 480 },
+    "max_input_dimensions": { "width": 1280, "height": 720 },
+    "cadence": {
+      "min_fps": 1,
+      "preferred_fps": 5,
+      "max_fps": 10,
+      "backpressure_policy": "latest_frame_wins"
+    },
+    "runtime": {
+      "allowed_placements": ["local_worker_python"],
+      "max_inference_budget_ms": 180,
+      "stale_result_after_ms": 1500,
+      "max_memory_mb": 1024
+    },
+    "tracking": {
+      "enabled": true,
+      "algorithm": "bytetrack_iou_kalman",
+      "max_lost_ms": 1000,
+      "confirm_hits": 2
+    },
+    "quality_gates": {
+      "abstain_on_blur": true,
+      "abstain_on_exposure_fail": true,
+      "min_sharpness_variance": 8
+    },
+    "calibration": {
+      "require_for_physical_units": true,
+      "fallback_coordinate_space": "pixel"
+    },
+    "unsupported_scenarios": [
+      "Clinical histopathology, hematology, or infectious disease diagnosis",
+      "Rapid manual stage panning exceeding 10 FPS frame budget"
+    ]
+  }
+}

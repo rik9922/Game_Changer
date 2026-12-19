@@ -17,6 +17,9 @@ from vision_worker.contracts import (
     TaskPackModelArtifactRef,
 )
 from vision_worker.manufacturing_inspection import run_manufacturing_surface_inspection
+from vision_worker.manufacturing_inspection_v2 import run_manufacturing_surface_inspection_v2
+from vision_worker.microscopy_morphology import run_microscopy_morphology
+from vision_worker.microscopy_morphology_v2 import run_microscopy_morphology_v2
 from vision_worker.particle_inspection import run_particle_inspection
 from vision_worker.processors import (
     ProcessingError,
@@ -401,12 +404,191 @@ class OpenCvSurfaceAnomalyAdapter(TaskPackAdapter):
             )
 
 
+class OpenCvSurfaceCoresetV2Adapter(TaskPackAdapter):
+    adapter_id = "opencv_surface_coreset_v2"
+    algorithm_version = "opencv-surface-coreset-v2-0.2"
+
+    def validate_inputs(
+        self,
+        context: AdapterContext,
+        inputs: list[tuple[JobInputManifestItem, bytes]],
+        parameters: dict[str, Any],
+    ) -> None:
+        del context, parameters
+        if not inputs or len(inputs) > 10:
+            raise ProcessingError(
+                "INVALID_INPUT_COUNT",
+                f"manufacturing-surface-inspection requires 1..10 images (got {len(inputs)})",
+                retryable=False,
+            )
+
+    def execute(
+        self,
+        context: AdapterContext,
+        inputs: list[tuple[JobInputManifestItem, bytes]],
+        parameters: dict[str, Any],
+    ) -> AnalysisResultEnvelope:
+        return run_manufacturing_surface_inspection_v2(
+            inputs,
+            parameters,
+            max_pixels=context.max_pixels,
+            worker_id=context.worker_id,
+            progress_cb=context.progress_cb,
+        )
+
+    def validate_result(self, context: AdapterContext, result: AnalysisResultEnvelope) -> None:
+        del context
+        required = {
+            "coordinate_space",
+            "evidence_category",
+            "benchmark_status",
+            "abstained",
+            "capture_quality_verdict",
+            "defect_candidate_count",
+            "human_review_required",
+            "items",
+        }
+        if not required.issubset(result.payload.keys()):
+            raise ProcessingError(
+                "INVALID_ADAPTER_OUTPUT",
+                "opencv_surface_coreset_v2 output missing required result fields",
+                retryable=False,
+            )
+
+
+class OpenCvMicroscopyMorphologyAdapter(TaskPackAdapter):
+    adapter_id = "opencv_microscopy_morphology"
+    algorithm_version = "opencv-microscopy-morphology-0.1"
+
+    def validate_inputs(
+        self,
+        context: AdapterContext,
+        inputs: list[tuple[JobInputManifestItem, bytes]],
+        parameters: dict[str, Any],
+    ) -> None:
+        del context, parameters
+        if not inputs or len(inputs) > 10:
+            raise ProcessingError(
+                "INVALID_INPUT_COUNT",
+                f"microscopy-materials-morphology requires 1..10 images (got {len(inputs)})",
+                retryable=False,
+            )
+        for manifest, _raw in inputs:
+            if not manifest.mime_type.lower().startswith("image/"):
+                raise ProcessingError(
+                    "UNSUPPORTED_INPUT_MIME",
+                    (
+                        "microscopy-materials-morphology supports image/* inputs only "
+                        f"(got {manifest.mime_type})"
+                    ),
+                    retryable=False,
+                )
+
+    def execute(
+        self,
+        context: AdapterContext,
+        inputs: list[tuple[JobInputManifestItem, bytes]],
+        parameters: dict[str, Any],
+    ) -> AnalysisResultEnvelope:
+        return run_microscopy_morphology(
+            [m for m, _b in inputs],
+            parameters,
+            lambda manifest: next(b for m, b in inputs if m.asset_id == manifest.asset_id),
+            worker_id=context.worker_id,
+            max_pixels=context.max_pixels,
+        )
+
+    def validate_result(self, context: AdapterContext, result: AnalysisResultEnvelope) -> None:
+        del context
+        required = {
+            "coordinate_space",
+            "calibration_verified",
+            "evidence_category",
+            "benchmark_status",
+            "abstained",
+            "feature_count",
+            "morphology_summary",
+            "items",
+        }
+        if not required.issubset(result.payload.keys()):
+            raise ProcessingError(
+                "INVALID_ADAPTER_OUTPUT",
+                "opencv_microscopy_morphology output missing required result fields",
+                retryable=False,
+            )
+
+
+class OpenCvMicroscopyMorphologyV2Adapter(TaskPackAdapter):
+    adapter_id = "opencv_microscopy_morphology_v2"
+    algorithm_version = "opencv-microscopy-morphology-0.2"
+
+    def validate_inputs(
+        self,
+        context: AdapterContext,
+        inputs: list[tuple[JobInputManifestItem, bytes]],
+        parameters: dict[str, Any],
+    ) -> None:
+        del context, parameters
+        if not inputs or len(inputs) > 10:
+            raise ProcessingError(
+                "INVALID_INPUT_COUNT",
+                f"microscopy-materials-morphology requires 1..10 images (got {len(inputs)})",
+                retryable=False,
+            )
+        for manifest, _raw in inputs:
+            if not manifest.mime_type.lower().startswith("image/"):
+                raise ProcessingError(
+                    "UNSUPPORTED_INPUT_MIME",
+                    (
+                        "microscopy-materials-morphology supports image/* inputs only "
+                        f"(got {manifest.mime_type})"
+                    ),
+                    retryable=False,
+                )
+
+    def execute(
+        self,
+        context: AdapterContext,
+        inputs: list[tuple[JobInputManifestItem, bytes]],
+        parameters: dict[str, Any],
+    ) -> AnalysisResultEnvelope:
+        return run_microscopy_morphology_v2(
+            [m for m, _b in inputs],
+            parameters,
+            lambda manifest: next(b for m, b in inputs if m.asset_id == manifest.asset_id),
+            worker_id=context.worker_id,
+            max_pixels=context.max_pixels,
+        )
+
+    def validate_result(self, context: AdapterContext, result: AnalysisResultEnvelope) -> None:
+        del context
+        required = {
+            "coordinate_space",
+            "calibration_verified",
+            "evidence_category",
+            "benchmark_status",
+            "abstained",
+            "feature_count",
+            "morphology_summary",
+            "items",
+        }
+        if not required.issubset(result.payload.keys()):
+            raise ProcessingError(
+                "INVALID_ADAPTER_OUTPUT",
+                "opencv_microscopy_morphology_v2 output missing required result fields",
+                retryable=False,
+            )
+
+
 TRUSTED_ADAPTERS: dict[str, TaskPackAdapter] = {
     "opencv_baseline": OpenCvBaselineAdapter(),
     "opencv_calibration": OpenCvCalibrationAdapter(),
     "sample_color_histogram": SampleColorHistogramAdapter(),
     "opencv_particle_watershed": OpenCvParticleWatershedAdapter(),
     "opencv_surface_anomaly": OpenCvSurfaceAnomalyAdapter(),
+    "opencv_surface_coreset_v2": OpenCvSurfaceCoresetV2Adapter(),
+    "opencv_microscopy_morphology": OpenCvMicroscopyMorphologyAdapter(),
+    "opencv_microscopy_morphology_v2": OpenCvMicroscopyMorphologyV2Adapter(),
 }
 
 TASK_PACK_ADAPTER_MAP: dict[str, str] = {
@@ -415,6 +597,12 @@ TASK_PACK_ADAPTER_MAP: dict[str, str] = {
     "sample-color-stats": "sample_color_histogram",
     "particle-inspection": "opencv_particle_watershed",
     "manufacturing-surface-inspection": "opencv_surface_anomaly",
+    "microscopy-materials-morphology": "opencv_microscopy_morphology",
+}
+
+TASK_PACK_VERSION_ADAPTER_MAP: dict[tuple[str, str], str] = {
+    ("manufacturing-surface-inspection", "0.2.0"): "opencv_surface_coreset_v2",
+    ("microscopy-materials-morphology", "0.2.0"): "opencv_microscopy_morphology_v2",
 }
 
 
@@ -447,7 +635,15 @@ def execute_trusted_task_pack(
             progress_cb=progress_cb,
         )
 
-    adapter_id = TASK_PACK_ADAPTER_MAP.get(task_pack_id)
+    adapter_id: str | None = TASK_PACK_VERSION_ADAPTER_MAP.get((task_pack_id, task_pack_version))
+    if (
+        adapter_id is None
+        and task_pack_spec is not None
+        and task_pack_spec.adapter in TRUSTED_ADAPTERS
+    ):
+        adapter_id = task_pack_spec.adapter
+    if adapter_id is None:
+        adapter_id = TASK_PACK_ADAPTER_MAP.get(task_pack_id)
     if adapter_id is None or adapter_id not in TRUSTED_ADAPTERS:
         raise ProcessingError(
             "UNSUPPORTED_TASK_PACK",

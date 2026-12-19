@@ -1,0 +1,296 @@
+{
+  "schema_version": "p64.domain_decision_matrix.v1",
+  "assessment_date": "2026-12-19",
+  "target_hardware_baseline": "Apple Silicon MacBook Air M5 (16 GB unified memory, 512 GB SSD) + mobile LAN camera",
+  "budget_constraint": "$0 mandatory cloud/API/dataset/licence spend",
+  "criteria": [
+    { "id": "customer_problem_severity", "label": "Customer Problem Severity", "weight": 0.09 },
+    { "id": "measurable_value", "label": "Measurable Value", "weight": 0.09 },
+    {
+      "id": "legally_usable_data_availability",
+      "label": "Legally Usable Data Availability ($0)",
+      "weight": 0.1
+    },
+    {
+      "id": "ground_truth_cost_and_feasibility",
+      "label": "Ground-Truth Cost & Feasibility",
+      "weight": 0.08
+    },
+    {
+      "id": "hardware_camera_constraints",
+      "label": "Hardware / Camera Constraints",
+      "weight": 0.08
+    },
+    { "id": "algorithm_reuse", "label": "Algorithm Reuse from Existing Platform", "weight": 0.1 },
+    { "id": "validation_complexity", "label": "Validation Complexity", "weight": 0.07 },
+    {
+      "id": "safety_and_liability",
+      "label": "Safety & Liability Fit (Higher = Lower Risk)",
+      "weight": 0.08
+    },
+    { "id": "operating_environment", "label": "Operating Environment Control", "weight": 0.06 },
+    {
+      "id": "offline_local_requirements",
+      "label": "Offline / Local-First Alignment",
+      "weight": 0.05
+    },
+    {
+      "id": "competitive_alternatives",
+      "label": "Competitive Alternatives Advantage",
+      "weight": 0.05
+    },
+    {
+      "id": "deployment_and_support_burden",
+      "label": "Deployment & Support Burden Fit",
+      "weight": 0.05
+    },
+    { "id": "zero_dollar_feasibility", "label": "$0 Constraint Feasibility", "weight": 0.05 },
+    {
+      "id": "potential_pilot_customer_access",
+      "label": "Potential Pilot / Customer Access",
+      "weight": 0.05
+    }
+  ],
+  "domains": [
+    {
+      "id": "manufacturing_surface_inspection",
+      "name": "Manufacturing Surface Inspection (Discrete Bench Parts)",
+      "disposition": "ACTIVE_PRIORITY_V0_2_AND_P63B_FIRST",
+      "scores": {
+        "customer_problem_severity": 5,
+        "measurable_value": 4,
+        "legally_usable_data_availability": 5,
+        "ground_truth_cost_and_feasibility": 4,
+        "hardware_camera_constraints": 4,
+        "algorithm_reuse": 5,
+        "validation_complexity": 4,
+        "safety_and_liability": 4,
+        "operating_environment": 5,
+        "offline_local_requirements": 5,
+        "competitive_alternatives": 4,
+        "deployment_and_support_burden": 4,
+        "zero_dollar_feasibility": 5,
+        "potential_pilot_customer_access": 4
+      },
+      "weighted_score": 4.45,
+      "measured_platform_evidence": {
+        "p62_visa_candle_auroc": 0.858,
+        "p62_visa_candle_fpr_q95": 0.01,
+        "p62_visa_capsules_auroc": 0.7281,
+        "p62_quality_abstention_rate": 1.0,
+        "p61_live_e2e_p95_ms": "14.65-25.53"
+      },
+      "key_blocker_or_gap": "P63-B physical bench captures unavailable; P62 fixed-grid baselines lose accuracy on unaligned glossy parts (capsules) without translation-invariant patch coreset + glare control."
+    },
+    {
+      "id": "microscopy_materials_research",
+      "name": "Microscopy & Materials Research Morphology",
+      "disposition": "NEXT_NEW_DOMAIN_TASK_PACK_P66",
+      "scores": {
+        "customer_problem_severity": 4,
+        "measurable_value": 5,
+        "legally_usable_data_availability": 4,
+        "ground_truth_cost_and_feasibility": 4,
+        "hardware_camera_constraints": 4,
+        "algorithm_reuse": 5,
+        "validation_complexity": 4,
+        "safety_and_liability": 5,
+        "operating_environment": 5,
+        "offline_local_requirements": 5,
+        "competitive_alternatives": 4,
+        "deployment_and_support_burden": 4,
+        "zero_dollar_feasibility": 5,
+        "potential_pilot_customer_access": 3
+      },
+      "weighted_score": 4.38,
+      "measured_platform_evidence": {
+        "p60_sem_hc2_det_f1": 0.1725,
+        "p60_sem_hc1_holdout_f1": 0.1598,
+        "p60_sem_runtime_p95_ms": "124.8-132.0",
+        "p58_datasets_acquired": ["zenodo_sem_particles_23498332", "zenodo_optical_grains_12572878"]
+      },
+      "key_blocker_or_gap": "Needs stage-micrometer scale validation workflow and domain-specific foreground separation tuning for dense touching crystal/powder micrographs."
+    },
+    {
+      "id": "agriculture_seed_crop",
+      "name": "Agriculture, Seed & Crop Observation",
+      "disposition": "DEFERRED",
+      "scores": {
+        "customer_problem_severity": 4,
+        "measurable_value": 3,
+        "legally_usable_data_availability": 2,
+        "ground_truth_cost_and_feasibility": 2,
+        "hardware_camera_constraints": 2,
+        "algorithm_reuse": 3,
+        "validation_complexity": 2,
+        "safety_and_liability": 3,
+        "operating_environment": 2,
+        "offline_local_requirements": 4,
+        "competitive_alternatives": 2,
+        "deployment_and_support_burden": 2,
+        "zero_dollar_feasibility": 4,
+        "potential_pilot_customer_access": 3
+      },
+      "weighted_score": 2.7,
+      "measured_platform_evidence": {
+        "existing_seed_overlap": "particle-inspection monochrome tray baseline applies only to dry laboratory seed trays, not variable outdoor foliage"
+      },
+      "key_blocker_or_gap": "PlantVillage CC BY-SA 3.0 US / mixed NC mirrors create redistribution risk; outdoor lighting/foliage and lacking NIR bands cause high error risk."
+    },
+    {
+      "id": "civil_engineering_surface",
+      "name": "Civil Engineering Concrete & Structural Surface Inspection",
+      "disposition": "DEFERRED",
+      "scores": {
+        "customer_problem_severity": 4,
+        "measurable_value": 3,
+        "legally_usable_data_availability": 3,
+        "ground_truth_cost_and_feasibility": 2,
+        "hardware_camera_constraints": 2,
+        "algorithm_reuse": 2,
+        "validation_complexity": 2,
+        "safety_and_liability": 1,
+        "operating_environment": 2,
+        "offline_local_requirements": 4,
+        "competitive_alternatives": 3,
+        "deployment_and_support_burden": 2,
+        "zero_dollar_feasibility": 3,
+        "potential_pilot_customer_access": 2
+      },
+      "weighted_score": 2.49,
+      "measured_platform_evidence": {
+        "existing_support": "SDNET2018 (CC BY 4.0) offers patch-level binary crack/non-crack labels without pixel crack-width ground-truth masks"
+      },
+      "key_blocker_or_gap": "High structural PE safety liability, outdoor stand-off scale sensitivity, and unbuilt high-resolution tile-stitched curvilinear segmentation."
+    }
+  ],
+  "tam_sam_som": {
+    "status": "OMITTED_NO_VERIFIED_FREE_PRIMARY_DATA",
+    "note": "Per Section 13 zero-fabrication rule, TAM/SAM/SOM dollar figures are explicitly omitted because credible open primary-source market sizing data is not available under $0 research constraints."
+  },
+  "competitors": [
+    {
+      "name": "ImageJ / Fiji",
+      "domains": ["microscopy_materials_research", "particles"],
+      "licence_and_pricing": "Open source free (ImageJ public domain; ImageJ2 BSD-2-Clause; Fiji GPL with per-plugin licences)",
+      "official_url": "https://imagej.net/software/fiji/",
+      "accessed_date": "2026-12-19",
+      "cip_differentiation": "Native camera-to-audit provenance, snapshot dataset splits, capture-quality abstention, and mobile LAN capture missing from manual ImageJ macros."
+    },
+    {
+      "name": "MIPAR",
+      "domains": ["microscopy_materials_research", "manufacturing_surface_inspection"],
+      "licence_and_pricing": "Commercial subscription and perpetual desktop licences (Base + Deep Learning/3D/Live extensions)",
+      "official_url": "https://www.mipar.us/",
+      "accessed_date": "2026-12-19",
+      "cip_differentiation": "$0 MIT core runtime, open ONNX contracts, and full local PostgreSQL dataset/model lineage."
+    },
+    {
+      "name": "Cognex VisionPro",
+      "domains": ["manufacturing_surface_inspection"],
+      "licence_and_pricing": "Commercial hardware-secured USB dongle or Cognex camera/frame-grabber per-feature licensing",
+      "official_url": "https://www.cognex.com/products/machine-vision/visionpro-software",
+      "accessed_date": "2026-12-19",
+      "cip_differentiation": "Hardware-agnostic webcam/mobile LAN bench capture with zero dongle/vendor lock-in."
+    },
+    {
+      "name": "MVTec HALCON",
+      "domains": ["manufacturing_surface_inspection"],
+      "licence_and_pricing": "Commercial Progress (annual subscription) or Steady (perpetual) node-locked/floating/dongle licences; free student academic non-commercial edition",
+      "official_url": "https://www.mvtec.com/products/halcon/editions-and-licensing",
+      "accessed_date": "2026-12-19",
+      "cip_differentiation": "$0 MIT open inspection runtime and transparent abstention/review gates without runtime seat fees."
+    },
+    {
+      "name": "LandingLens (Landing AI)",
+      "domains": ["manufacturing_surface_inspection"],
+      "licence_and_pricing": "Cloud SaaS tiered subscriptions; Free tier limits model downloads to non-commercial use; Enterprise custom pricing for commercial edge",
+      "official_url": "https://landing.ai/",
+      "accessed_date": "2026-12-19",
+      "cip_differentiation": "100% offline/local Apple Silicon & CPU execution keeping proprietary factory media on-prem without SaaS credits."
+    },
+    {
+      "name": "Roboflow",
+      "domains": ["manufacturing_surface_inspection", "agriculture_seed_crop"],
+      "licence_and_pricing": "Tiered cloud SaaS ($0 Free 10 credits/mo; Core ~$79-$99/mo; custom Enterprise commercial model licences)",
+      "official_url": "https://roboflow.com/pricing",
+      "accessed_date": "2026-12-19",
+      "cip_differentiation": "Zero mandatory cloud uploads, deterministic classical+ONNX physical calibration, and integrated human QC review."
+    },
+    {
+      "name": "Plantix / Plantix Intelligence",
+      "domains": ["agriculture_seed_crop"],
+      "licence_and_pricing": "Free ad-supported consumer crop app; commercial quote-based B2B API",
+      "official_url": "https://plantix.net/",
+      "accessed_date": "2026-12-19",
+      "cip_differentiation": "Deferred agriculture domain due to high domain-specific agronomist GT requirements."
+    },
+    {
+      "name": "DroneDeploy",
+      "domains": ["agriculture_seed_crop", "civil_engineering_surface"],
+      "licence_and_pricing": "Cloud reality-capture annual subscription (Ag Lite ~$1,908/yr; Individual ~$4,188/yr; custom Enterprise)",
+      "official_url": "https://www.dronedeploy.com/pricing",
+      "accessed_date": "2026-12-19",
+      "cip_differentiation": "Platform targets close-range benchtop/macro cameras rather than aerial drone orthomosaic photogrammetry."
+    },
+    {
+      "name": "Bentley iTwin Capture",
+      "domains": ["civil_engineering_surface"],
+      "licence_and_pricing": "Commercial annual Virtuoso subscriptions (Engine ~$4,000-$4,100+/yr, WorkSuite ~$5,000-$5,100+/yr) plus cloud processing bundles",
+      "official_url": "https://www.bentley.com/software/itwin-capture/",
+      "accessed_date": "2026-12-19",
+      "cip_differentiation": "Civil infrastructure reality mesh & PE engineering suites are outside current benchtop scope."
+    }
+  ],
+  "licence_register": [
+    {
+      "dataset_id": "zenodo_sem_particles_23498332",
+      "domain": "microscopy_materials_research",
+      "licence": "CC BY 4.0",
+      "status": "APPROVED_WITH_CONDITIONS",
+      "notes": "SEM imaging domain differs from optical bench macro"
+    },
+    {
+      "dataset_id": "zenodo_optical_grains_12572878",
+      "domain": "microscopy_materials_research",
+      "licence": "CC BY 4.0",
+      "status": "APPROVED_WITH_CONDITIONS",
+      "notes": "Outcrop geology grain macro imagery"
+    },
+    {
+      "dataset_id": "amazon_visa_20220922",
+      "domain": "manufacturing_surface_inspection",
+      "licence": "CC BY 4.0",
+      "status": "APPROVED",
+      "notes": "candle & capsules subsets verified locally; 10 remaining categories cached partial"
+    },
+    {
+      "dataset_id": "sdnet2018_usu_48",
+      "domain": "civil_engineering_surface",
+      "licence": "CC BY 4.0",
+      "status": "DEFERRED",
+      "notes": "DOI 10.15142/T3TD19 permissive licence verified, but image-level patch binary labels lack pixel crack-width masks"
+    },
+    {
+      "dataset_id": "plantvillage_disease",
+      "domain": "agriculture_seed_crop",
+      "licence": "CC BY-SA 3.0 US / mixed NC mirrors",
+      "status": "DEFERRED",
+      "notes": "ShareAlike and NC mirror proliferation create commercial distribution hazard"
+    },
+    {
+      "dataset_id": "mvtec_ad",
+      "domain": "manufacturing_surface_inspection",
+      "licence": "CC BY-NC-SA 4.0",
+      "status": "REJECTED",
+      "notes": "Non-commercial clause prohibits commercial pipeline usage"
+    }
+  ],
+  "recommendation": {
+    "primary_next_execution": "P65: Execute P63-B physical specimen validation (upon specimen arrival) and upgrade manufacturing-surface-inspection to v0.2.0 (translation-invariant patch coreset + glare control).",
+    "first_new_domain_pack": "P66: microscopy-materials-morphology@0.1.0 (stage-micrometer calibrated lab grain/crystal/fiber bench inspection).",
+    "deferred_domains": ["agriculture_seed_crop", "civil_engineering_surface"],
+    "confidence_technical_and_licence": "High",
+    "confidence_commercial_conversion": "Medium"
+  }
+}

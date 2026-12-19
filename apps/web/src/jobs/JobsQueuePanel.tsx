@@ -8,7 +8,8 @@ import type {
   MediaDerivative,
   RestorationRun,
   ResultCorrectionListResponse,
-  TaskPackSummary
+  TaskPackSummary,
+  TaskPackVersion
 } from '@camera-intel/api-contracts';
 import { Link } from '@tanstack/react-router';
 import { type FormEvent, useCallback, useEffect, useId, useMemo, useState } from 'react';
@@ -35,9 +36,11 @@ import {
   listJobEvents,
   listProjectAnalysisJobs,
   listResultCorrections,
+  listTaskPackVersions,
   retryAnalysisJob,
   verifyAssetStructure
 } from '../lib/api.js';
+import { TaskPackAdvisorPanel } from './TaskPackAdvisorPanel.js';
 import {
   buildVideoSamplingConfig,
   getAssetVerificationBadge,
@@ -126,6 +129,8 @@ export function JobsQueuePanel({
 
   const [selectedAssetIds, setSelectedAssetIds] = useState<string[]>([]);
   const [taskPackId, setTaskPackId] = useState('baseline-inspection');
+  const [packVersions, setPackVersions] = useState<TaskPackVersion[]>([]);
+  const [selectedPackVersion, setSelectedPackVersion] = useState('');
   const [sampleIdInput, setSampleIdInput] = useState('');
   const [batchIdInput, setBatchIdInput] = useState('');
   const [materialNameInput, setMaterialNameInput] = useState('');
@@ -287,6 +292,42 @@ export function JobsQueuePanel({
     [taskPacks, taskPackId]
   );
 
+  useEffect(() => {
+    let active = true;
+    const fallbackVer = selectedPack?.latest_version?.version ?? '';
+    setSelectedPackVersion(fallbackVer);
+    if (!taskPackId.trim()) {
+      setPackVersions([]);
+      return;
+    }
+    void listTaskPackVersions(taskPackId)
+      .then((list) => {
+        if (!active) return;
+        setPackVersions(list);
+        if (list.length > 0 && !list.some((v) => v.version === fallbackVer)) {
+          setSelectedPackVersion(list[0]?.version ?? fallbackVer);
+        }
+      })
+      .catch(() => {
+        if (!active) return;
+        setPackVersions([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [taskPackId, selectedPack?.latest_version?.version]);
+
+  const activePackVersion = useMemo(() => {
+    if (selectedPackVersion) {
+      const matched = packVersions.find((v) => v.version === selectedPackVersion);
+      if (matched) return matched;
+    }
+    return selectedPack?.latest_version ?? packVersions[0] ?? null;
+  }, [packVersions, selectedPack?.latest_version, selectedPackVersion]);
+
+  const effectiveVersionString =
+    activePackVersion?.version ?? selectedPack?.latest_version?.version ?? '0.1.0';
+
   const verificationPartition = useMemo(() => partitionAssetsByVerification(assets), [assets]);
   const packExecutionModes = useMemo(
     () => resolveTaskPackExecutionModes(selectedPack ?? undefined, taskPackId),
@@ -312,20 +353,20 @@ export function JobsQueuePanel({
   );
 
   const schemaFields = useMemo(() => {
-    const rawSchema = selectedPack?.latest_version?.parameters_schema as
+    const rawSchema = activePackVersion?.parameters_schema as
       | { properties?: Record<string, SchemaPropertySpec> }
       | undefined;
     const props = rawSchema?.properties ?? {};
     return Object.entries(props).filter(([key]) => key !== 'calibration');
-  }, [selectedPack]);
+  }, [activePackVersion]);
 
   const supportsCalibration = useMemo(() => {
-    const rawSchema = selectedPack?.latest_version?.parameters_schema as
+    const rawSchema = activePackVersion?.parameters_schema as
       | { properties?: Record<string, unknown> }
       | undefined;
     if (!rawSchema?.properties) return true;
     return 'calibration' in rawSchema.properties;
-  }, [selectedPack]);
+  }, [activePackVersion]);
 
   const matchingRestorationRun = useMemo(() => {
     if (!selectedDerivativeId) return null;
@@ -378,7 +419,7 @@ export function JobsQueuePanel({
 
       const created = await createAnalysisJob(projectId, {
         task_pack_id: taskPackId.trim(),
-        task_pack_version: selectedPack?.latest_version?.version ?? '0.1.0',
+        task_pack_version: effectiveVersionString,
         input_asset_ids: selectedAssetIds,
         ...(selectedDerivativeId ? { input_derivative_id: selectedDerivativeId } : {}),
         ...(matchingRestorationRun ? { restoration_run_id: matchingRestorationRun.id } : {}),
@@ -685,6 +726,41 @@ export function JobsQueuePanel({
                   </strong>
                 </div>
               )}
+              {typeof spotlightResult.payload.feature_count === 'number' &&
+                Boolean(spotlightResult.payload.morphology_summary) && (
+                  <>
+                    <div className="row-between">
+                      <span className="small muted">Morphology features</span>
+                      <strong className="mono">
+                        {String(spotlightResult.payload.feature_count)}
+                      </strong>
+                    </div>
+                    {(() => {
+                      const ms = spotlightResult.payload.morphology_summary as Record<
+                        string,
+                        unknown
+                      >;
+                      return (
+                        <>
+                          <div className="row-between">
+                            <span className="small muted">D10 / D50 / D90</span>
+                            <strong className="mono">
+                              {typeof ms.d50_um === 'number'
+                                ? `${String(ms.d10_um)} / ${String(ms.d50_um)} / ${String(ms.d90_um)} um`
+                                : `${String(ms.d10_px ?? 0)} / ${String(ms.d50_px ?? 0)} / ${String(ms.d90_px ?? 0)} px`}
+                            </strong>
+                          </div>
+                          <div className="row-between">
+                            <span className="small muted">Mean circularity / solidity</span>
+                            <strong className="mono">
+                              {String(ms.mean_circularity ?? 0)} / {String(ms.mean_solidity ?? 0)}
+                            </strong>
+                          </div>
+                        </>
+                      );
+                    })()}
+                  </>
+                )}
               {typeof spotlightResult.payload.capture_quality_verdict === 'string' && (
                 <div className="row-between">
                   <span className="small muted">Capture quality verdict</span>
@@ -705,6 +781,15 @@ export function JobsQueuePanel({
                   <span className="small muted">Qualification status</span>
                   <StatusPill tone="warning">
                     VisA benchmark only · Human review required
+                  </StatusPill>
+                </div>
+              )}
+              {spotlightResult.payload.benchmark_status ===
+                'tier1_public_zenodo_benchmark_not_lab_qualified' && (
+                <div className="row-between">
+                  <span className="small muted">Qualification status</span>
+                  <StatusPill tone="info">
+                    Zenodo non-clinical benchmark · Not lab qualified
                   </StatusPill>
                 </div>
               )}
@@ -841,13 +926,40 @@ export function JobsQueuePanel({
               )}
             </div>
 
+            {packVersions.length > 0 && (
+              <div className="camera-select-group">
+                <label htmlFor={`${packInputId}-version`}>
+                  Task Pack Version (immutable pin / rollback)
+                </label>
+                <select
+                  id={`${packInputId}-version`}
+                  data-testid="batch-pack-version-select"
+                  value={effectiveVersionString}
+                  onChange={(e) => {
+                    setSelectedPackVersion(e.target.value);
+                    setParamValues({});
+                  }}
+                >
+                  {packVersions.map((ver) => {
+                    const isLatest = ver.version === selectedPack?.latest_version?.version;
+                    return (
+                      <option key={ver.id} value={ver.version}>
+                        v{ver.version}
+                        {isLatest ? ' (latest)' : ' (rollback)'}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+            )}
+
             <div className="cip-batch-mode-banner" data-testid="batch-pack-contract-banner">
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                 <StatusPill tone={packExecutionModes.supportsLive ? 'info' : 'neutral'}>
                   {packExecutionModes.modeBadge}
                 </StatusPill>
                 <span className="small mono">
-                  {taskPackId}@{packExecutionModes.version}
+                  {taskPackId}@{effectiveVersionString}
                 </span>
                 <span className="small muted">
                   Inputs: {packExecutionModes.supportedInputKinds.join(', ')} ·{' '}
@@ -862,6 +974,18 @@ export function JobsQueuePanel({
                 </Link>
               )}
             </div>
+
+            <TaskPackAdvisorPanel
+              projectId={projectId}
+              assetId={primaryAssetId}
+              assetName={selectedAssets[0]?.original_filename}
+              taskPackId={taskPackId}
+              versions={packVersions}
+              onPinVersion={(ver) => {
+                setSelectedPackVersion(ver);
+                setParamValues({});
+              }}
+            />
 
             {schemaFields.length > 0 && (
               <div data-testid="job-dynamic-parameters">
@@ -1468,9 +1592,45 @@ export function JobsQueuePanel({
                           )}
                         </div>
                       )}
+                      {typeof result.payload.feature_count === 'number' &&
+                        Boolean(result.payload.morphology_summary) && (
+                          <div className="muted small">
+                            <div>
+                              <strong>Morphology Features:</strong>{' '}
+                              {String(result.payload.feature_count)} ·{' '}
+                              <strong>Coordinate Space:</strong>{' '}
+                              {String(result.payload.coordinate_space ?? 'pixel')}
+                              {result.payload.abstained === true ? ' · ABSTAINED' : ''}
+                            </div>
+                            {(() => {
+                              const ms = result.payload.morphology_summary as Record<
+                                string,
+                                unknown
+                              >;
+                              return (
+                                <div>
+                                  <strong>D50:</strong>{' '}
+                                  {typeof ms.d50_um === 'number'
+                                    ? `${String(ms.d50_um)} um`
+                                    : `${String(ms.d50_px ?? 0)} px`}{' '}
+                                  · <strong>Circularity:</strong> {String(ms.mean_circularity ?? 0)}{' '}
+                                  · <strong>Solidity:</strong> {String(ms.mean_solidity ?? 0)}
+                                </div>
+                              );
+                            })()}
+                            {result.payload.benchmark_status ===
+                              'tier1_public_zenodo_benchmark_not_lab_qualified' && (
+                              <div>
+                                <strong>Qualification status:</strong> Zenodo non-clinical benchmark
+                                · Not lab qualified
+                              </div>
+                            )}
+                          </div>
+                        )}
                       {typeof result.payload.detected_region_count !== 'number' &&
                         typeof result.payload.visible_particle_count !== 'number' &&
-                        typeof result.payload.defect_candidate_count !== 'number' && (
+                        typeof result.payload.defect_candidate_count !== 'number' &&
+                        typeof result.payload.feature_count !== 'number' && (
                           <pre
                             className="muted small"
                             style={{

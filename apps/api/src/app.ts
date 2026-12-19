@@ -427,6 +427,7 @@ export async function buildApp(deps: BuildAppDeps): Promise<FastifyInstance> {
   await app.register(taskPackRoutes, {
     db: deps.db,
     taskPackService,
+    mediaStorage: deps.mediaStorage,
     requireAuth
   });
 

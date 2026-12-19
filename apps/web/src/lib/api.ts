@@ -66,6 +66,7 @@ import type {
   ExportArtifact,
   ExportArtifactListResponse,
   FinalizeUploadResponse,
+  FrameSuitabilityAdvisoryResponse,
   HealthReadyResponse,
   JobEvent,
   JobEventListResponse,
@@ -145,6 +146,8 @@ import type {
   TaskPackStatus,
   TaskPackSummary,
   TaskPackVersion,
+  TaskPackVersionCompareRequest,
+  TaskPackVersionCompareResponse,
   TaskPackVersionListResponse,
   TrainedModelDetailResponse,
   TrainedModelSummary,
@@ -721,6 +724,34 @@ export async function listTaskPackVersions(taskPackId: string): Promise<TaskPack
     `/api/v1/task-packs/${encodeURIComponent(taskPackId)}/versions`
   );
   return res.data.versions;
+}
+
+export async function adviseTaskPackForAsset(
+  projectId: string,
+  body: { asset_id: string; task_pack_id?: string }
+): Promise<FrameSuitabilityAdvisoryResponse> {
+  const res = await requestJson<FrameSuitabilityAdvisoryResponse>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/task-packs/advise`,
+    {
+      method: 'POST',
+      body: JSON.stringify(body)
+    }
+  );
+  return res.data;
+}
+
+export async function compareTaskPackVersionsForAsset(
+  projectId: string,
+  body: TaskPackVersionCompareRequest
+): Promise<TaskPackVersionCompareResponse> {
+  const res = await requestJson<TaskPackVersionCompareResponse>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/task-packs/compare-versions`,
+    {
+      method: 'POST',
+      body: JSON.stringify(body)
+    }
+  );
+  return res.data;
 }
 
 export async function registerTaskPack(

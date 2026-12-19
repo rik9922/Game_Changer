@@ -141,6 +141,14 @@ export function renderInspectionPdf(input: {
     summaryPayload.instance_masks_count = summaryPayload.instance_masks.length;
     summaryPayload.instance_masks = `[${summaryPayload.instance_masks.length} mask(s)]`;
   }
+  if (Array.isArray(summaryPayload.features)) {
+    summaryPayload.features_count = summaryPayload.features.length;
+    summaryPayload.features = `[${summaryPayload.features.length} feature(s)]`;
+  }
+  if (Array.isArray(summaryPayload.defect_candidates)) {
+    summaryPayload.defect_candidates_count = summaryPayload.defect_candidates.length;
+    summaryPayload.defect_candidates = `[${summaryPayload.defect_candidates.length} candidate(s)]`;
+  }
   pushRow(`Payload Summary: ${JSON.stringify(summaryPayload)}`);
   pushRow(
     `Limitations: ${input.resultLimitations.length > 0 ? input.resultLimitations.join(' ; ') : 'none recorded'}`

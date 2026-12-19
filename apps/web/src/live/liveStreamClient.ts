@@ -144,6 +144,46 @@ export function mapLiveResultToUiOverlay(
     result.session_aggregate.latency_p50_ms ??
     result.timings_ms.worker_total;
 
+  const currentRec = result.current_frame as Record<string, unknown>;
+  const anomalyScore =
+    typeof currentRec.anomaly_score === 'number' && Number.isFinite(currentRec.anomaly_score)
+      ? currentRec.anomaly_score
+      : null;
+  const glareSuppressedFraction =
+    typeof currentRec.glare_suppressed_fraction === 'number' &&
+    Number.isFinite(currentRec.glare_suppressed_fraction)
+      ? currentRec.glare_suppressed_fraction
+      : null;
+  const scoringMode = typeof currentRec.scoring_mode === 'string' ? currentRec.scoring_mode : null;
+  const captureQualityVerdict =
+    typeof currentRec.capture_quality_verdict === 'string'
+      ? currentRec.capture_quality_verdict
+      : null;
+  const humanReviewRequired =
+    typeof currentRec.human_review_required === 'boolean'
+      ? currentRec.human_review_required
+      : undefined;
+  const benchmarkStatus =
+    typeof currentRec.benchmark_status === 'string' ? currentRec.benchmark_status : null;
+  const morphRec =
+    currentRec.morphology_summary && typeof currentRec.morphology_summary === 'object'
+      ? (currentRec.morphology_summary as Record<string, unknown>)
+      : null;
+  const morphologyFeatureCount =
+    typeof currentRec.feature_count === 'number'
+      ? currentRec.feature_count
+      : typeof morphRec?.feature_count === 'number'
+        ? morphRec.feature_count
+        : null;
+  const morphologyD50Px = typeof morphRec?.d50_px === 'number' ? morphRec.d50_px : null;
+  const morphologyD50Um = typeof morphRec?.d50_um === 'number' ? morphRec.d50_um : null;
+  const morphologyMeanCircularity =
+    typeof morphRec?.mean_circularity === 'number' ? morphRec.mean_circularity : null;
+  const segmentationMode =
+    typeof currentRec.segmentation_mode === 'string' ? currentRec.segmentation_mode : null;
+  const polarityUsed =
+    typeof currentRec.polarity_used === 'string' ? currentRec.polarity_used : null;
+
   return {
     detections,
     telemetryPatch: {
@@ -162,6 +202,18 @@ export function mapLiveResultToUiOverlay(
       qualityWarnings: result.quality_flags,
       trackingDegraded: result.session_aggregate.tracking_degraded,
       degradationReasons: result.session_aggregate.degradation_reasons,
+      anomalyScore,
+      glareSuppressedFraction,
+      scoringMode,
+      captureQualityVerdict,
+      humanReviewRequired,
+      benchmarkStatus,
+      morphologyFeatureCount,
+      morphologyD50Px,
+      morphologyD50Um,
+      morphologyMeanCircularity,
+      segmentationMode,
+      polarityUsed,
       sourceMode: 'live_worker_stream'
     },
     evidenceTaxonomy: result.evidence_taxonomy,

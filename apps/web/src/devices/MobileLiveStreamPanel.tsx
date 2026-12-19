@@ -33,11 +33,30 @@ export const MOBILE_LIVE_PACK_OPTIONS = [
   {
     id: 'manufacturing-surface-inspection',
     version: '0.1.0',
-    label: 'Manufacturing Surface Inspection (VisA Bench v0.1.0)'
+    label: 'Manufacturing Surface Inspection (VisA Bench)'
+  },
+  {
+    id: 'microscopy-materials-morphology',
+    version: '0.1.0',
+    label: 'Microscopy Morphology (Zenodo Bench)'
   },
   { id: 'baseline-inspection', version: '0.1.0', label: 'Baseline Inspection (v0.1.0)' },
   { id: 'sample-color-stats', version: '0.1.0', label: 'Sample Color Stats (v0.1.0)' }
 ] as const;
+
+export const MOBILE_LIVE_PACK_VERSIONS: Record<
+  string,
+  ReadonlyArray<{ version: string; label: string }>
+> = {
+  'manufacturing-surface-inspection': [
+    { version: '0.2.0', label: '0.2.0 (coreset + glare suppression · latest)' },
+    { version: '0.1.0', label: '0.1.0 (baseline rollback)' }
+  ],
+  'microscopy-materials-morphology': [
+    { version: '0.2.0', label: '0.2.0 (shading-resistant · latest)' },
+    { version: '0.1.0', label: '0.1.0 (dense-sphere rollback)' }
+  ]
+};
 
 export interface MobileLiveStreamPanelProps {
   workspaceId?: string;
@@ -94,6 +113,12 @@ export function MobileLiveStreamPanel({
   const latestFrameSeqRef = useRef<number>(0);
 
   const [selectedPackId, setSelectedPackId] = useState<string>(MOBILE_LIVE_PACK_OPTIONS[0].id);
+  const [selectedPackVersion, setSelectedPackVersion] = useState<string>('');
+  const [microPolarity, setMicroPolarity] = useState<'auto' | 'bright_on_dark' | 'dark_on_bright'>(
+    'auto'
+  );
+  const [microUmPerPx, setMicroUmPerPx] = useState<string>('');
+  const [microVerified, setMicroVerified] = useState<boolean>(false);
   const [targetFps, setTargetFps] = useState<number>(2);
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
   const [cameraActive, setCameraActive] = useState(false);
@@ -221,18 +246,35 @@ export function MobileLiveStreamPanel({
       const packMeta =
         MOBILE_LIVE_PACK_OPTIONS.find((opt) => opt.id === selectedPackId) ??
         MOBILE_LIVE_PACK_OPTIONS[0];
+      const versionChoices = MOBILE_LIVE_PACK_VERSIONS[packMeta.id];
+      const resolvedPackVersion = versionChoices?.some((v) => v.version === selectedPackVersion)
+        ? selectedPackVersion
+        : (versionChoices?.[0]?.version ?? packMeta.version);
+      const microParams: Record<string, unknown> | undefined =
+        packMeta.id === 'microscopy-materials-morphology'
+          ? (() => {
+              const p: Record<string, unknown> = { background_polarity: microPolarity };
+              const scale = Number.parseFloat(microUmPerPx);
+              if (Number.isFinite(scale) && scale > 0) {
+                p.stage_micrometer_um_per_px = scale;
+                p.stage_micrometer_verified = microVerified;
+              }
+              return p;
+            })()
+          : undefined;
 
       const created = await createLiveSession(
         projectId,
         {
           task_pack_id: packMeta.id,
-          task_pack_version: packMeta.version,
+          task_pack_version: resolvedPackVersion,
           source_label: deviceLabel,
           device_id: deviceId,
           processing_location: 'local_worker_python',
           config: {
             target_fps: targetFps,
-            counting_semantics: 'stationary_bench'
+            counting_semantics: 'stationary_bench',
+            ...(microParams ? { parameters: microParams } : {})
           }
         },
         undefined,
@@ -324,7 +366,7 @@ export function MobileLiveStreamPanel({
               rotation_deg: 0,
               mime_type: 'image/jpeg',
               task_pack_id: packMeta.id,
-              task_pack_version: packMeta.version,
+              task_pack_version: resolvedPackVersion,
               calibration_profile_id: null
             };
             if (clientRef.current.sendFrame(header, frame.bytes)) {
@@ -486,7 +528,11 @@ export function MobileLiveStreamPanel({
               className="cip-input"
               aria-label="Mobile live task pack"
               value={selectedPackId}
-              onChange={(e) => setSelectedPackId(e.target.value)}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                setSelectedPackId(nextId);
+                setSelectedPackVersion(MOBILE_LIVE_PACK_VERSIONS[nextId]?.[0]?.version ?? '');
+              }}
             >
               {MOBILE_LIVE_PACK_OPTIONS.map((opt) => (
                 <option key={opt.id} value={opt.id}>
@@ -495,6 +541,82 @@ export function MobileLiveStreamPanel({
               ))}
             </select>
           </label>
+
+          {MOBILE_LIVE_PACK_VERSIONS[selectedPackId] && (
+            <label className="small" style={{ display: 'grid', gap: 4 }}>
+              <span style={{ fontWeight: 600 }}>Pack Version</span>
+              <select
+                className="cip-input"
+                aria-label="Mobile live task pack version"
+                data-testid="mobile-live-pack-version-select"
+                value={
+                  selectedPackVersion &&
+                  MOBILE_LIVE_PACK_VERSIONS[selectedPackId].some(
+                    (v) => v.version === selectedPackVersion
+                  )
+                    ? selectedPackVersion
+                    : MOBILE_LIVE_PACK_VERSIONS[selectedPackId][0]!.version
+                }
+                onChange={(e) => setSelectedPackVersion(e.target.value)}
+              >
+                {MOBILE_LIVE_PACK_VERSIONS[selectedPackId].map((v) => (
+                  <option key={v.version} value={v.version}>
+                    {v.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
+          {selectedPackId === 'microscopy-materials-morphology' && (
+            <div
+              style={{ display: 'grid', gap: 8, paddingTop: 2 }}
+              data-testid="mobile-microscopy-controls"
+            >
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                <label className="small" style={{ display: 'grid', gap: 4 }}>
+                  <span style={{ fontWeight: 600 }}>Polarity</span>
+                  <select
+                    className="cip-input"
+                    aria-label="Mobile microscopy polarity"
+                    value={microPolarity}
+                    onChange={(e) =>
+                      setMicroPolarity(
+                        e.target.value as 'auto' | 'bright_on_dark' | 'dark_on_bright'
+                      )
+                    }
+                  >
+                    <option value="auto">Auto</option>
+                    <option value="bright_on_dark">Bright on dark (SEM)</option>
+                    <option value="dark_on_bright">Dark on bright (BF)</option>
+                  </select>
+                </label>
+                <label className="small" style={{ display: 'grid', gap: 4 }}>
+                  <span style={{ fontWeight: 600 }}>Scale (µm/px)</span>
+                  <input
+                    className="cip-input"
+                    type="number"
+                    min="0.0001"
+                    step="any"
+                    placeholder="Optional"
+                    value={microUmPerPx}
+                    onChange={(e) => setMicroUmPerPx(e.target.value)}
+                  />
+                </label>
+              </div>
+              <label
+                className="small"
+                style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}
+              >
+                <input
+                  type="checkbox"
+                  checked={microVerified}
+                  onChange={(e) => setMicroVerified(e.target.checked)}
+                />
+                <span>Stage micrometer verified (calibrated µm)</span>
+              </label>
+            </div>
+          )}
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
             <label className="small" style={{ display: 'grid', gap: 4 }}>

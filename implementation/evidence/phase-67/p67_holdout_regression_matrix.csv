@@ -1,0 +1,9 @@
+track,dataset_or_scope,metric,value,gate_status
+particle@0.1.0,Zenodo SEM HC1 (n=3),mean_det_f1,0.1581,PASS
+particle@0.1.0,Zenodo SEM HC1-05n,det_f1,0.4329,PASS
+manufacturing@0.2.0,VisA capsules (121/20),hybrid_auroc,0.7492,PASS
+manufacturing@0.2.0,VisA candle (200/20),glare_auroc,0.1953,PASS
+microscopy@0.1.0,Zenodo SEM HC1 (n=3),max_latency_ms,675.58,PASS
+microscopy@0.1.0,Synthetic Brightfield,det_f1,1.0,PASS
+live_soak_cross_pack,5 packs (90.03s),total_errors,0,PASS
+live_soak_cross_pack,server_rss,slope_mb_per_min,3.027,PASS

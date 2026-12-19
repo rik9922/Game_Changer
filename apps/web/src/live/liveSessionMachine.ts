@@ -352,12 +352,24 @@ export interface LiveTelemetryMetrics {
   lostTracks?: number;
   uniqueSessionCount: number;
   countingPolicy: CountingPolicy;
-  coordinateSpace: 'pixel' | 'planar_mm';
+  coordinateSpace: 'pixel' | 'planar_mm' | 'calibrated_um';
   uncertaintyMm: number | null;
   abstained: boolean;
   qualityWarnings: string[];
   trackingDegraded?: boolean;
   degradationReasons?: string[];
+  anomalyScore?: number | null;
+  glareSuppressedFraction?: number | null;
+  scoringMode?: string | null;
+  captureQualityVerdict?: string | null;
+  humanReviewRequired?: boolean;
+  benchmarkStatus?: string | null;
+  morphologyFeatureCount?: number | null;
+  morphologyD50Px?: number | null;
+  morphologyD50Um?: number | null;
+  morphologyMeanCircularity?: number | null;
+  segmentationMode?: string | null;
+  polarityUsed?: string | null;
   sourceMode: 'awaiting_p49_stream' | 'labelled_ui_harness' | 'live_worker_stream';
 }
 
@@ -372,7 +384,7 @@ export interface LiveTimelineEvent {
   severity: 'info' | 'warning' | 'danger' | 'success';
   isHarnessTest?: boolean;
   detections?: LiveDetectionBox[];
-  coordinateSpace?: 'pixel' | 'planar_mm';
+  coordinateSpace?: 'pixel' | 'planar_mm' | 'calibrated_um';
   snapshotAssetId?: string;
 }
 
@@ -441,7 +453,12 @@ export function liveSessionDtoToRecord(
       : 0;
   const summaryCount =
     typeof dto.summary?.unique_session_count === 'number' ? dto.summary.unique_session_count : 0;
-  const summaryCoord = dto.summary?.coordinate_space === 'planar_mm' ? 'planar_mm' : 'pixel';
+  const summaryCoord =
+    dto.summary?.coordinate_space === 'planar_mm'
+      ? 'planar_mm'
+      : dto.summary?.coordinate_space === 'calibrated_um'
+        ? 'calibrated_um'
+        : 'pixel';
   const baseMetrics = INITIAL_LIVE_METRICS(
     Boolean(dto.calibration_profile_id) || summaryCoord === 'planar_mm',
     countingPolicy

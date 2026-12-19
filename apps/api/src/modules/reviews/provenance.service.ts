@@ -797,6 +797,39 @@ export function renderExportDocument(input: RenderExportInput): {
       ]
     ];
 
+    if (typeof input.resultPayload.defect_candidate_count === 'number') {
+      rows.push([
+        'result_metric',
+        input.manifest.result.id,
+        String(input.resultPayload.capture_quality_verdict ?? 'unknown'),
+        'defect_candidate_count',
+        String(input.resultPayload.defect_candidate_count),
+        'candidates',
+        String(input.resultPayload.benchmark_status ?? 'surface_pack'),
+        input.manifest.result.created_at,
+        `human_review_required=${String(Boolean(input.resultPayload.human_review_required))}`
+      ]);
+    }
+    if (
+      typeof input.resultPayload.feature_count === 'number' &&
+      input.resultPayload.morphology_summary &&
+      typeof input.resultPayload.morphology_summary === 'object'
+    ) {
+      const ms = input.resultPayload.morphology_summary as Record<string, unknown>;
+      const hasUm = typeof ms.d50_um === 'number';
+      rows.push([
+        'result_metric',
+        input.manifest.result.id,
+        String(input.resultPayload.coordinate_space ?? 'pixel'),
+        'morphology_summary',
+        String(input.resultPayload.feature_count),
+        'features',
+        hasUm ? `d50_um=${String(ms.d50_um)}` : `d50_px=${String(ms.d50_px ?? 0)}`,
+        input.manifest.result.created_at,
+        `circularity=${String(ms.mean_circularity ?? 0)};solidity=${String(ms.mean_solidity ?? 0)}`
+      ]);
+    }
+
     for (const src of input.manifest.source_media) {
       rows.push([
         'source_media',
@@ -1049,6 +1082,27 @@ export function renderExportDocument(input: RenderExportInput): {
 
   <h2>Original AI Output, Quality &amp; Abstentions (Immutable)</h2>
   <p>Summary: ${escapeHtml(input.resultPayload.summary ?? 'n/a')} | Visible Particles: ${escapeHtml(input.resultPayload.visible_particle_count ?? 'n/a')} | Foreign Objects: ${escapeHtml(input.resultPayload.foreign_object_count ?? 'n/a')} | Coordinate Space: ${escapeHtml(input.resultPayload.coordinate_space ?? 'pixel')}</p>
+  ${
+    typeof input.resultPayload.defect_candidate_count === 'number'
+      ? `<p><strong>Manufacturing Surface Candidates:</strong> ${escapeHtml(input.resultPayload.defect_candidate_count)} | <strong>Quality Verdict:</strong> ${escapeHtml(input.resultPayload.capture_quality_verdict ?? 'unknown')} | <strong>Benchmark Status:</strong> ${escapeHtml(input.resultPayload.benchmark_status ?? 'unknown')} | <strong>Human Review Required:</strong> ${escapeHtml(String(Boolean(input.resultPayload.human_review_required)))}</p>`
+      : ''
+  }
+  ${
+    typeof input.resultPayload.feature_count === 'number' &&
+    input.resultPayload.morphology_summary &&
+    typeof input.resultPayload.morphology_summary === 'object'
+      ? (
+          () => {
+            const ms = input.resultPayload.morphology_summary as Record<string, unknown>;
+            const dStr =
+              typeof ms.d50_um === 'number'
+                ? `${String(ms.d10_um ?? 0)} / ${String(ms.d50_um)} / ${String(ms.d90_um ?? 0)} um`
+                : `${String(ms.d10_px ?? 0)} / ${String(ms.d50_px ?? 0)} / ${String(ms.d90_px ?? 0)} px`;
+            return `<p><strong>Microscopy Features:</strong> ${escapeHtml(input.resultPayload.feature_count)} | <strong>D10/D50/D90:</strong> ${escapeHtml(dStr)} | <strong>Circularity / Solidity:</strong> ${escapeHtml(ms.mean_circularity ?? 0)} / ${escapeHtml(ms.mean_solidity ?? 0)} | <strong>Benchmark Status:</strong> ${escapeHtml(input.resultPayload.benchmark_status ?? 'unknown')}</p>`;
+          }
+        )()
+      : ''
+  }
   <p>Metrics: <code>${escapeHtml(JSON.stringify(metrics))}</code></p>
   <p>Quality Flags: <code>${escapeHtml(JSON.stringify(input.resultQuality))}</code> | <strong>Abstained:</strong> ${escapeHtml(abstained)}${abstentionReasons.length > 0 ? ` (${escapeHtml(abstentionReasons.join('; '))})` : ''}</p>
   <p>Limitations: ${escapeHtml(input.resultLimitations.join(' | ') || 'none recorded')}</p>

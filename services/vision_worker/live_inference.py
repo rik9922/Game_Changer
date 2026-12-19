@@ -29,6 +29,9 @@ from vision_worker.live_tracker import (
     TrackerConfig,
 )
 from vision_worker.manufacturing_inspection import analyze_surface_image
+from vision_worker.manufacturing_inspection_v2 import analyze_surface_image_v2
+from vision_worker.microscopy_morphology import analyze_microscopy_image
+from vision_worker.microscopy_morphology_v2 import analyze_microscopy_image_v2
 from vision_worker.particle_inspection import analyze_particle_image
 from vision_worker.processors import ProcessingError, _analyze_single_image, get_process_rss_mb
 
@@ -201,28 +204,47 @@ def _resolve_pack_live_defaults(
     qg_over: dict[str, Any] = raw_qg if isinstance(raw_qg, dict) else {}
 
     if task_pack_id in (
-        "particle-inspection",
-        "opencv_particle_watershed",
-        "manufacturing-surface-inspection",
-        "opencv_surface_anomaly",
+        "microscopy-materials-morphology",
+        "opencv_microscopy_morphology",
+        "opencv_microscopy_morphology_v2",
     ):
         default_counting: CountingSemantics = "stationary_bench"
         default_enabled = True
         default_abstain_blur = True
         default_abstain_exp = True
+        default_sharp = 8.0
+        default_min_lum = 8.0
+        default_max_lum = 247.5
+    elif task_pack_id in (
+        "particle-inspection",
+        "opencv_particle_watershed",
+        "manufacturing-surface-inspection",
+        "opencv_surface_anomaly",
+        "opencv_surface_coreset_v2",
+    ):
+        default_counting = "stationary_bench"
+        default_enabled = True
+        default_abstain_blur = True
+        default_abstain_exp = True
         default_sharp = 20.0
+        default_min_lum = 25.0
+        default_max_lum = 240.0
     elif task_pack_id in ("sample-color-stats", "sample_color_histogram"):
         default_counting = "continuous_stream"
         default_enabled = False
         default_abstain_blur = False
         default_abstain_exp = False
         default_sharp = 0.0
+        default_min_lum = 25.0
+        default_max_lum = 240.0
     else:
         default_counting = "continuous_stream"
         default_enabled = True
         default_abstain_blur = False
         default_abstain_exp = False
         default_sharp = 25.0
+        default_min_lum = 25.0
+        default_max_lum = 240.0
 
     raw_sem = trk_over.get("counting_semantics", default_counting)
     sem: CountingSemantics = (
@@ -250,8 +272,8 @@ def _resolve_pack_live_defaults(
         abstain_on_blur=bool(qg_over.get("abstain_on_blur", default_abstain_blur)),
         abstain_on_exposure_fail=bool(qg_over.get("abstain_on_exposure_fail", default_abstain_exp)),
         min_sharpness_variance=float(qg_over.get("min_sharpness_variance", default_sharp)),
-        min_mean_luminance=float(qg_over.get("min_mean_luminance", 25.0)),
-        max_mean_luminance=float(qg_over.get("max_mean_luminance", 240.0)),
+        min_mean_luminance=float(qg_over.get("min_mean_luminance", default_min_lum)),
+        max_mean_luminance=float(qg_over.get("max_mean_luminance", default_max_lum)),
     )
     return tracker_cfg, qg_cfg
 
@@ -601,15 +623,30 @@ class LiveInferenceEngine:
                 "sharpness_score": raw.get("sharpness_score"),
             }
 
-        elif task_pack_id in ("manufacturing-surface-inspection", "opencv_surface_anomaly"):
-            model_version = "opencv-surface-anomaly-baseline@0.1.0"
-            raw = analyze_surface_image(
-                manifest,
-                frame_bytes,
-                max_pixels=self.max_pixels,
-                parameters=params,
-                timings_out=stage_timings,
-            )
+        elif task_pack_id in (
+            "manufacturing-surface-inspection",
+            "opencv_surface_anomaly",
+            "opencv_surface_coreset_v2",
+        ):
+            use_v2 = task_pack_id == "opencv_surface_coreset_v2" or task_pack_version == "0.2.0"
+            if use_v2:
+                model_version = "opencv-surface-coreset-v2@0.2.0"
+                raw = analyze_surface_image_v2(
+                    manifest,
+                    frame_bytes,
+                    max_pixels=self.max_pixels,
+                    parameters=params,
+                    timings_out=stage_timings,
+                )
+            else:
+                model_version = "opencv-surface-anomaly-baseline@0.1.0"
+                raw = analyze_surface_image(
+                    manifest,
+                    frame_bytes,
+                    max_pixels=self.max_pixels,
+                    parameters=params,
+                    timings_out=stage_timings,
+                )
             infer_ms = (time.perf_counter() - t_infer_start) * 1000.0
             dims = raw["original_dimensions_px"]
             orig_w, orig_h = int(dims["width"]), int(dims["height"])
@@ -661,6 +698,89 @@ class LiveInferenceEngine:
                 "benchmark_status": "tier1_public_visa_benchmark_not_factory_qualified",
                 "mean_luminance": raw.get("mean_luminance"),
                 "sharpness_score": raw.get("sharpness_score"),
+                "glare_suppressed_fraction": raw.get("glare_suppressed_fraction"),
+                "scoring_mode": raw.get("scoring_mode"),
+            }
+
+        elif task_pack_id in (
+            "microscopy-materials-morphology",
+            "opencv_microscopy_morphology",
+            "opencv_microscopy_morphology_v2",
+        ):
+            use_v2_morph = (
+                task_pack_id == "opencv_microscopy_morphology_v2" or task_pack_version == "0.2.0"
+            )
+            if use_v2_morph:
+                model_version = "opencv-microscopy-morphology-v2@0.2.0"
+                raw = analyze_microscopy_image_v2(
+                    manifest,
+                    frame_bytes,
+                    params,
+                    max_pixels=self.max_pixels,
+                    timings_out=stage_timings,
+                )
+            else:
+                model_version = "opencv-microscopy-morphology-baseline@0.1.0"
+                raw = analyze_microscopy_image(
+                    manifest,
+                    frame_bytes,
+                    params,
+                    max_pixels=self.max_pixels,
+                    timings_out=stage_timings,
+                )
+            infer_ms = (time.perf_counter() - t_infer_start) * 1000.0
+            dims = raw["original_dimensions_px"]
+            orig_w, orig_h = int(dims["width"]), int(dims["height"])
+            quality_flags.extend(list(raw.get("quality_flags", [])))
+            abstained = bool(raw.get("abstained", False))
+            abstention_reasons = list(raw.get("abstention_reasons", []))
+            coord_space = str(raw.get("coordinate_space", "pixel"))
+            mean_luminance_val = (
+                float(raw["mean_luminance"]) if raw.get("mean_luminance") is not None else None
+            )
+            sharpness_score_val = (
+                float(raw["sharpness_score"]) if raw.get("sharpness_score") is not None else None
+            )
+            for feat in raw.get("features", []):
+                has_um = coord_space == "calibrated_um" and "equivalent_diameter_um" in feat
+                detections.append(
+                    {
+                        "track_id": None,
+                        "track_state": "untracked",
+                        "class_label": str(feat.get("label", "morphology_feature")),
+                        "confidence": float(feat.get("confidence", 0.5)),
+                        "confidence_basis": "heuristic_score",
+                        "bbox_norm": _normalize_bbox(feat["bbox_px"], orig_w, orig_h),
+                        "measurements": {
+                            "area_px": float(feat["area_px"]),
+                            "area_um2": (
+                                float(feat["area_um2"]) if has_um and "area_um2" in feat else None
+                            ),
+                            "diameter_px": float(feat["equivalent_diameter_px"]),
+                            "diameter_um": (
+                                float(feat["equivalent_diameter_um"]) if has_um else None
+                            ),
+                            "circularity": float(feat["circularity"]),
+                            "solidity": float(feat["solidity"]),
+                            "unit": "um2" if has_um else "px2",
+                            "uncertainty": (
+                                float(feat["uncertainty_um"])
+                                if has_um and feat.get("uncertainty_um") is not None
+                                else None
+                            ),
+                        },
+                    }
+                )
+            extra_summary = {
+                "feature_count": int(raw.get("feature_count", 0)),
+                "morphology_summary": raw.get("morphology_summary", {}),
+                "polarity_used": raw.get("polarity_used"),
+                "segmentation_mode": raw.get("segmentation_mode"),
+                "calibration_verified": bool(raw.get("calibration_verified", False)),
+                "capture_quality_verdict": str(raw.get("capture_quality_verdict", "pass")),
+                "benchmark_status": "tier1_public_zenodo_benchmark_not_lab_qualified",
+                "mean_luminance": raw.get("mean_luminance"),
+                "sharpness_score": raw.get("sharpness_score"),
             }
 
         elif task_pack_id in ("sample-color-stats", "sample_color_histogram"):
@@ -680,8 +800,11 @@ class LiveInferenceEngine:
                 retryable=False,
             )
 
-        if coord_space != "planar_mm":
+        if coord_space not in ("planar_mm", "calibrated_um"):
             cal_profile_id = None
+
+        if any(f.startswith("calibration_refused:") for f in quality_flags):
+            calibration_refused = True
 
         t_post_start = time.perf_counter()
         abstained, abstention_reasons, quality_flags = evaluate_live_quality_gate(
@@ -700,6 +823,8 @@ class LiveInferenceEngine:
                 extra_summary["foreign_object_count"] = 0
             if "detected_region_count" in extra_summary:
                 extra_summary["detected_region_count"] = 0
+            if "feature_count" in extra_summary:
+                extra_summary["feature_count"] = 0
 
         state = self._get_or_create_session(
             session_id=session_id,
@@ -750,7 +875,11 @@ class LiveInferenceEngine:
             dropped_superseded_total=dropped_total,
         )
 
-        taxonomy = "calibrated_physical" if coord_space == "planar_mm" else "model_derived"
+        taxonomy = (
+            "calibrated_physical"
+            if coord_space in ("planar_mm", "calibrated_um")
+            else "model_derived"
+        )
         session_aggregate = {
             **tracker_agg,
             "rolling_inference_fps": metrics_snap["rolling_inference_fps"],

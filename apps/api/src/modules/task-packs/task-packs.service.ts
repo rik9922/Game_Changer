@@ -103,6 +103,27 @@ const BUILTIN_MODEL_SPECS: Array<{
     framework: 'opencv-cpu',
     licence: { spdx: 'MIT', third_party: 'OpenCV Apache-2.0' },
     provenance: { source: 'built-in:services/vision_worker/manufacturing_inspection.py' }
+  },
+  {
+    name: 'opencv-surface-coreset-v2',
+    version: '0.2.0',
+    framework: 'opencv-cpu',
+    licence: { spdx: 'MIT', third_party: 'OpenCV Apache-2.0' },
+    provenance: { source: 'built-in:services/vision_worker/manufacturing_inspection_v2.py' }
+  },
+  {
+    name: 'opencv-microscopy-morphology-baseline',
+    version: '0.1.0',
+    framework: 'opencv-cpu',
+    licence: { spdx: 'MIT', third_party: 'OpenCV Apache-2.0; SciPy BSD-3-Clause' },
+    provenance: { source: 'built-in:services/vision_worker/microscopy_morphology.py' }
+  },
+  {
+    name: 'opencv-microscopy-morphology-v2',
+    version: '0.2.0',
+    framework: 'opencv-cpu',
+    licence: { spdx: 'MIT', third_party: 'OpenCV Apache-2.0; SciPy BSD-3-Clause' },
+    provenance: { source: 'built-in:services/vision_worker/microscopy_morphology_v2.py' }
   }
 ];
 
@@ -157,48 +178,62 @@ export class TaskPackService {
 
     for (const entry of entries) {
       if (!entry.isDirectory()) continue;
-      const manifestPath = path.join(taskPacksDir, entry.name, 'pack.json');
-      let rawText: string;
+      const manifestPaths = [path.join(taskPacksDir, entry.name, 'pack.json')];
+      const versionsDir = path.join(taskPacksDir, entry.name, 'versions');
       try {
-        rawText = await fs.readFile(manifestPath, 'utf8');
+        const verEntries = await fs.readdir(versionsDir, { withFileTypes: true });
+        for (const vEntry of verEntries) {
+          if (vEntry.isDirectory()) {
+            manifestPaths.push(path.join(versionsDir, vEntry.name, 'pack.json'));
+          }
+        }
       } catch {
-        continue;
+        // Versions subdirectory is optional; ignore when absent
       }
-      const parsed = JSON.parse(rawText) as Record<string, unknown>;
-      const manifest = validateTaskPackManifest(parsed);
-      const manifestSha = computeManifestSha256(manifest as unknown as Record<string, unknown>);
-      const versionId = `tpv_${manifest.id}_${manifest.version}`;
 
-      await this.db
-        .insert(taskPacks)
-        .values({
-          id: manifest.id,
-          displayName: manifest.display_name,
-          description: manifest.description ?? '',
-          domain: manifest.domain,
-          publisher: manifest.publisher ?? 'local-platform',
-          currentStatus: 'enabled',
-          createdBy: null
-        })
-        .onConflictDoNothing();
+      for (const manifestPath of manifestPaths) {
+        let rawText: string;
+        try {
+          rawText = await fs.readFile(manifestPath, 'utf8');
+        } catch {
+          continue;
+        }
+        const parsed = JSON.parse(rawText) as Record<string, unknown>;
+        const manifest = validateTaskPackManifest(parsed);
+        const manifestSha = computeManifestSha256(manifest as unknown as Record<string, unknown>);
+        const versionId = `tpv_${manifest.id}_${manifest.version}`;
 
-      await this.db
-        .insert(taskPackVersions)
-        .values({
-          id: versionId,
-          taskPackId: manifest.id,
-          version: manifest.version,
-          manifestVersion: manifest.manifest_version,
-          manifestJson: manifest as unknown as Record<string, unknown>,
-          manifestSha256: manifestSha,
-          parametersSchemaJson: manifest.parameters_schema,
-          resultSchemaJson: manifest.result_schema,
-          compatibilityJson: manifest.requirements as unknown as Record<string, unknown>,
-          licenceJson: manifest.licence as unknown as Record<string, unknown>,
-          status: 'enabled',
-          publishedBy: null
-        })
-        .onConflictDoNothing();
+        await this.db
+          .insert(taskPacks)
+          .values({
+            id: manifest.id,
+            displayName: manifest.display_name,
+            description: manifest.description ?? '',
+            domain: manifest.domain,
+            publisher: manifest.publisher ?? 'local-platform',
+            currentStatus: 'enabled',
+            createdBy: null
+          })
+          .onConflictDoNothing();
+
+        await this.db
+          .insert(taskPackVersions)
+          .values({
+            id: versionId,
+            taskPackId: manifest.id,
+            version: manifest.version,
+            manifestVersion: manifest.manifest_version,
+            manifestJson: manifest as unknown as Record<string, unknown>,
+            manifestSha256: manifestSha,
+            parametersSchemaJson: manifest.parameters_schema,
+            resultSchemaJson: manifest.result_schema,
+            compatibilityJson: manifest.requirements as unknown as Record<string, unknown>,
+            licenceJson: manifest.licence as unknown as Record<string, unknown>,
+            status: 'enabled',
+            publishedBy: null
+          })
+          .onConflictDoNothing();
+      }
     }
   }
 
@@ -240,11 +275,19 @@ export class TaskPackService {
   }
 
   async listTaskPackVersions(taskPackId: string): Promise<TaskPackVersion[]> {
-    const packRows = await this.db
+    let packRows = await this.db
       .select({ id: taskPacks.id })
       .from(taskPacks)
       .where(eq(taskPacks.id, taskPackId))
       .limit(1);
+    if (!packRows[0]) {
+      await this.syncBuiltInPacks();
+      packRows = await this.db
+        .select({ id: taskPacks.id })
+        .from(taskPacks)
+        .where(eq(taskPacks.id, taskPackId))
+        .limit(1);
+    }
     if (!packRows[0]) {
       throw new AppError(404, 'RESOURCE_NOT_FOUND', `Task Pack '${taskPackId}' not found`);
     }

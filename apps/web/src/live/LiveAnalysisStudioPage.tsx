@@ -2,7 +2,8 @@ import type {
   CalibrationProfile,
   Device,
   LiveFrameHeaderV1Contract,
-  TaskPackSummary
+  TaskPackSummary,
+  TaskPackVersion
 } from '@camera-intel/api-contracts';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -33,6 +34,7 @@ import {
   listCalibrationProfiles,
   listLiveSessionEvents,
   listProjectLiveSessions,
+  listTaskPackVersions,
   listWorkspaceDevices,
   pauseLiveSession,
   promoteLiveSnapshot,
@@ -82,8 +84,30 @@ const LIVE_CANDIDATE_PACKS = new Set([
   'baseline-inspection',
   'particle-inspection',
   'manufacturing-surface-inspection',
+  'microscopy-materials-morphology',
   'sample-color-stats'
 ]);
+
+export function buildMicroscopyLiveParameters(input: {
+  backgroundPolarity: 'auto' | 'bright_on_dark' | 'dark_on_bright';
+  stageMicrometerUmPerPx: string;
+  stageMicrometerVerified: boolean;
+  stageMicrometerUncertaintyPct: string;
+}): Record<string, unknown> {
+  const params: Record<string, unknown> = {
+    background_polarity: input.backgroundPolarity
+  };
+  const scale = Number.parseFloat(input.stageMicrometerUmPerPx);
+  if (Number.isFinite(scale) && scale > 0) {
+    params.stage_micrometer_um_per_px = scale;
+    params.stage_micrometer_verified = input.stageMicrometerVerified;
+    const unc = Number.parseFloat(input.stageMicrometerUncertaintyPct);
+    if (Number.isFinite(unc) && unc >= 2.0) {
+      params.stage_micrometer_uncertainty_pct = unc;
+    }
+  }
+  return params;
+}
 
 function isTaskPackLiveCapable(pack: TaskPackSummary | undefined, fallbackId?: string): boolean {
   const liveBlock = pack?.latest_version?.manifest?.live as
@@ -498,6 +522,14 @@ export function LiveSetupPreflightPage() {
       taskPacks[0]?.id ??
       'particle-inspection'
   );
+  const [packVersions, setPackVersions] = useState<TaskPackVersion[]>([]);
+  const [selectedPackVersion, setSelectedPackVersion] = useState('');
+  const [microPolarity, setMicroPolarity] = useState<'auto' | 'bright_on_dark' | 'dark_on_bright'>(
+    'auto'
+  );
+  const [microUmPerPx, setMicroUmPerPx] = useState('');
+  const [microVerified, setMicroVerified] = useState(false);
+  const [microUncertaintyPct, setMicroUncertaintyPct] = useState('2.5');
   const [sourceLabel, setSourceLabel] = useState('Workstation Browser Camera');
   const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
   const [calibrationId, setCalibrationId] = useState('');
@@ -510,6 +542,33 @@ export function LiveSetupPreflightPage() {
   const workerReady = Boolean(nodeInfo?.capabilities.vision_worker_connected);
   const selectedPack = useMemo(() => taskPacks.find((p) => p.id === packId), [packId, taskPacks]);
   const packCandidate = isTaskPackLiveCapable(selectedPack, packId);
+  const effectiveLivePackVersion =
+    selectedPackVersion || selectedPack?.latest_version?.version || '0.1.0';
+
+  useEffect(() => {
+    let active = true;
+    const fallbackVer = selectedPack?.latest_version?.version ?? '';
+    setSelectedPackVersion(fallbackVer);
+    if (!packId) {
+      setPackVersions([]);
+      return;
+    }
+    void listTaskPackVersions(packId)
+      .then((list) => {
+        if (!active) return;
+        setPackVersions(list);
+        if (list.length > 0 && !list.some((v) => v.version === fallbackVer)) {
+          setSelectedPackVersion(list[0]?.version ?? fallbackVer);
+        }
+      })
+      .catch(() => {
+        if (!active) return;
+        setPackVersions([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [packId, selectedPack?.latest_version?.version]);
 
   useEffect(() => {
     if (!projectId && projects[0]) {
@@ -555,16 +614,26 @@ export function LiveSetupPreflightPage() {
 
       if (targetProjectId) {
         try {
+          const packParams =
+            packId === 'microscopy-materials-morphology'
+              ? buildMicroscopyLiveParameters({
+                  backgroundPolarity: microPolarity,
+                  stageMicrometerUmPerPx: microUmPerPx,
+                  stageMicrometerVerified: microVerified,
+                  stageMicrometerUncertaintyPct: microUncertaintyPct
+                })
+              : undefined;
           const created = await createLiveSession(targetProjectId, {
             task_pack_id: packId,
-            task_pack_version: pack?.latest_version?.version ?? '0.1.0',
+            task_pack_version: effectiveLivePackVersion,
             calibration_profile_id: calProfile?.id ?? null,
             source_label: sourceLabel,
             device_id: selectedDeviceId,
             processing_location: 'local_worker_python',
             config: {
               counting_semantics:
-                countingPolicy === 'flow_counting' ? 'flow_counting' : 'stationary_bench'
+                countingPolicy === 'flow_counting' ? 'flow_counting' : 'stationary_bench',
+              ...(packParams ? { parameters: packParams } : {})
             }
           });
           id = created.id;
@@ -586,7 +655,7 @@ export function LiveSetupPreflightPage() {
         projectId: targetProjectId,
         projectName: project?.name ?? 'Unassigned Workspace Project',
         taskPackId: packId,
-        taskPackVersion: pack?.latest_version?.version ?? '0.1.0',
+        taskPackVersion: effectiveLivePackVersion,
         taskPackName: pack?.display_name ?? packId,
         sourceLabel,
         deviceId: selectedDeviceId,
@@ -673,12 +742,37 @@ export function LiveSetupPreflightPage() {
                     <option value="manufacturing-surface-inspection">
                       Manufacturing Surface Inspection (VisA Benchmark)
                     </option>
+                    <option value="microscopy-materials-morphology">
+                      Microscopy &amp; Materials Lab Morphology (Zenodo Benchmark)
+                    </option>
                     <option value="baseline-inspection">Baseline Classical Inspection</option>
                     <option value="sample-color-stats">Sample Color Statistics</option>
                   </>
                 )}
               </select>
             </label>
+
+            {packVersions.length > 0 && (
+              <label className="cip-field">
+                <span className="cip-field-label">Task Pack Version</span>
+                <select
+                  className="cip-select"
+                  data-testid="live-pack-version-select"
+                  value={effectiveLivePackVersion}
+                  onChange={(e) => setSelectedPackVersion(e.target.value)}
+                >
+                  {packVersions.map((ver) => {
+                    const isLatest = ver.version === selectedPack?.latest_version?.version;
+                    return (
+                      <option key={ver.id} value={ver.version}>
+                        v{ver.version}
+                        {isLatest ? ' (latest)' : ' (rollback)'}
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+            )}
 
             <label className="cip-field">
               <span className="cip-field-label">Camera Source</span>
@@ -791,6 +885,7 @@ export function LiveSetupPreflightPage() {
                 execute continuous live streaming. Select{' '}
                 <code className="cip-inline-code">particle-inspection</code>,{' '}
                 <code className="cip-inline-code">manufacturing-surface-inspection</code>,{' '}
+                <code className="cip-inline-code">microscopy-materials-morphology</code>,{' '}
                 <code className="cip-inline-code">baseline-inspection</code>, or{' '}
                 <code className="cip-inline-code">sample-color-stats</code>, or use Batch Analysis.
               </InfoBanner>
@@ -806,6 +901,85 @@ export function LiveSetupPreflightPage() {
                 <code className="cip-inline-code">CAPTURE_QUALITY_FAIL_NOT_PRODUCT_DEFECT</code> so
                 flagged candidates require human review before acceptance.
               </InfoBanner>
+            )}
+            {packId === 'microscopy-materials-morphology' && (
+              <>
+                <InfoBanner
+                  tone="info"
+                  title="Benchmark-Stage Non-Clinical Microscopy Morphology (Not Lab Qualified)"
+                >
+                  <code className="cip-inline-code">microscopy-materials-morphology</code> is
+                  benchmarked on Zenodo SEM (<code className="cip-inline-code">CC BY 4.0</code>) and
+                  Optical MAHLI micrographs. Strictly non-clinical materials morphology; metric{' '}
+                  <code className="cip-inline-code">calibrated_um</code> output requires{' '}
+                  <code className="cip-inline-code">stage_micrometer_verified: true</code>.
+                </InfoBanner>
+                <div
+                  className="cip-grid-2"
+                  style={{ gap: 12 }}
+                  data-testid="live-microscopy-controls"
+                >
+                  <label className="cip-field">
+                    <span className="cip-field-label">Background Polarity</span>
+                    <select
+                      className="cip-select"
+                      data-testid="live-microscopy-polarity"
+                      value={microPolarity}
+                      onChange={(e) =>
+                        setMicroPolarity(
+                          e.target.value as 'auto' | 'bright_on_dark' | 'dark_on_bright'
+                        )
+                      }
+                    >
+                      <option value="auto">Auto (border-luminance heuristic)</option>
+                      <option value="bright_on_dark">Bright on Dark (SEM / Darkfield)</option>
+                      <option value="dark_on_bright">Dark on Bright (Brightfield)</option>
+                    </select>
+                  </label>
+                  <label className="cip-field">
+                    <span className="cip-field-label">Stage Micrometer Scale (um/px)</span>
+                    <input
+                      className="cip-input"
+                      data-testid="live-microscopy-scale"
+                      type="number"
+                      min="0.0001"
+                      max="1000"
+                      step="any"
+                      placeholder="Optional (pixel-only if blank)"
+                      value={microUmPerPx}
+                      onChange={(e) => setMicroUmPerPx(e.target.value)}
+                    />
+                  </label>
+                  <label className="cip-field">
+                    <span className="cip-field-label">Uncertainty Floor (%)</span>
+                    <input
+                      className="cip-input"
+                      data-testid="live-microscopy-uncertainty"
+                      type="number"
+                      min="2"
+                      max="50"
+                      step="0.5"
+                      value={microUncertaintyPct}
+                      onChange={(e) => setMicroUncertaintyPct(e.target.value)}
+                    />
+                  </label>
+                  <label
+                    className="cip-field"
+                    style={{ display: 'flex', alignItems: 'center', gap: 8, paddingTop: 22 }}
+                  >
+                    <input
+                      type="checkbox"
+                      data-testid="live-microscopy-verified"
+                      checked={microVerified}
+                      onChange={(e) => setMicroVerified(e.target.checked)}
+                    />
+                    <span className="small">
+                      Stage micrometer verified in exact focal plane (unlocks{' '}
+                      <code className="cip-inline-code">calibrated_um</code>)
+                    </span>
+                  </label>
+                </div>
+              </>
             )}
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
               <Button
@@ -2097,6 +2271,104 @@ export function LiveWorkspacePage() {
                 <strong className="mono">{metrics.uniqueSessionCount}</strong>
               </div>
             </div>
+
+            {(typeof metrics.anomalyScore === 'number' ||
+              typeof metrics.glareSuppressedFraction === 'number' ||
+              typeof metrics.scoringMode === 'string' ||
+              typeof metrics.morphologyFeatureCount === 'number' ||
+              typeof metrics.segmentationMode === 'string' ||
+              metrics.captureQualityVerdict) && (
+              <>
+                <div className="cip-hairline" style={{ margin: '12px 0' }} />
+                <div className="stack" style={{ gap: 6, fontSize: 12 }}>
+                  {typeof metrics.anomalyScore === 'number' && (
+                    <div className="cip-pack-readiness-row">
+                      <span>Surface Anomaly Score</span>
+                      <strong className="mono">{metrics.anomalyScore.toFixed(3)}</strong>
+                    </div>
+                  )}
+                  {typeof metrics.glareSuppressedFraction === 'number' && (
+                    <div className="cip-pack-readiness-row">
+                      <span>Glare Suppressed</span>
+                      <strong className="mono">
+                        {(metrics.glareSuppressedFraction * 100).toFixed(1)}%
+                      </strong>
+                    </div>
+                  )}
+                  {typeof metrics.scoringMode === 'string' && (
+                    <div className="cip-pack-readiness-row">
+                      <span>Scoring Mode</span>
+                      <strong className="mono">{metrics.scoringMode}</strong>
+                    </div>
+                  )}
+                  {typeof metrics.morphologyFeatureCount === 'number' && (
+                    <div className="cip-pack-readiness-row">
+                      <span>Morphology Features</span>
+                      <strong className="mono">{metrics.morphologyFeatureCount}</strong>
+                    </div>
+                  )}
+                  {typeof metrics.morphologyD50Px === 'number' && (
+                    <div className="cip-pack-readiness-row">
+                      <span>Median Eq. Diameter (D50)</span>
+                      <strong className="mono">
+                        {typeof metrics.morphologyD50Um === 'number'
+                          ? `${metrics.morphologyD50Um.toFixed(2)} um`
+                          : `${metrics.morphologyD50Px.toFixed(1)} px`}
+                      </strong>
+                    </div>
+                  )}
+                  {typeof metrics.morphologyMeanCircularity === 'number' && (
+                    <div className="cip-pack-readiness-row">
+                      <span>Mean Circularity</span>
+                      <strong className="mono">
+                        {metrics.morphologyMeanCircularity.toFixed(3)}
+                      </strong>
+                    </div>
+                  )}
+                  {typeof metrics.segmentationMode === 'string' && (
+                    <div className="cip-pack-readiness-row">
+                      <span>Segmentation Mode</span>
+                      <strong className="mono">{metrics.segmentationMode}</strong>
+                    </div>
+                  )}
+                  {typeof metrics.polarityUsed === 'string' && (
+                    <div className="cip-pack-readiness-row">
+                      <span>Polarity Used</span>
+                      <strong className="mono">{metrics.polarityUsed}</strong>
+                    </div>
+                  )}
+                  {metrics.captureQualityVerdict && (
+                    <div className="cip-pack-readiness-row">
+                      <span>Capture Quality Verdict</span>
+                      <StatusPill
+                        tone={metrics.captureQualityVerdict === 'pass' ? 'success' : 'warning'}
+                      >
+                        {metrics.captureQualityVerdict}
+                      </StatusPill>
+                    </div>
+                  )}
+                  {metrics.benchmarkStatus ===
+                    'tier1_public_visa_benchmark_not_factory_qualified' && (
+                    <div className="cip-pack-readiness-row">
+                      <span>Benchmark Scope</span>
+                      <StatusPill tone="warning">
+                        VisA benchmark ·{' '}
+                        {metrics.humanReviewRequired ? 'Human review required' : 'Not qualified'}
+                      </StatusPill>
+                    </div>
+                  )}
+                  {metrics.benchmarkStatus ===
+                    'tier1_public_zenodo_benchmark_not_lab_qualified' && (
+                    <div className="cip-pack-readiness-row">
+                      <span>Benchmark Scope</span>
+                      <StatusPill tone="info">
+                        Zenodo non-clinical benchmark · Not lab qualified
+                      </StatusPill>
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
 
             <div className="cip-hairline" style={{ margin: '12px 0' }} />
 

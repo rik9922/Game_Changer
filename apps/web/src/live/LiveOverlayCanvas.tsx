@@ -49,6 +49,8 @@ export function LiveOverlayCanvas({
           <StatusPill tone="success">
             Calibrated Planar mm (±{metrics.uncertaintyMm ?? 0.08} mm)
           </StatusPill>
+        ) : metrics.coordinateSpace === 'calibrated_um' ? (
+          <StatusPill tone="success">Calibrated Stage Micrometer (um)</StatusPill>
         ) : (
           <StatusPill tone="neutral">Pixel Geometry (px · Uncalibrated)</StatusPill>
         )}

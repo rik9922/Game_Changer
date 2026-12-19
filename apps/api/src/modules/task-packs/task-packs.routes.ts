@@ -1,28 +1,40 @@
 import {
   ErrorEnvelopeSchema,
+  FrameSuitabilityAdviseRequestSchema,
+  FrameSuitabilityAdvisoryResponseSchema,
   ModelArtifactListResponseSchema,
   ModelArtifactSchema,
   RegisterModelArtifactRequestSchema,
   RegisterTaskPackRequestSchema,
   TaskPackListResponseSchema,
   TaskPackSummarySchema,
+  TaskPackVersionCompareRequestSchema,
+  TaskPackVersionCompareResponseSchema,
   TaskPackVersionListResponseSchema,
   TaskPackVersionSchema,
   UpdateTaskPackStatusRequestSchema
 } from '@camera-intel/api-contracts';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import { Type } from '@sinclair/typebox';
+import { and, eq } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { AppError } from '../../common/errors.js';
 import type { AppDb } from '../../db/client.js';
+import { mediaAssets, projects } from '../../db/schema.js';
+import type { MediaStorageAdapter } from '../../storage/media-storage.js';
 import { getAuthContext } from '../auth/auth.plugin.js';
 import { canManageMembers } from '../workspaces/workspaces.policy.js';
 import { requireWorkspaceMembership } from '../workspaces/workspaces.routes.js';
+import {
+  runFrameSuitabilityAdvisory,
+  runTaskPackVersionComparison
+} from './frame-advisor.runner.js';
 import type { TaskPackService } from './task-packs.service.js';
 
 export interface TaskPackRoutesOptions {
   db: AppDb;
   taskPackService: TaskPackService;
+  mediaStorage?: MediaStorageAdapter;
   requireAuth: (request: FastifyRequest) => Promise<void>;
 }
 
@@ -269,6 +281,128 @@ export const taskPackRoutes: FastifyPluginAsync<TaskPackRoutesOptions> = async (
         body: request.body
       });
       return reply.code(201).send(created);
+    }
+  );
+
+  async function loadVerifiedProjectAsset(projectId: string, assetId: string, userId: string) {
+    if (!opts.mediaStorage) {
+      throw new AppError(503, 'STORAGE_UNAVAILABLE', 'Media storage adapter unavailable');
+    }
+    const [project] = await opts.db
+      .select()
+      .from(projects)
+      .where(eq(projects.id, projectId))
+      .limit(1);
+    if (!project) {
+      throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Project not found');
+    }
+    await requireWorkspaceMembership(opts.db, project.workspaceId, userId);
+
+    const [asset] = await opts.db
+      .select()
+      .from(mediaAssets)
+      .where(
+        and(
+          eq(mediaAssets.id, assetId),
+          eq(mediaAssets.projectId, project.id),
+          eq(mediaAssets.workspaceId, project.workspaceId)
+        )
+      )
+      .limit(1);
+    if (!asset || asset.state !== 'ready') {
+      throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Media asset not found in project');
+    }
+    if (!asset.mimeType.startsWith('image/')) {
+      throw new AppError(
+        422,
+        'UNSUPPORTED_INPUT_MIME',
+        'Frame suitability and version comparison support image/* assets only'
+      );
+    }
+    const exists = await opts.mediaStorage.exists(asset.storageKey);
+    if (!exists) {
+      throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Media asset file missing on storage');
+    }
+    const imageBytes = await opts.mediaStorage.read(asset.storageKey);
+    return { asset, imageBytes };
+  }
+
+  app.post(
+    '/api/v1/projects/:projectId/task-packs/advise',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        params: Type.Object({ projectId: Type.String({ minLength: 1 }) }),
+        body: FrameSuitabilityAdviseRequestSchema,
+        response: {
+          200: FrameSuitabilityAdvisoryResponseSchema,
+          401: ErrorEnvelopeSchema,
+          403: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema,
+          422: ErrorEnvelopeSchema,
+          500: ErrorEnvelopeSchema,
+          503: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { imageBytes } = await loadVerifiedProjectAsset(
+        request.params.projectId,
+        request.body.asset_id,
+        auth.user.id
+      );
+      return runFrameSuitabilityAdvisory({
+        imageBytes,
+        ...(request.body.task_pack_id ? { taskPackId: request.body.task_pack_id } : {})
+      });
+    }
+  );
+
+  app.post(
+    '/api/v1/projects/:projectId/task-packs/compare-versions',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        params: Type.Object({ projectId: Type.String({ minLength: 1 }) }),
+        body: TaskPackVersionCompareRequestSchema,
+        response: {
+          200: TaskPackVersionCompareResponseSchema,
+          401: ErrorEnvelopeSchema,
+          403: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema,
+          422: ErrorEnvelopeSchema,
+          500: ErrorEnvelopeSchema,
+          503: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      const { asset, imageBytes } = await loadVerifiedProjectAsset(
+        request.params.projectId,
+        request.body.asset_id,
+        auth.user.id
+      );
+      const versions = await opts.taskPackService.listTaskPackVersions(request.body.task_pack_id);
+      const hasA = versions.some((v) => v.version === request.body.version_a);
+      const hasB = versions.some((v) => v.version === request.body.version_b);
+      if (!hasA || !hasB) {
+        throw new AppError(
+          404,
+          'TASK_PACK_VERSION_NOT_FOUND',
+          'Requested Task Pack version(s) not found in registry'
+        );
+      }
+      return runTaskPackVersionComparison({
+        assetId: asset.id,
+        mimeType: asset.mimeType,
+        imageBytes,
+        taskPackId: request.body.task_pack_id,
+        versionA: request.body.version_a,
+        versionB: request.body.version_b,
+        ...(request.body.parameters ? { parameters: request.body.parameters } : {})
+      });
     }
   );
 };

@@ -8,7 +8,7 @@ Evaluates four progressive methods on the verified extracted VisA categories
 - M4: Compact U-Net Supervised Anomaly Segmenter ONNX (`training_det_seg`, disjoint train split)
 
 Also measures:
-- Normal-only FPR threshold sweep (`val_f1_optimal`, `val_normal_q95`, `val_normal_q99`, `FPR@95%TPR`)
+- Normal-only FPR sweep (`val_f1_optimal`, `val_normal_q95`, `val_normal_q99`, `FPR@95%TPR`)
 - Pixel localization AUROC / AUPRC / Dice / IoU using strictly `(gt_mask > 0)` binarization
 - Capture-quality separation (`CAPTURE_QUALITY_FAIL_NOT_PRODUCT_DEFECT` on blur & dark captures)
 - Live (`LiveInferenceEngine`) vs Batch (`OpenCvSurfaceAnomalyAdapter`) parity

@@ -118,11 +118,35 @@ export function extractResultOverlayBoxes(
         tone: 'foreign'
       });
     }
+
+    const morphFeatures = Array.isArray(itemRec.features) ? itemRec.features : [];
+    for (const feat of morphFeatures) {
+      if (!feat || typeof feat !== 'object') continue;
+      const f = feat as Record<string, unknown>;
+      const bbox = parseBox(f.bbox_px ?? f.bbox);
+      if (!bbox) continue;
+      const featLabel = typeof f.label === 'string' ? f.label : 'morphology_feature';
+      const featId = typeof f.feature_id === 'string' ? f.feature_id : `morph_${boxes.length + 1}`;
+      const diamSuffix =
+        typeof f.equivalent_diameter_um === 'number'
+          ? ` (${f.equivalent_diameter_um.toFixed(1)}um)`
+          : typeof f.equivalent_diameter_px === 'number'
+            ? ` (${Math.round(f.equivalent_diameter_px)}px)`
+            : '';
+      boxes.push({
+        id: featId,
+        bbox,
+        centroid: parsePoint(f.centroid_px ?? f.centroid),
+        label: `${featId} · ${featLabel}${diamSuffix}`,
+        tone: 'particle'
+      });
+    }
   }
 
   const candidateArrays: Array<{ items: unknown; tone: CanvasOverlayBox['tone'] }> = [
     { items: resultPayload.detections, tone: 'particle' },
     { items: resultPayload.particles, tone: 'particle' },
+    { items: resultPayload.features, tone: 'particle' },
     { items: resultPayload.regions, tone: 'region' },
     { items: resultPayload.foreign_objects, tone: 'foreign' },
     { items: resultPayload.defect_candidates, tone: 'foreign' }

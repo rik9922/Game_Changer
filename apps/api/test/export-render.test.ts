@@ -241,4 +241,142 @@ describe('P12 provenance redaction and export renderer unit tests', () => {
       Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
     );
   });
+
+  it('renders manufacturing-surface-inspection@0.2.0 and microscopy-materials-morphology@0.1.0 across CSV, HTML, PDF, and Overlay PNG', async () => {
+    const { extractResultOverlayBoxes } = await import(
+      '../src/modules/reviews/export-overlay-png.js'
+    );
+
+    const mfgManifest = makeSampleManifest(false);
+    mfgManifest.job.task_pack_id = 'manufacturing-surface-inspection';
+    mfgManifest.job.task_pack_version = '0.2.0';
+    const mfgPayload: Record<string, unknown> = {
+      coordinate_space: 'pixel',
+      defect_candidate_count: 2,
+      capture_quality_verdict: 'pass',
+      benchmark_status: 'tier1_public_visa_benchmark_not_factory_qualified',
+      human_review_required: true,
+      defect_candidates: [{ candidate_id: 'sfc_1', label: 'surface_anomaly_candidate' }],
+      items: [
+        {
+          asset_id: 'ast_1',
+          defect_candidates: [
+            {
+              candidate_id: 'sfc_1',
+              label: 'surface_anomaly_candidate',
+              bbox_px: { x: 10, y: 12, width: 32, height: 24 },
+              centroid_px: { x: 26, y: 24 },
+              peak_score: 6.75
+            }
+          ]
+        }
+      ]
+    };
+
+    const mfgCommon = {
+      manifest: mfgManifest,
+      resultPayload: mfgPayload,
+      resultQuality: { flags: [] },
+      resultLimitations: ['Not factory qualified'],
+      annotations: [],
+      corrections: [],
+      reviews: [],
+      measurements: [],
+      includeAnnotations: true,
+      includeCorrections: true,
+      includeReviews: true
+    };
+
+    const mfgCsv = renderExportDocument({ format: 'csv', ...mfgCommon }).buffer.toString('utf8');
+    expect(mfgCsv).toContain('result_metric,res_test_1,pass,defect_candidate_count,2,candidates');
+    expect(mfgCsv).toContain('human_review_required=true');
+
+    const mfgHtml = renderExportDocument({ format: 'html', ...mfgCommon }).buffer.toString('utf8');
+    expect(mfgHtml).toContain('Manufacturing Surface Candidates:');
+    expect(mfgHtml).toContain('tier1_public_visa_benchmark_not_factory_qualified');
+
+    const mfgPdf = renderExportDocument({ format: 'pdf', ...mfgCommon }).buffer.toString('latin1');
+    expect(mfgPdf).toContain('defect_candidates_count');
+
+    const mfgBoxes = extractResultOverlayBoxes(mfgPayload, [], false);
+    expect(mfgBoxes).toHaveLength(1);
+    expect(mfgBoxes[0]).toMatchObject({
+      id: 'sfc_1',
+      tone: 'foreign',
+      label: 'sfc_1 (surface_anomaly_candidate (6.75))'
+    });
+
+    const microManifest = makeSampleManifest(false);
+    microManifest.job.task_pack_id = 'microscopy-materials-morphology';
+    microManifest.job.task_pack_version = '0.1.0';
+    const microPayload: Record<string, unknown> = {
+      coordinate_space: 'calibrated_um',
+      feature_count: 8,
+      benchmark_status: 'tier1_public_zenodo_benchmark_not_lab_qualified',
+      morphology_summary: {
+        d10_um: 14.2,
+        d50_um: 21.4,
+        d90_um: 28.9,
+        mean_circularity: 0.91,
+        mean_solidity: 0.98
+      },
+      features: [{ feature_id: 'morph_1', label: 'morphology_feature' }],
+      items: [
+        {
+          asset_id: 'ast_1',
+          features: [
+            {
+              feature_id: 'morph_1',
+              label: 'morphology_feature',
+              bbox_px: { x: 40, y: 50, width: 28, height: 26 },
+              centroid_px: { x: 54, y: 63 },
+              equivalent_diameter_um: 21.4
+            }
+          ]
+        }
+      ]
+    };
+
+    const microCommon = {
+      ...mfgCommon,
+      manifest: microManifest,
+      resultPayload: microPayload
+    };
+
+    const microCsv = renderExportDocument({ format: 'csv', ...microCommon }).buffer.toString(
+      'utf8'
+    );
+    expect(microCsv).toContain(
+      'result_metric,res_test_1,calibrated_um,morphology_summary,8,features,d50_um=21.4'
+    );
+    expect(microCsv).toContain('circularity=0.91;solidity=0.98');
+
+    const microHtml = renderExportDocument({ format: 'html', ...microCommon }).buffer.toString(
+      'utf8'
+    );
+    expect(microHtml).toContain('Microscopy Features:');
+    expect(microHtml).toContain('14.2 / 21.4 / 28.9 um');
+    expect(microHtml).toContain('tier1_public_zenodo_benchmark_not_lab_qualified');
+
+    const microPdf = renderExportDocument({ format: 'pdf', ...microCommon }).buffer.toString(
+      'latin1'
+    );
+    expect(microPdf).toContain('features_count');
+
+    const microBoxes = extractResultOverlayBoxes(microPayload, [], false);
+    expect(microBoxes).toHaveLength(1);
+    expect(microBoxes[0]).toMatchObject({
+      id: 'morph_1',
+      tone: 'particle',
+      label: 'morph_1 (morphology_feature (21.4um))'
+    });
+    const microOverlayPng = await renderExportDocumentAsync({
+      format: 'overlay_png',
+      ...microCommon
+    });
+    expect(microOverlayPng.mimeType).toBe('image/png');
+    expect(microOverlayPng.buffer.subarray(0, 8)).toEqual(
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    );
+  });
 });

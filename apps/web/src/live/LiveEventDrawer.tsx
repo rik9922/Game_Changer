@@ -43,7 +43,13 @@ export function LiveEventDrawer({
             <StatusPill tone="violet">UI HARNESS TEST · NOT WORKER INFERENCE</StatusPill>
           )}
           {event.coordinateSpace && (
-            <StatusPill tone={event.coordinateSpace === 'planar_mm' ? 'success' : 'neutral'}>
+            <StatusPill
+              tone={
+                event.coordinateSpace === 'planar_mm' || event.coordinateSpace === 'calibrated_um'
+                  ? 'success'
+                  : 'neutral'
+              }
+            >
               Basis: {event.coordinateSpace}
             </StatusPill>
           )}

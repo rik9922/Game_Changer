@@ -7,6 +7,7 @@ export interface PublicTaskPackParam {
 export interface PublicTaskPackSpec {
   id: string;
   version: string;
+  availableVersions?: string[];
   displayName: string;
   domain: string;
   adapter: string;
@@ -62,7 +63,8 @@ export const PUBLIC_TASK_PACKS: PublicTaskPackSpec[] = [
   {
     id: 'manufacturing-surface-inspection',
     version: '0.1.0',
-    displayName: 'Manufacturing Surface Inspection (VisA Benchmark Baseline)',
+    availableVersions: ['0.1.0', '0.2.0'],
+    displayName: 'Manufacturing Surface Inspection (VisA Benchmark)',
     domain: 'manufacturing',
     adapter: 'opencv_surface_anomaly',
     description:
@@ -87,19 +89,75 @@ export const PUBLIC_TASK_PACKS: PublicTaskPackSpec[] = [
     ],
     limitations: [
       'Benchmark-stage on Amazon VisA (CC BY 4.0 capsules & candle); NOT factory-qualified for production lines.',
+      'Available versions: v0.1.0 (Lab/texture baseline rollback) and v0.2.0 (specular glare suppression + 16x16 normal patch coreset).',
       'High anomaly scores require human review; capture-quality failures trigger abstention separately.',
       'Measurements remain in pixel units unless a valid co-planar calibration profile is supplied.'
     ],
     parameters: [
-      { name: 'anomaly_threshold', type: 'number', constraints: '1.0 .. 15.0' },
-      { name: 'abstain_margin', type: 'number', constraints: '0.0 .. 2.0' },
-      { name: 'min_region_area_px', type: 'integer', constraints: '4 .. 50000 px' },
+      { name: 'anomaly_threshold', type: 'number', constraints: '1.0 .. 25.0' },
+      { name: 'pixel_z_threshold', type: 'number', constraints: '1.0 .. 20.0' },
+      { name: 'abstain_margin', type: 'number', constraints: '0.0 .. 0.5' },
+      { name: 'min_region_area_px', type: 'integer', constraints: '4 .. 100000 px' },
       { name: 'min_sharpness_variance', type: 'number', constraints: '5 .. 500' },
-      { name: 'max_glare_fraction', type: 'number', constraints: '0.01 .. 0.60' },
+      { name: 'max_glare_fraction', type: 'number', constraints: '0.01 .. 0.80' },
       {
         name: 'surface_category',
         type: 'string',
         constraints: 'general_bench_surface | capsules | candle'
+      }
+    ]
+  },
+  {
+    id: 'microscopy-materials-morphology',
+    version: '0.1.0',
+    availableVersions: ['0.1.0', '0.2.0'],
+    displayName: 'Microscopy & Materials Lab Morphology (Zenodo Benchmark Stage)',
+    domain: 'materials',
+    adapter: 'opencv_microscopy_morphology',
+    description:
+      'Local-first non-clinical SEM and optical brightfield/darkfield morphology analysis for lab specimens and mineral/granular materials. Computes watershed separation, D10/D50/D90 size distributions, circularity, and solidity with strict stage-micrometer gating.',
+    coverImage: '/assets/task-packs/particle-inspection.png',
+    liveReadiness: 'Live Supported',
+    licence: 'MIT',
+    thirdPartyNotices: [
+      'OpenCV (Apache-2.0)',
+      'SciPy (BSD-3-Clause)',
+      'NumPy (BSD-3-Clause)',
+      'Zenodo SEM Particle Micrographs 10.5281/zenodo.23498332 (CC BY 4.0)',
+      'Zenodo Optical MAHLI Grains 10.5281/zenodo.12572878 (CC BY 4.0)'
+    ],
+    calibrationRequirement:
+      'Optional verified stage micrometer for calibrated_um (defaults to pixel)',
+    intendedUse: [
+      'Classical morphological segmentation and 2D size/shape statistics on non-clinical SEM and optical micrographs',
+      'Extracting equivalent diameter D10/D50/D90, circularity, solidity, and aspect ratio in pixel or verified micrometer units'
+    ],
+    nonGoals: [
+      'Clinical pathology, blood smears, tissue diagnosis, or medical decision making',
+      'Chemical or mineral composition identification from grayscale or RGB microscopy imagery',
+      'Reporting calibrated_um dimensions without stage_micrometer_verified=true'
+    ],
+    limitations: [
+      'Benchmark-stage on Zenodo SEM (10.5281/zenodo.23498332) and Optical MAHLI (10.5281/zenodo.12572878); NOT qualified for lab production metrology.',
+      'Available versions: v0.2.0 (shading-resistant illumination flattening & hole filling) and v0.1.0 (rollback for ultra-dense touching spheres).',
+      'Strictly non-clinical materials morphology only.',
+      'Measurements stay in pixel coordinates unless stage_micrometer_verified=true or verified planar calibration is supplied.'
+    ],
+    parameters: [
+      {
+        name: 'background_polarity',
+        type: 'string',
+        constraints: 'auto | bright_on_dark | dark_on_bright'
+      },
+      { name: 'use_clahe', type: 'boolean', constraints: 'default true' },
+      { name: 'split_touching', type: 'boolean', constraints: 'default true' },
+      { name: 'min_feature_area_px', type: 'integer', constraints: '4 .. 50000 px' },
+      { name: 'watershed_peak_ratio', type: 'number', constraints: '0.10 .. 0.95' },
+      { name: 'stage_micrometer_um_per_px', type: 'number', constraints: '> 0 um/px' },
+      {
+        name: 'stage_micrometer_verified',
+        type: 'boolean',
+        constraints: 'must be true for calibrated_um'
       }
     ]
   },
@@ -230,6 +288,7 @@ export const PUBLIC_INDUSTRIES: PublicIndustrySpec[] = [
       'Automated defect classification requires domain-labeled datasets and explicit owner model approval.'
     ],
     recommendedPackIds: [
+      'microscopy-materials-morphology',
       'manufacturing-surface-inspection',
       'particle-inspection',
       'baseline-inspection',
@@ -275,7 +334,12 @@ export const PUBLIC_INDUSTRIES: PublicIndustrySpec[] = [
     limitations: [
       'Built-in classical packs are 2D surface baselines and not validated replacements for specialized metrology equipment without domain qualification.'
     ],
-    recommendedPackIds: ['baseline-inspection', 'calibration-check', 'sample-color-stats']
+    recommendedPackIds: [
+      'microscopy-materials-morphology',
+      'baseline-inspection',
+      'calibration-check',
+      'sample-color-stats'
+    ]
   },
   {
     slug: 'civil',

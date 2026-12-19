@@ -24,6 +24,7 @@ REQUIRED_TEMPLATES = (
     "physical_capture_manifest.template.json",
     "particle_ground_truth.template.csv",
     "manufacturing_defect_ground_truth.template.csv",
+    "microscopy_morphology_ground_truth.template.csv",
     "calibration_reference_measurements.template.csv",
 )
 
@@ -342,6 +343,63 @@ def evaluate_manufacturing_physical_gt(
     }
 
 
+def evaluate_microscopy_physical_gt(
+    gt_rows: list[dict[str, Any]],
+    pred_by_specimen: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    """Compare independent microscopy morphology GT against predicted counts & D50."""
+    if not gt_rows:
+        return {"evaluated_specimens": 0}
+
+    count_abs_errs: list[float] = []
+    d50_abs_errs_um: list[float] = []
+    circ_abs_errs: list[float] = []
+    abstained_count = 0
+    calibrated_count = 0
+
+    for idx, row in enumerate(gt_rows):
+        _check_gt_row_independent(row, idx)
+        spec_id = str(row["specimen_id"]).strip()
+        pred = pred_by_specimen.get(spec_id, {})
+        if pred.get("abstained") is True:
+            abstained_count += 1
+            continue
+
+        gt_count = int(float(row["adjudicated_feature_count"]))
+        pred_count = int(pred.get("feature_count", 0))
+        count_abs_errs.append(abs(float(pred_count - gt_count)))
+
+        ms = pred.get("morphology_summary")
+        if isinstance(ms, dict):
+            ref_d50 = str(row.get("reference_d50_um", "")).strip()
+            pred_d50 = ms.get("d50_um")
+            if pred.get("coordinate_space") == "calibrated_um" and isinstance(
+                pred_d50, (int, float)
+            ):
+                calibrated_count += 1
+                if ref_d50:
+                    d50_abs_errs_um.append(abs(float(pred_d50) - float(ref_d50)))
+            ref_circ = str(row.get("reference_mean_circularity", "")).strip()
+            pred_circ = ms.get("mean_circularity")
+            if ref_circ and isinstance(pred_circ, (int, float)):
+                circ_abs_errs.append(abs(float(pred_circ) - float(ref_circ)))
+
+    return {
+        "evaluated_specimens": len(gt_rows),
+        "abstained_count": abstained_count,
+        "calibrated_um_specimens": calibrated_count,
+        "feature_count_mae": (
+            round(sum(count_abs_errs) / len(count_abs_errs), 4) if count_abs_errs else None
+        ),
+        "d50_um_mae": (
+            round(sum(d50_abs_errs_um) / len(d50_abs_errs_um), 4) if d50_abs_errs_um else None
+        ),
+        "circularity_mae": (
+            round(sum(circ_abs_errs) / len(circ_abs_errs), 4) if circ_abs_errs else None
+        ),
+    }
+
+
 def evaluate_calibration_reference_gt(cal_rows: list[dict[str, Any]]) -> dict[str, Any]:
     """Summarize physical check-object calibration accuracy & uncertainty coverage."""
     if not cal_rows:
@@ -407,8 +465,20 @@ def _compute_repeat_stability(
                 med = sorted(counts)[len(counts) // 2]
                 if spread <= max(1, round(0.05 * max(1, med))):
                     consistent += 1
+        elif pack_id == "microscopy-materials-morphology":
+            counts = [
+                int(r.get("feature_count", 0)) for r in reps if r.get("abstained") is not True
+            ]
+            if len(counts) >= 2:
+                spread = max(counts) - min(counts)
+                max_count_spread = max(max_count_spread, spread)
+                med = sorted(counts)[len(counts) // 2]
+                if spread <= max(1, round(0.05 * max(1, med))):
+                    consistent += 1
         else:
-            labels = {bool(r.get("is_anomalous", False)) for r in reps if r.get("abstained") is not True}
+            labels = {
+                bool(r.get("is_anomalous", False)) for r in reps if r.get("abstained") is not True
+            }
             if len(labels) > 1:
                 label_flips += 1
             elif len(labels) == 1:
@@ -432,6 +502,15 @@ def run_bundle_evaluation(bundle_dir: Path, *, allow_dry_run: bool = False) -> d
         cal_cfg = validated["calibration_profile"]
         if cal_cfg.get("calibration_profile_id") and cal_cfg.get("pixels_per_mm"):
             params["calibration"] = cal_cfg
+        if "stage_micrometer_um_per_px" in cal_cfg:
+            params["stage_micrometer_um_per_px"] = cal_cfg["stage_micrometer_um_per_px"]
+            params["stage_micrometer_verified"] = bool(
+                cal_cfg.get("stage_micrometer_verified") is True
+            )
+            if "stage_micrometer_uncertainty_pct" in cal_cfg:
+                params["stage_micrometer_uncertainty_pct"] = cal_cfg[
+                    "stage_micrometer_uncertainty_pct"
+                ]
 
     repeats_by_specimen: dict[str, list[dict[str, Any]]] = {}
     for spec in validated["specimens"]:
@@ -473,6 +552,7 @@ def run_bundle_evaluation(bundle_dir: Path, *, allow_dry_run: bool = False) -> d
 
     particle_rows = _read_csv_rows(bundle_dir / "particle_ground_truth.csv")
     mfg_rows = _read_csv_rows(bundle_dir / "manufacturing_defect_ground_truth.csv")
+    micro_rows = _read_csv_rows(bundle_dir / "microscopy_morphology_ground_truth.csv")
     cal_rows = _read_csv_rows(bundle_dir / "calibration_reference_measurements.csv")
 
     return {
@@ -486,6 +566,7 @@ def run_bundle_evaluation(bundle_dir: Path, *, allow_dry_run: bool = False) -> d
         "repeat_stability": _compute_repeat_stability(repeats_by_specimen, pack_id),
         "particle_eval": evaluate_particle_physical_gt(particle_rows, pred_by_specimen),
         "manufacturing_eval": evaluate_manufacturing_physical_gt(mfg_rows, pred_by_specimen),
+        "microscopy_eval": evaluate_microscopy_physical_gt(micro_rows, pred_by_specimen),
         "calibration_eval": evaluate_calibration_reference_gt(cal_rows),
     }
 
@@ -520,6 +601,9 @@ def evaluate_p63_readiness(
         ).is_file(),
         "task_pack_manufacturing_present": (
             repo_root / "task-packs" / "manufacturing-surface-inspection" / "pack.json"
+        ).is_file(),
+        "task_pack_microscopy_present": (
+            repo_root / "task-packs" / "microscopy-materials-morphology" / "pack.json"
         ).is_file(),
         "calibration_module_present": (
             repo_root / "services" / "vision_worker" / "calibration.py"

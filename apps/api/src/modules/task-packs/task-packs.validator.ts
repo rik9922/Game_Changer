@@ -9,6 +9,9 @@ export const APPROVED_ADAPTERS = new Set([
   'sample_color_histogram',
   'opencv_particle_watershed',
   'opencv_surface_anomaly',
+  'opencv_surface_coreset_v2',
+  'opencv_microscopy_morphology',
+  'opencv_microscopy_morphology_v2',
   'declarative_pipeline'
 ]);
 

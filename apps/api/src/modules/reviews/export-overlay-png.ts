@@ -77,6 +77,66 @@ export function extractResultOverlayBoxes(
         tone
       });
     }
+
+    const defectCandidates = Array.isArray(itemRec.defect_candidates)
+      ? itemRec.defect_candidates
+      : [];
+    for (const cand of defectCandidates) {
+      if (!cand || typeof cand !== 'object') continue;
+      const c = cand as Record<string, unknown>;
+      const bbox = c.bbox_px as Record<string, unknown> | undefined;
+      if (!bbox || typeof bbox.x !== 'number' || typeof bbox.y !== 'number') continue;
+      const centroid = c.centroid_px as Record<string, unknown> | undefined;
+      const candLabel = typeof c.label === 'string' ? c.label : 'surface_anomaly_candidate';
+      const candId =
+        typeof c.candidate_id === 'string' ? c.candidate_id : `sfc_${boxes.length + 1}`;
+      const scoreSuffix = typeof c.peak_score === 'number' ? ` (${c.peak_score.toFixed(2)})` : '';
+      boxes.push({
+        id: candId,
+        bbox: {
+          x: Number(bbox.x),
+          y: Number(bbox.y),
+          width: Number(bbox.width ?? 10),
+          height: Number(bbox.height ?? 10)
+        },
+        ...(centroid && typeof centroid.x === 'number' && typeof centroid.y === 'number'
+          ? { centroid: { x: Number(centroid.x), y: Number(centroid.y) } }
+          : {}),
+        label: `${candId} (${candLabel}${scoreSuffix})`,
+        tone: 'foreign'
+      });
+    }
+
+    const morphFeatures = Array.isArray(itemRec.features) ? itemRec.features : [];
+    for (const feat of morphFeatures) {
+      if (!feat || typeof feat !== 'object') continue;
+      const f = feat as Record<string, unknown>;
+      const bbox = f.bbox_px as Record<string, unknown> | undefined;
+      if (!bbox || typeof bbox.x !== 'number' || typeof bbox.y !== 'number') continue;
+      const centroid = f.centroid_px as Record<string, unknown> | undefined;
+      const featLabel = typeof f.label === 'string' ? f.label : 'morphology_feature';
+      const featId = typeof f.feature_id === 'string' ? f.feature_id : `morph_${boxes.length + 1}`;
+      const diamSuffix =
+        typeof f.equivalent_diameter_um === 'number'
+          ? ` (${f.equivalent_diameter_um.toFixed(1)}um)`
+          : typeof f.equivalent_diameter_px === 'number'
+            ? ` (${Math.round(f.equivalent_diameter_px)}px)`
+            : '';
+      boxes.push({
+        id: featId,
+        bbox: {
+          x: Number(bbox.x),
+          y: Number(bbox.y),
+          width: Number(bbox.width ?? 10),
+          height: Number(bbox.height ?? 10)
+        },
+        ...(centroid && typeof centroid.x === 'number' && typeof centroid.y === 'number'
+          ? { centroid: { x: Number(centroid.x), y: Number(centroid.y) } }
+          : {}),
+        label: `${featId} (${featLabel}${diamSuffix})`,
+        tone: 'particle'
+      });
+    }
   }
 
   if (includeAnnotations) {

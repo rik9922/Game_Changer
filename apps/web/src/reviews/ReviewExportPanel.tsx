@@ -63,23 +63,70 @@ interface QueuePriority {
   tone: StatusTone;
 }
 
-function getQueuePriority(result: AnalysisResult): QueuePriority {
+export function getQueuePriority(result: AnalysisResult): QueuePriority {
   if (result.status !== 'complete') {
     return { label: 'HIGH', tone: 'warning' };
   }
   const payload = result.payload as Record<string, unknown>;
-  if (payload.abstained === true) {
+  if (payload.abstained === true || payload.human_review_required === true) {
     return { label: 'HIGH', tone: 'warning' };
   }
   if (typeof payload.foreign_object_count === 'number' && payload.foreign_object_count > 0) {
     return { label: 'MEDIUM', tone: 'info' };
   }
+  if (typeof payload.defect_candidate_count === 'number' && payload.defect_candidate_count > 0) {
+    return { label: 'MEDIUM', tone: 'info' };
+  }
   return { label: 'LOW', tone: 'neutral' };
 }
 
-function getResultParticleCount(result: AnalysisResult): number | null {
-  const value = (result.payload as Record<string, unknown>).visible_particle_count;
-  return typeof value === 'number' ? value : null;
+export interface ReviewPrimarySummary {
+  label: string;
+  count: number | null;
+  unitLabel: string;
+  queueText: string;
+}
+
+export function getReviewPrimarySummary(result: AnalysisResult): ReviewPrimarySummary {
+  const payload = result.payload as Record<string, unknown>;
+  if (typeof payload.visible_particle_count === 'number') {
+    return {
+      label: 'Visible particles',
+      count: payload.visible_particle_count,
+      unitLabel: 'particles',
+      queueText: `${payload.visible_particle_count} particles`
+    };
+  }
+  if (typeof payload.defect_candidate_count === 'number') {
+    return {
+      label: 'Surface anomaly candidates',
+      count: payload.defect_candidate_count,
+      unitLabel: 'candidates',
+      queueText: `${payload.defect_candidate_count} candidates`
+    };
+  }
+  if (typeof payload.feature_count === 'number') {
+    return {
+      label: 'Morphology features',
+      count: payload.feature_count,
+      unitLabel: 'features',
+      queueText: `${payload.feature_count} features`
+    };
+  }
+  if (typeof payload.detected_region_count === 'number') {
+    return {
+      label: 'Detected regions',
+      count: payload.detected_region_count,
+      unitLabel: 'regions',
+      queueText: `${payload.detected_region_count} regions`
+    };
+  }
+  return {
+    label: 'Primary count',
+    count: null,
+    unitLabel: '',
+    queueText: 'result ready'
+  };
 }
 
 function getErrorText(err: unknown): string {
@@ -486,7 +533,7 @@ export function ReviewExportPanel({
                     (item) => item.id === opt.job.input_manifest[0]?.asset_id
                   );
                   const priority = getQueuePriority(opt.result);
-                  const count = getResultParticleCount(opt.result);
+                  const summary = getReviewPrimarySummary(opt.result);
                   const isActive = opt.result.id === selectedResultId;
                   return (
                     <button
@@ -507,14 +554,13 @@ export function ReviewExportPanel({
                             loading="lazy"
                           />
                         ) : (
-                          <span>{count ?? '—'}</span>
+                          <span>{summary.count ?? '—'}</span>
                         )}
                       </span>
                       <span className="rv-queue-main">
                         <strong>{asset?.original_filename ?? opt.job.task_pack_id}</strong>
                         <span className="small muted">
-                          {opt.job.task_pack_id} · {opt.result.status} ·{' '}
-                          {count !== null ? `${count} particles` : 'result ready'}
+                          {opt.job.task_pack_id} · {opt.result.status} · {summary.queueText}
                         </span>
                       </span>
                       <StatusPill tone={priority.tone}>{priority.label}</StatusPill>
@@ -557,20 +603,58 @@ export function ReviewExportPanel({
                   <div className="rv-model-block">
                     <p className="cip-eyebrow">MODEL OUTPUT</p>
                     <div className="rv-model-facts">
-                      <div>
-                        <span className="small muted">Visible particles</span>
-                        <strong>
-                          {getResultParticleCount(activeOption.result) ?? 'Not reported'}
-                        </strong>
-                      </div>
-                      <div>
-                        <span className="small muted">Foreign objects</span>
-                        <strong>
-                          {typeof modelPayload.foreign_object_count === 'number'
-                            ? modelPayload.foreign_object_count
-                            : 'Not reported'}
-                        </strong>
-                      </div>
+                      {(() => {
+                        const primary = getReviewPrimarySummary(activeOption.result);
+                        return (
+                          <div>
+                            <span className="small muted">{primary.label}</span>
+                            <strong>{primary.count ?? 'Not reported'}</strong>
+                          </div>
+                        );
+                      })()}
+                      {typeof modelPayload.defect_candidate_count === 'number' ? (
+                        <div>
+                          <span className="small muted">Capture quality verdict</span>
+                          <strong>
+                            {String(modelPayload.capture_quality_verdict ?? 'unknown')}
+                          </strong>
+                        </div>
+                      ) : (
+                        <div>
+                          <span className="small muted">Foreign objects</span>
+                          <strong>
+                            {typeof modelPayload.foreign_object_count === 'number'
+                              ? modelPayload.foreign_object_count
+                              : 'Not reported'}
+                          </strong>
+                        </div>
+                      )}
+                      {(() => {
+                        const primary = getReviewPrimarySummary(activeOption.result);
+                        return (
+                          <div>
+                            <span className="small muted">{primary.label}</span>
+                            <strong>{primary.count ?? 'Not reported'}</strong>
+                          </div>
+                        );
+                      })()}
+                      {typeof modelPayload.defect_candidate_count === 'number' ? (
+                        <div>
+                          <span className="small muted">Capture quality verdict</span>
+                          <strong>
+                            {String(modelPayload.capture_quality_verdict ?? 'unknown')}
+                          </strong>
+                        </div>
+                      ) : (
+                        <div>
+                          <span className="small muted">Foreign objects</span>
+                          <strong>
+                            {typeof modelPayload.foreign_object_count === 'number'
+                              ? modelPayload.foreign_object_count
+                              : 'Not reported'}
+                          </strong>
+                        </div>
+                      )}
                       <div>
                         <span className="small muted">Coordinate space</span>
                         <strong>{String(modelPayload.coordinate_space ?? 'pixel')}</strong>
@@ -579,6 +663,52 @@ export function ReviewExportPanel({
                         <span className="small muted">Result status</span>
                         <strong>{activeOption.result.status}</strong>
                       </div>
+                      {modelPayload.morphology_summary &&
+                      typeof modelPayload.morphology_summary === 'object'
+                        ? (() => {
+                            const ms = modelPayload.morphology_summary as Record<string, unknown>;
+                            const d50Text =
+                              typeof ms.d50_um === 'number'
+                                ? `${String(ms.d50_um)} um`
+                                : `${String(ms.d50_px ?? 0)} px`;
+                            return (
+                              <>
+                                <div>
+                                  <span className="small muted">Median eq. diameter (D50)</span>
+                                  <strong>{d50Text}</strong>
+                                </div>
+                                <div>
+                                  <span className="small muted">Circularity / Solidity</span>
+                                  <strong>
+                                    {String(ms.mean_circularity ?? 0)} /{' '}
+                                    {String(ms.mean_solidity ?? 0)}
+                                  </strong>
+                                </div>
+                              </>
+                            );
+                          })()
+                        : null}
+                      {modelPayload.benchmark_status ===
+                      'tier1_public_visa_benchmark_not_factory_qualified' ? (
+                        <div>
+                          <span className="small muted">Qualification status</span>
+                          <StatusPill tone="warning">
+                            VisA benchmark ·{' '}
+                            {modelPayload.human_review_required === true
+                              ? 'Human review required'
+                              : 'Not factory qualified'}
+                          </StatusPill>
+                        </div>
+                      ) : null}
+                      {modelPayload.benchmark_status ===
+                      'tier1_public_zenodo_benchmark_not_lab_qualified' ? (
+                        <div>
+                          <span className="small muted">Qualification status</span>
+                          <StatusPill tone="info">
+                            Zenodo non-clinical benchmark · Not lab qualified
+                          </StatusPill>
+                        </div>
+                      ) : null}
                       {modelPayload.shape_statistics &&
                       typeof modelPayload.shape_statistics === 'object' ? (
                         <div>

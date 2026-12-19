@@ -133,8 +133,27 @@ describe('P62 manufacturing surface inspection Task Pack integration tests', () 
     const mfgPack = packs.find((p) => p.id === 'manufacturing-surface-inspection');
     expect(mfgPack).toBeDefined();
     expect(mfgPack?.domain).toBe('manufacturing');
-    expect(mfgPack?.latest_version.version).toBe('0.1.0');
-    expect(mfgPack?.latest_version.manifest.execution.adapter).toBe('opencv_surface_anomaly');
+    expect(mfgPack?.latest_version.version).toBe('0.2.0');
+    expect(mfgPack?.latest_version.manifest.execution.adapter).toBe('opencv_surface_coreset_v2');
+
+    const versionsRes = await app.inject({
+      method: 'GET',
+      url: '/api/v1/task-packs/manufacturing-surface-inspection/versions',
+      headers: { cookie }
+    });
+    expect(versionsRes.statusCode).toBe(200);
+    const versions = versionsRes.json<{
+      versions: Array<{
+        id: string;
+        version: string;
+        manifest_sha256: string;
+        manifest: { execution: { adapter: string } };
+      }>;
+    }>().versions;
+    const v010 = versions.find((v) => v.version === '0.1.0');
+    const v020 = versions.find((v) => v.version === '0.2.0');
+    expect(v010?.manifest.execution.adapter).toBe('opencv_surface_anomaly');
+    expect(v020?.manifest.execution.adapter).toBe('opencv_surface_coreset_v2');
 
     // Upload test PNG
     const bytes = makeValidPngBuffer(0x41, 64);
@@ -183,7 +202,7 @@ describe('P62 manufacturing surface inspection Task Pack integration tests', () 
     });
     expect(badJobRes.statusCode).toBe(422);
 
-    // Valid batch job accepted
+    // Valid batch job pinned to immutable 0.1.0 (rollback preserved)
     const okJobRes = await app.inject({
       method: 'POST',
       url: `/api/v1/projects/${projectId}/analysis-jobs`,
@@ -201,17 +220,36 @@ describe('P62 manufacturing surface inspection Task Pack integration tests', () 
       task_pack_version_id: string;
       manifest_sha256: string;
     }>();
-    expect(createdJob.task_pack_version_id).toBe(mfgPack?.latest_version.id);
-    expect(createdJob.manifest_sha256).toBe(mfgPack?.latest_version.manifest_sha256);
+    expect(createdJob.task_pack_version_id).toBe(v010?.id);
+    expect(createdJob.manifest_sha256).toBe(v010?.manifest_sha256);
 
-    // Live session accepted
+    // Valid batch job pinned to 0.2.0 (latest)
+    const okJobV2Res = await app.inject({
+      method: 'POST',
+      url: `/api/v1/projects/${projectId}/analysis-jobs`,
+      headers: { cookie, 'x-csrf-token': csrf },
+      payload: {
+        task_pack_id: 'manufacturing-surface-inspection',
+        task_pack_version: '0.2.0',
+        input_asset_ids: [assetId],
+        parameters: {
+          surface_category: 'capsules',
+          anomaly_threshold: 4.5,
+          glare_suppression: true
+        }
+      }
+    });
+    expect(okJobV2Res.statusCode).toBe(201);
+    expect(okJobV2Res.json<{ task_pack_version_id: string }>().task_pack_version_id).toBe(v020?.id);
+
+    // Live session accepted on 0.2.0
     const liveRes = await app.inject({
       method: 'POST',
       url: `/api/v1/projects/${projectId}/live-sessions`,
       headers: { cookie, 'x-csrf-token': csrf },
       payload: {
         task_pack_id: 'manufacturing-surface-inspection',
-        task_pack_version: '0.1.0',
+        task_pack_version: '0.2.0',
         source_label: 'Manufacturing Bench Camera'
       }
     });

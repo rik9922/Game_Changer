@@ -5,6 +5,7 @@ const LIVE_CANDIDATE_PACKS = new Set([
   'baseline-inspection',
   'particle-inspection',
   'manufacturing-surface-inspection',
+  'microscopy-materials-morphology',
   'sample-color-stats'
 ]);
 

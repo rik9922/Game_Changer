@@ -80,7 +80,9 @@ export const LiveDetectionItemV1Schema = Type.Object(
         area_px: Type.Number({ minimum: 0 }),
         area_mm2: Type.Optional(Type.Union([Type.Number(), Type.Null()])),
         diameter_mm: Type.Optional(Type.Union([Type.Number(), Type.Null()])),
-        unit: Type.Union([Type.Literal('px2'), Type.Literal('mm2')]),
+        area_um2: Type.Optional(Type.Union([Type.Number(), Type.Null()])),
+        diameter_um: Type.Optional(Type.Union([Type.Number(), Type.Null()])),
+        unit: Type.Union([Type.Literal('px2'), Type.Literal('mm2'), Type.Literal('um2')]),
         uncertainty: Type.Union([Type.Number(), Type.Null()])
       },
       { additionalProperties: true }
@@ -101,7 +103,11 @@ export const LiveResultEnvelopeV1Schema = Type.Object(
     task_pack_id: Type.String({ minLength: 1 }),
     task_pack_version: Type.String({ minLength: 1 }),
     model_version: Type.String({ minLength: 1 }),
-    coordinate_space: Type.Union([Type.Literal('pixel'), Type.Literal('planar_mm')]),
+    coordinate_space: Type.Union([
+      Type.Literal('pixel'),
+      Type.Literal('planar_mm'),
+      Type.Literal('calibrated_um')
+    ]),
     calibration_profile_id: Type.Union([Type.String({ minLength: 1 }), Type.Null()]),
     evidence_taxonomy: Type.Union([
       Type.Literal('observed'),
@@ -185,7 +191,11 @@ export const LiveSessionSummaryV1Schema = Type.Object(
       Type.Literal('continuous_stream'),
       Type.Literal('flow_counting')
     ]),
-    coordinate_space: Type.Union([Type.Literal('pixel'), Type.Literal('planar_mm')]),
+    coordinate_space: Type.Union([
+      Type.Literal('pixel'),
+      Type.Literal('planar_mm'),
+      Type.Literal('calibrated_um')
+    ]),
     frames_processed: Type.Integer({ minimum: 0 }),
     frames_abstained: Type.Integer({ minimum: 0 }),
     frames_dropped_superseded: Type.Integer({ minimum: 0 }),

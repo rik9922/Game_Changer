@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { extractResultOverlayBoxes } from '../src/components/VisualCanvasViewer.js';
 import { MOBILE_LIVE_PACK_OPTIONS } from '../src/devices/MobileLiveStreamPanel.js';
 import { resolveTaskPackExecutionModes } from '../src/jobs/batchAnalysisHelpers.js';
+import { mapLiveResultToUiOverlay } from '../src/live/liveStreamClient.js';
 import { PUBLIC_INDUSTRIES, PUBLIC_TASK_PACKS } from '../src/public/publicCatalogData.js';
 
 describe('P62 manufacturing surface inspection PWA wiring', () => {
@@ -88,5 +89,73 @@ describe('P62 manufacturing surface inspection PWA wiring', () => {
 
     const mfgIndustry = PUBLIC_INDUSTRIES.find((ind) => ind.slug === 'manufacturing');
     expect(mfgIndustry?.recommendedPackIds).toContain('manufacturing-surface-inspection');
+
+    const thresholdParam = publicPack?.parameters.find((p) => p.name === 'anomaly_threshold');
+    expect(thresholdParam?.constraints).toBe('1.0 .. 25.0');
+    expect(publicPack?.parameters.some((p) => p.name === 'pixel_z_threshold')).toBe(true);
+  });
+
+  it('maps manufacturing live telemetry fields into telemetryPatch cleanly', () => {
+    const mapped = mapLiveResultToUiOverlay({
+      schema_version: 'live.result.v1',
+      session_id: 'lsn_mfg_1',
+      event_seq: 1,
+      frame_seq: 1,
+      capture_ts_ms: 1000,
+      completed_ts_ms: 1020,
+      task_pack_id: 'manufacturing-surface-inspection',
+      task_pack_version: '0.2.0',
+      model_version: 'opencv-surface-coreset-v2@0.2.0',
+      coordinate_space: 'pixel',
+      calibration_profile_id: null,
+      evidence_taxonomy: 'model_derived',
+      quality_flags: [],
+      abstained: false,
+      abstention_reasons: [],
+      current_frame: {
+        detection_count: 1,
+        detections: [],
+        anomaly_score: 6.42,
+        glare_suppressed_fraction: 0.084,
+        scoring_mode: 'hybrid_coreset_chroma_v2',
+        capture_quality_verdict: 'pass',
+        human_review_required: true,
+        benchmark_status: 'tier1_public_visa_benchmark_not_factory_qualified'
+      } as never,
+      session_aggregate: {
+        counting_semantics: 'stationary_bench',
+        active_tracks: 1,
+        tentative_tracks: 0,
+        lost_tracks: 0,
+        unique_session_count: 1,
+        frames_processed: 1,
+        frames_abstained: 0,
+        frames_dropped_superseded: 0,
+        drop_ratio: 0,
+        rolling_inference_fps: 5,
+        latency_p50_ms: 12,
+        latency_p95_ms: 14,
+        tracking_degraded: false,
+        degradation_reasons: []
+      },
+      milestone_events: [],
+      timings_ms: {
+        decode: 2,
+        preprocess: 1,
+        inference: 8,
+        postprocess: 1,
+        worker_total: 12
+      },
+      worker_rss_mb: 150
+    });
+
+    expect(mapped.telemetryPatch.anomalyScore).toBe(6.42);
+    expect(mapped.telemetryPatch.glareSuppressedFraction).toBe(0.084);
+    expect(mapped.telemetryPatch.scoringMode).toBe('hybrid_coreset_chroma_v2');
+    expect(mapped.telemetryPatch.captureQualityVerdict).toBe('pass');
+    expect(mapped.telemetryPatch.humanReviewRequired).toBe(true);
+    expect(mapped.telemetryPatch.benchmarkStatus).toBe(
+      'tier1_public_visa_benchmark_not_factory_qualified'
+    );
   });
 });

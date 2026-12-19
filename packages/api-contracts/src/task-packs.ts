@@ -272,3 +272,103 @@ export const ModelArtifactListResponseSchema = Type.Object({
   models: Type.Array(ModelArtifactSchema)
 });
 export type ModelArtifactListResponse = Static<typeof ModelArtifactListResponseSchema>;
+
+export const FrameSuitabilityMetricsSchema = Type.Object({
+  width: Type.Integer(),
+  height: Type.Integer(),
+  mean_luminance: Type.Number(),
+  sharpness_laplacian_var: Type.Number(),
+  dynamic_range_p95_p5: Type.Number(),
+  radial_vignette_delta: Type.Number(),
+  specular_glare_fraction: Type.Number(),
+  estimated_foreground_fraction: Type.Number(),
+  dark_border_fraction: Type.Number(),
+  inferred_polarity: Type.Union([Type.Literal('bright_on_dark'), Type.Literal('dark_on_bright')]),
+  colorfulness_index: Type.Number()
+});
+export type FrameSuitabilityMetrics = Static<typeof FrameSuitabilityMetricsSchema>;
+
+export const FrameVersionRecommendationSchema = Type.Object({
+  task_pack_id: Type.String(),
+  recommended_version: Type.String(),
+  advisory_confidence: Type.Union([
+    Type.Literal('low'),
+    Type.Literal('medium'),
+    Type.Literal('high')
+  ]),
+  rationale: Type.String(),
+  rollback_version: Type.Union([Type.String(), Type.Null()])
+});
+export type FrameVersionRecommendation = Static<typeof FrameVersionRecommendationSchema>;
+
+export const FrameSuitabilityAdviseRequestSchema = Type.Object({
+  asset_id: Type.String({ minLength: 1 }),
+  task_pack_id: Type.Optional(Type.String({ minLength: 1 }))
+});
+export type FrameSuitabilityAdviseRequest = Static<typeof FrameSuitabilityAdviseRequestSchema>;
+
+export const FrameSuitabilityAdvisoryResponseSchema = Type.Object({
+  schema_version: Type.Literal('p69.frame_suitability_advisory.v1'),
+  advisor_version: Type.String(),
+  evidence_type: Type.Literal('heuristic_capture_advisory'),
+  sha256: Type.String(),
+  capture_quality_verdict: Type.Union([
+    Type.Literal('pass'),
+    Type.Literal('warning'),
+    Type.Literal('fail')
+  ]),
+  quality_flags: Type.Array(Type.String()),
+  metrics: FrameSuitabilityMetricsSchema,
+  recommendations: Type.Array(FrameVersionRecommendationSchema),
+  limitations: Type.Array(Type.String())
+});
+export type FrameSuitabilityAdvisoryResponse = Static<
+  typeof FrameSuitabilityAdvisoryResponseSchema
+>;
+
+export const TaskPackVersionCompareSummarySchema = Type.Object({
+  task_pack_version: Type.String(),
+  elapsed_ms: Type.Number(),
+  abstained: Type.Boolean(),
+  abstention_reasons: Type.Array(Type.String()),
+  coordinate_space: Type.String(),
+  capture_quality_verdict: Type.Union([Type.String(), Type.Null()]),
+  primary_metric_label: Type.String(),
+  primary_count: Type.Integer(),
+  anomaly_score: Type.Union([Type.Number(), Type.Null()]),
+  glare_suppressed_fraction: Type.Union([Type.Number(), Type.Null()]),
+  scoring_mode: Type.Union([Type.String(), Type.Null()]),
+  segmentation_mode: Type.Union([Type.String(), Type.Null()]),
+  d50_px: Type.Union([Type.Number(), Type.Null()]),
+  d50_um: Type.Union([Type.Number(), Type.Null()]),
+  mean_circularity: Type.Union([Type.Number(), Type.Null()]),
+  quality_flags: Type.Array(Type.String())
+});
+export type TaskPackVersionCompareSummary = Static<typeof TaskPackVersionCompareSummarySchema>;
+
+export const TaskPackVersionCompareRequestSchema = Type.Object({
+  asset_id: Type.String({ minLength: 1 }),
+  task_pack_id: Type.String({ minLength: 1 }),
+  version_a: Type.String({ minLength: 1 }),
+  version_b: Type.String({ minLength: 1 }),
+  parameters: Type.Optional(Type.Record(Type.String(), Type.Unknown()))
+});
+export type TaskPackVersionCompareRequest = Static<typeof TaskPackVersionCompareRequestSchema>;
+
+export const TaskPackVersionCompareResponseSchema = Type.Object({
+  schema_version: Type.Literal('p69.task_pack_version_comparison.v1'),
+  evidence_type: Type.Literal('read_only_side_by_side_comparison'),
+  asset_id: Type.String(),
+  sha256: Type.String(),
+  task_pack_id: Type.String(),
+  version_a: TaskPackVersionCompareSummarySchema,
+  version_b: TaskPackVersionCompareSummarySchema,
+  delta: Type.Object({
+    elapsed_ms_b_minus_a: Type.Number(),
+    primary_count_b_minus_a: Type.Integer(),
+    abstention_changed: Type.Boolean(),
+    coordinate_space_changed: Type.Boolean()
+  }),
+  limitations: Type.Array(Type.String())
+});
+export type TaskPackVersionCompareResponse = Static<typeof TaskPackVersionCompareResponseSchema>;

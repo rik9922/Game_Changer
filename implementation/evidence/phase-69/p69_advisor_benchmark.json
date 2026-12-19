@@ -1,0 +1,246 @@
+{
+  "phase": "P69",
+  "advisor_version": "frame-advisor-0.1.0",
+  "evidence_type": "heuristic_capture_advisory_and_ab_comparison",
+  "tier1_summaries": [
+    {
+      "group": "SEM_HC2",
+      "target_pack": "microscopy-materials-morphology",
+      "image_count": 12,
+      "recommended_versions": {
+        "0.2.0": 12
+      },
+      "verdicts": {
+        "pass": 11,
+        "warning": 1
+      },
+      "mean_fg_frac": 0.0931,
+      "mean_dark_border_frac": 0.1785,
+      "mean_vignette_delta": -2.925,
+      "mean_glare_frac": 0.0075,
+      "mean_colorfulness": 0.0,
+      "latency_p50_ms": 36.62,
+      "latency_p95_ms": 54.02
+    },
+    {
+      "group": "SEM_HC1",
+      "target_pack": "microscopy-materials-morphology",
+      "image_count": 4,
+      "recommended_versions": {
+        "0.1.0": 3,
+        "0.2.0": 1
+      },
+      "verdicts": {
+        "pass": 4
+      },
+      "mean_fg_frac": 0.3747,
+      "mean_dark_border_frac": 0.4972,
+      "mean_vignette_delta": -1.451,
+      "mean_glare_frac": 0.0067,
+      "mean_colorfulness": 0.0,
+      "latency_p50_ms": 27.1,
+      "latency_p95_ms": 31.6
+    },
+    {
+      "group": "Optical_MAHLI",
+      "target_pack": "microscopy-materials-morphology",
+      "image_count": 8,
+      "recommended_versions": {
+        "0.1.0": 2,
+        "0.2.0": 6
+      },
+      "verdicts": {
+        "pass": 6,
+        "warning": 2
+      },
+      "mean_fg_frac": 0.4764,
+      "mean_dark_border_frac": 0.1059,
+      "mean_vignette_delta": 10.775,
+      "mean_glare_frac": 0.0007,
+      "mean_colorfulness": 38.839,
+      "latency_p50_ms": 45.94,
+      "latency_p95_ms": 55.22
+    },
+    {
+      "group": "VisA_capsules",
+      "target_pack": "manufacturing-surface-inspection",
+      "image_count": 30,
+      "recommended_versions": {
+        "0.2.0": 30
+      },
+      "verdicts": {
+        "pass": 14,
+        "warning": 16
+      },
+      "mean_fg_frac": 0.5403,
+      "mean_dark_border_frac": 0.0008,
+      "mean_vignette_delta": -25.343,
+      "mean_glare_frac": 0.006,
+      "mean_colorfulness": 55.293,
+      "latency_p50_ms": 17.4,
+      "latency_p95_ms": 19.61
+    },
+    {
+      "group": "VisA_candle",
+      "target_pack": "manufacturing-surface-inspection",
+      "image_count": 30,
+      "recommended_versions": {
+        "0.2.0": 30
+      },
+      "verdicts": {
+        "warning": 30
+      },
+      "mean_fg_frac": 0.3541,
+      "mean_dark_border_frac": 0.9959,
+      "mean_vignette_delta": 79.725,
+      "mean_glare_frac": 0.0,
+      "mean_colorfulness": 47.616,
+      "latency_p50_ms": 16.11,
+      "latency_p95_ms": 17.46
+    }
+  ],
+  "tier0_synthetic_checks": {
+    "vignetted_brightfield": {
+      "verdict": "warning",
+      "vignette_delta": 71.521,
+      "recommended_version": "0.2.0"
+    },
+    "glare_surface": {
+      "verdict": "warning",
+      "glare_fraction": 0.1434,
+      "recommended_version": "0.2.0"
+    },
+    "blur_frame": {
+      "verdict": "fail",
+      "flags": [
+        "severe_blur_will_abstain",
+        "ultra_dense_foreground_packing"
+      ]
+    },
+    "dark_frame": {
+      "verdict": "fail",
+      "flags": [
+        "severe_blur_will_abstain",
+        "underexposed_dark_frame"
+      ]
+    }
+  },
+  "ab_comparisons": {
+    "microscopy_vignetted_bf": {
+      "schema_version": "p69.task_pack_version_comparison.v1",
+      "evidence_type": "read_only_side_by_side_comparison",
+      "asset_id": "tier0_vig_bf",
+      "sha256": "9f7941f5409eb9d949a589da0a9143e8fb695acf2ccef4b97fdda4a3f9be5452",
+      "task_pack_id": "microscopy-materials-morphology",
+      "version_a": {
+        "task_pack_version": "0.1.0",
+        "elapsed_ms": 33.33,
+        "abstained": false,
+        "abstention_reasons": [],
+        "coordinate_space": "pixel",
+        "capture_quality_verdict": "pass",
+        "primary_metric_label": "features",
+        "primary_count": 6,
+        "anomaly_score": null,
+        "glare_suppressed_fraction": null,
+        "scoring_mode": null,
+        "segmentation_mode": null,
+        "d50_px": 68.35,
+        "d50_um": null,
+        "mean_circularity": 0.597,
+        "quality_flags": []
+      },
+      "version_b": {
+        "task_pack_version": "0.2.0",
+        "elapsed_ms": 7.1,
+        "abstained": false,
+        "abstention_reasons": [],
+        "coordinate_space": "pixel",
+        "capture_quality_verdict": "pass",
+        "primary_metric_label": "features",
+        "primary_count": 4,
+        "anomaly_score": null,
+        "glare_suppressed_fraction": null,
+        "scoring_mode": null,
+        "segmentation_mode": "shading_resistant_v2",
+        "d50_px": 37.855,
+        "d50_um": null,
+        "mean_circularity": 0.958,
+        "quality_flags": []
+      },
+      "delta": {
+        "elapsed_ms_b_minus_a": -26.23,
+        "primary_count_b_minus_a": -2,
+        "abstention_changed": false,
+        "coordinate_space_changed": false
+      },
+      "limitations": [
+        "Read-only preview comparison; does not overwrite persisted results or reviews.",
+        "Single-image differences do not establish general accuracy without ground truth."
+      ]
+    },
+    "manufacturing_glare_surface": {
+      "schema_version": "p69.task_pack_version_comparison.v1",
+      "evidence_type": "read_only_side_by_side_comparison",
+      "asset_id": "tier0_glare_sfc",
+      "sha256": "58f557b2ba8029cb3d733695b18c095a498d38c77c9f29b7b59d67528747cfc6",
+      "task_pack_id": "manufacturing-surface-inspection",
+      "version_a": {
+        "task_pack_version": "0.1.0",
+        "elapsed_ms": 7.12,
+        "abstained": false,
+        "abstention_reasons": [],
+        "coordinate_space": "pixel",
+        "capture_quality_verdict": "warn",
+        "primary_metric_label": "defect_candidates",
+        "primary_count": 9,
+        "anomaly_score": 193.2864,
+        "glare_suppressed_fraction": null,
+        "scoring_mode": "classical_local_lab_texture_v1",
+        "segmentation_mode": null,
+        "d50_px": null,
+        "d50_um": null,
+        "mean_circularity": null,
+        "quality_flags": [
+          "specular_glare",
+          "uneven_illumination"
+        ]
+      },
+      "version_b": {
+        "task_pack_version": "0.2.0",
+        "elapsed_ms": 12.69,
+        "abstained": false,
+        "abstention_reasons": [],
+        "coordinate_space": "pixel",
+        "capture_quality_verdict": "warn",
+        "primary_metric_label": "defect_candidates",
+        "primary_count": 11,
+        "anomaly_score": 37.9112,
+        "glare_suppressed_fraction": 0.0282,
+        "scoring_mode": "classical_glare_suppressed_v2",
+        "segmentation_mode": null,
+        "d50_px": null,
+        "d50_um": null,
+        "mean_circularity": null,
+        "quality_flags": [
+          "specular_glare",
+          "uneven_illumination"
+        ]
+      },
+      "delta": {
+        "elapsed_ms_b_minus_a": 5.57,
+        "primary_count_b_minus_a": 2,
+        "abstention_changed": false,
+        "coordinate_space_changed": false
+      },
+      "limitations": [
+        "Read-only preview comparison; does not overwrite persisted results or reviews.",
+        "Single-image differences do not establish general accuracy without ground truth."
+      ]
+    }
+  },
+  "artifacts": {
+    "csv": "implementation/evidence/phase-69/p69_advisor_per_image.csv",
+    "chart": "implementation/evidence/phase-69/charts/p69_advisor_feature_space.png"
+  }
+}
