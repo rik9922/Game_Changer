@@ -8,7 +8,7 @@ import { buildApp } from '../src/app.js';
 import { type AppConfig, findRepoRoot, loadRootEnv } from '../src/config/env.js';
 import { type DbContext, createDb } from '../src/db/client.js';
 import { runMigrations } from '../src/db/migrations.js';
-import { mediaAssets, users } from '../src/db/schema.js';
+import { deviceSessions, devices, mediaAssets, users } from '../src/db/schema.js';
 import { hashPassword } from '../src/modules/auth/password.js';
 import { LocalFilesystemMediaStorage } from '../src/storage/media-storage.js';
 import { makeValidPngBuffer } from './helpers/test-media.js';
@@ -217,5 +217,112 @@ describe('P69 frame suitability advisor & A/B version comparison integration tes
     expect(cmp.schema_version).toBe('p69.task_pack_version_comparison.v1');
     expect(cmp.version_a.task_pack_version).toBe('0.1.0');
     expect(cmp.version_b.task_pack_version).toBe('0.2.0');
+
+    // P71 live-frame suitability endpoint checks
+    const liveUnauth = await app.inject({
+      method: 'POST',
+      url: `/api/v1/projects/${projectId}/live/advise-frame`,
+      payload: { image_base64: pngBuf.toString('base64') }
+    });
+    expect(liveUnauth.statusCode).toBe(401);
+
+    const liveOutsider = await app.inject({
+      method: 'POST',
+      url: `/api/v1/projects/${projectId}/live/advise-frame`,
+      headers: { cookie: otherCookie, 'x-csrf-token': otherCsrf },
+      payload: { image_base64: pngBuf.toString('base64') }
+    });
+    expect(liveOutsider.statusCode).toBe(404);
+
+    const liveBadMime = await app.inject({
+      method: 'POST',
+      url: `/api/v1/projects/${projectId}/live/advise-frame`,
+      headers: { cookie, 'x-csrf-token': csrf },
+      payload: { image_base64: Buffer.from('not-an-image-payload-bytes').toString('base64') }
+    });
+    expect(liveBadMime.statusCode).toBe(422);
+
+    const liveOk = await app.inject({
+      method: 'POST',
+      url: `/api/v1/projects/${projectId}/live/advise-frame`,
+      headers: { cookie, 'x-csrf-token': csrf },
+      payload: {
+        image_base64: pngBuf.toString('base64'),
+        task_pack_id: 'microscopy-materials-morphology'
+      }
+    });
+    expect(liveOk.statusCode).toBe(200);
+    expect(liveOk.json().schema_version).toBe('p69.frame_suitability_advisory.v1');
+    expect(liveOk.json().evidence_type).toBe('heuristic_capture_advisory');
+
+    // P73 paired mobile device Bearer auth on /live/advise-frame
+    const devId = `dev_${crypto.randomUUID()}`;
+    const otherDevId = `dev_${crypto.randomUUID()}`;
+    const rawDevToken = `tok_${crypto.randomBytes(24).toString('hex')}`;
+    const rawOtherDevToken = `tok_${crypto.randomBytes(24).toString('hex')}`;
+    const tokHash = crypto.createHash('sha256').update(rawDevToken).digest('hex');
+    const otherTokHash = crypto.createHash('sha256').update(rawOtherDevToken).digest('hex');
+    const otherWsRes = await app.inject({
+      method: 'POST',
+      url: '/api/v1/workspaces',
+      headers: { cookie: otherCookie, 'x-csrf-token': otherCsrf },
+      payload: { name: 'P73 Other Workspace' }
+    });
+    const otherWsId = otherWsRes.json().id as string;
+
+    await dbContext.db.insert(devices).values([
+      {
+        id: devId,
+        workspaceId: wsId,
+        pairedBy: ownerId,
+        label: 'P73 Phone',
+        platform: 'mobile-web',
+        status: 'active'
+      },
+      {
+        id: otherDevId,
+        workspaceId: otherWsId,
+        pairedBy: otherId,
+        label: 'P73 Outsider Phone',
+        platform: 'mobile-web',
+        status: 'active'
+      }
+    ]);
+    await dbContext.db.insert(deviceSessions).values([
+      {
+        id: `dvs_${crypto.randomUUID()}`,
+        deviceId: devId,
+        workspaceId: wsId,
+        sessionHash: tokHash,
+        expiresAt: new Date(Date.now() + 3_600_000)
+      },
+      {
+        id: `dvs_${crypto.randomUUID()}`,
+        deviceId: otherDevId,
+        workspaceId: otherWsId,
+        sessionHash: otherTokHash,
+        expiresAt: new Date(Date.now() + 3_600_000)
+      }
+    ]);
+
+    const devOk = await app.inject({
+      method: 'POST',
+      url: `/api/v1/projects/${projectId}/live/advise-frame`,
+      headers: { authorization: `Bearer ${rawDevToken}` },
+      payload: {
+        image_base64: pngBuf.toString('base64'),
+        task_pack_id: 'microscopy-materials-morphology'
+      }
+    });
+    expect(devOk.statusCode).toBe(200);
+    expect(devOk.json().evidence_type).toBe('heuristic_capture_advisory');
+
+    const devCrossWs = await app.inject({
+      method: 'POST',
+      url: `/api/v1/projects/${projectId}/live/advise-frame`,
+      headers: { authorization: `Bearer ${rawOtherDevToken}` },
+      payload: { image_base64: pngBuf.toString('base64') }
+    });
+    expect(devCrossWs.statusCode).toBe(404);
   });
 });

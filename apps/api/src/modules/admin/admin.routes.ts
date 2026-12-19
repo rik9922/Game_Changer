@@ -1,7 +1,10 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import {
   AdminAuditListResponseSchema,
   AdminDeviceListResponseSchema,
+  AdminGovernanceStatusResponseSchema,
   AdminJobListResponseSchema,
   AdminLiveSessionListResponseSchema,
   AdminOverviewResponseSchema,
@@ -15,6 +18,7 @@ import { Type } from '@sinclair/typebox';
 import { and, desc, eq, gte, inArray, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { AppError } from '../../common/errors.js';
+import { findRepoRoot } from '../../config/env.js';
 import type { AppDb } from '../../db/client.js';
 import {
   analysisJobs,
@@ -558,6 +562,167 @@ export const adminRoutes: FastifyPluginAsync<AdminRoutesOptions> = async (fastif
           details: e.detailsJson,
           created_at: e.createdAt.toISOString()
         }))
+      };
+    }
+  );
+
+  app.get(
+    '/api/v1/admin/governance-status',
+    {
+      preHandler: opts.requireAuth,
+      schema: {
+        response: {
+          200: AdminGovernanceStatusResponseSchema,
+          401: ErrorEnvelopeSchema,
+          403: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      const auth = getAuthContext(request);
+      await resolveAuthorizedAdminWorkspaces(opts.db, auth.user.id);
+
+      const repoRoot = findRepoRoot();
+      const restrictedRe =
+        /\b(GPL(-?[23](\.\d+)?)?|GPLv[23]|AGPL|NC|NON[- ]?COMMERCIAL|PROPRIETARY)\b/i;
+
+      // Live SQL migration count
+      let migrationsAppliedCount = 0;
+      try {
+        const migRes = await opts.db.execute(
+          sql`SELECT count(*)::int AS cnt FROM schema_migrations`
+        );
+        const firstRow = migRes.rows[0] as { cnt?: number | string } | undefined;
+        migrationsAppliedCount = Number(firstRow?.cnt ?? 0);
+      } catch {
+        migrationsAppliedCount = 0;
+      }
+
+      // Live Task Pack manifests (top-level + nested versions/)
+      const packsDir = path.join(repoRoot, 'task-packs');
+      const byPack = new Map<
+        string,
+        { versions: Set<string>; adapters: Set<string>; licences: Set<string>; restricted: boolean }
+      >();
+      let manifestCount = 0;
+      try {
+        const dirs = (await fs.readdir(packsDir)).sort();
+        for (const dir of dirs) {
+          const candidatePaths = [path.join(packsDir, dir, 'pack.json')];
+          const versionsDir = path.join(packsDir, dir, 'versions');
+          try {
+            const verEntries = (await fs.readdir(versionsDir)).sort();
+            for (const vDir of verEntries) {
+              candidatePaths.push(path.join(versionsDir, vDir, 'pack.json'));
+            }
+          } catch {
+            // No nested versions directory
+          }
+          for (const mp of candidatePaths) {
+            try {
+              const raw = JSON.parse(await fs.readFile(mp, 'utf8')) as {
+                id?: string;
+                version?: string;
+                execution?: { adapter?: string };
+                licence?: { pack?: string };
+              };
+              if (!raw.id || !raw.version) continue;
+              manifestCount += 1;
+              const entry = byPack.get(raw.id) ?? {
+                versions: new Set<string>(),
+                adapters: new Set<string>(),
+                licences: new Set<string>(),
+                restricted: false
+              };
+              entry.versions.add(raw.version);
+              if (raw.execution?.adapter) entry.adapters.add(raw.execution.adapter);
+              const lic = raw.licence?.pack ?? 'UNKNOWN';
+              entry.licences.add(lic);
+              if (restrictedRe.test(lic)) entry.restricted = true;
+              byPack.set(raw.id, entry);
+            } catch {
+              // Skip missing or unreadable manifest path
+            }
+          }
+        }
+      } catch {
+        // task-packs directory unavailable
+      }
+
+      // Live CycloneDX SBOM metadata
+      let sbomPresent = false;
+      let sbomAppVersion: string | null = null;
+      let sbomSpecVersion: string | null = null;
+      let sbomComponentCount = 0;
+      let sbomRestrictedCount = 0;
+      try {
+        const sbom = JSON.parse(
+          await fs.readFile(path.join(repoRoot, 'docs', 'release', 'SBOM.cdx.json'), 'utf8')
+        ) as {
+          specVersion?: string;
+          metadata?: { component?: { version?: string } };
+          components?: Array<{ licenses?: Array<{ license?: { name?: string } }> }>;
+        };
+        sbomPresent = true;
+        sbomAppVersion = sbom.metadata?.component?.version ?? null;
+        sbomSpecVersion = sbom.specVersion ?? null;
+        const comps = Array.isArray(sbom.components) ? sbom.components : [];
+        sbomComponentCount = comps.length;
+        for (const c of comps) {
+          for (const l of c.licenses ?? []) {
+            if (l.license?.name && restrictedRe.test(l.license.name)) {
+              sbomRestrictedCount += 1;
+            }
+          }
+        }
+      } catch {
+        sbomPresent = false;
+      }
+
+      // Honest P63-B physical specimen presence check (must contain a Tier 2 manifest)
+      let physicalPresent = false;
+      try {
+        const dropDir = path.join(repoRoot, 'data', 'external', 'physical_specimens');
+        const entries = await fs.readdir(dropDir);
+        for (const entry of entries) {
+          if (entry.startsWith('.')) continue;
+          try {
+            const manifestPath = path.join(dropDir, entry, 'physical_capture_manifest.json');
+            const parsed = JSON.parse(await fs.readFile(manifestPath, 'utf8')) as { tier?: string };
+            if (parsed.tier === 'tier2_physical_qualification') {
+              physicalPresent = true;
+              break;
+            }
+          } catch {
+            // Ignore stray files or folders without a valid Tier 2 manifest
+          }
+        }
+      } catch {
+        physicalPresent = false;
+      }
+
+      return {
+        generated_at: new Date().toISOString(),
+        migrations_applied_count: migrationsAppliedCount,
+        task_pack_count: byPack.size,
+        task_pack_manifest_count: manifestCount,
+        task_packs: Array.from(byPack.entries())
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([id, entry]) => ({
+            id,
+            versions: Array.from(entry.versions).sort(),
+            adapters: Array.from(entry.adapters).sort(),
+            licences: Array.from(entry.licences).sort(),
+            restricted_flag: entry.restricted
+          })),
+        sbom_present: sbomPresent,
+        sbom_app_version: sbomAppVersion,
+        sbom_spec_version: sbomSpecVersion,
+        sbom_component_count: sbomComponentCount,
+        sbom_restricted_count: sbomRestrictedCount,
+        p63_b_status: (physicalPresent ? 'PRESENT' : 'BLOCKED_BY_EXTERNAL_INPUT') as
+          | 'PRESENT'
+          | 'BLOCKED_BY_EXTERNAL_INPUT'
       };
     }
   );

@@ -3,6 +3,7 @@ import type {
   AdminDeviceListResponse,
   AdminDeviceRow,
   AdminDiagnosticsTracesResponse,
+  AdminGovernanceStatusResponse,
   AdminJobListResponse,
   AdminJobRow,
   AdminLiveSessionListResponse,
@@ -735,6 +736,22 @@ export async function adviseTaskPackForAsset(
     {
       method: 'POST',
       body: JSON.stringify(body)
+    }
+  );
+  return res.data;
+}
+
+export async function adviseLiveFrame(
+  projectId: string,
+  body: { image_base64: string; task_pack_id?: string },
+  deviceToken?: string
+): Promise<FrameSuitabilityAdvisoryResponse> {
+  const res = await requestJson<FrameSuitabilityAdvisoryResponse>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/live/advise-frame`,
+    {
+      method: 'POST',
+      body: JSON.stringify(body),
+      ...(deviceToken ? { deviceToken } : {})
     }
   );
   return res.data;
@@ -1827,6 +1844,11 @@ export async function promoteLiveSnapshot(
 
 export async function getAdminOverview(): Promise<AdminOverviewResponse> {
   const res = await requestJson<AdminOverviewResponse>('/api/v1/admin/overview');
+  return res.data;
+}
+
+export async function getAdminGovernanceStatus(): Promise<AdminGovernanceStatusResponse> {
+  const res = await requestJson<AdminGovernanceStatusResponse>('/api/v1/admin/governance-status');
   return res.data;
 }
 

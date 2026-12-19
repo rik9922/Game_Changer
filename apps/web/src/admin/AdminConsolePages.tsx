@@ -1,5 +1,6 @@
 import type {
   AdminDeviceRow,
+  AdminGovernanceStatusResponse,
   AdminJobRow,
   AdminOverviewResponse,
   AdminUserRow,
@@ -23,6 +24,7 @@ import {
 } from '../components/ui/index.js';
 import { LocalNodeOpsPage } from '../governance/LocalNodeOpsPage.js';
 import {
+  getAdminGovernanceStatus,
   getAdminOverview,
   listAdminAuditEvents,
   listAdminDevices,
@@ -54,6 +56,7 @@ const TERMINABLE_STATES = new Set([
 export function AdminOverviewPage() {
   const { selectedWorkspace } = useStudio();
   const [overview, setOverview] = useState<AdminOverviewResponse | null>(null);
+  const [governance, setGovernance] = useState<AdminGovernanceStatusResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -64,8 +67,9 @@ export function AdminOverviewPage() {
     setLoading(true);
     setError(null);
     try {
-      const data = await getAdminOverview();
+      const [data, gov] = await Promise.all([getAdminOverview(), getAdminGovernanceStatus()]);
       setOverview(data);
+      setGovernance(gov);
     } catch (err) {
       setError(getStudioErrorMessage(err));
     } finally {
@@ -202,6 +206,78 @@ export function AdminOverviewPage() {
             </div>
           </Card>
         </div>
+
+        {governance && (
+          <Card data-testid="admin-governance-status-card">
+            <SectionHeading
+              title="Platform Governance, Task Packs & Supply Chain"
+              action={
+                <StatusPill tone={governance.sbom_restricted_count === 0 ? 'success' : 'danger'}>
+                  {governance.sbom_restricted_count === 0
+                    ? `SBOM v${governance.sbom_app_version ?? '?'} CLEAN (${governance.sbom_component_count})`
+                    : `${governance.sbom_restricted_count} RESTRICTED LICENCE(S)`}
+                </StatusPill>
+              }
+            />
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
+                gap: 12,
+                marginBottom: 14,
+                fontSize: 12
+              }}
+            >
+              <div>
+                <div className="muted">Migrations Applied</div>
+                <strong className="mono">{governance.migrations_applied_count}</strong>
+              </div>
+              <div>
+                <div className="muted">Task Pack Manifests</div>
+                <strong className="mono">
+                  {governance.task_pack_count} packs / {governance.task_pack_manifest_count}{' '}
+                  manifests
+                </strong>
+              </div>
+              <div>
+                <div className="muted">CycloneDX Spec</div>
+                <strong className="mono">{governance.sbom_spec_version ?? 'Missing'}</strong>
+              </div>
+              <div>
+                <div className="muted">P63-B Physical Specimens</div>
+                <StatusPill tone={governance.p63_b_status === 'PRESENT' ? 'success' : 'warning'}>
+                  {governance.p63_b_status}
+                </StatusPill>
+              </div>
+            </div>
+            <div style={{ overflowX: 'auto' }}>
+              <table className="cip-table" style={{ width: '100%', fontSize: 12 }}>
+                <thead>
+                  <tr>
+                    <th>Task Pack ID</th>
+                    <th>Versions</th>
+                    <th>Adapters</th>
+                    <th>Licence</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {governance.task_packs.map((tp) => (
+                    <tr key={tp.id}>
+                      <td className="mono">{tp.id}</td>
+                      <td className="mono">{tp.versions.join(', ')}</td>
+                      <td className="mono">{tp.adapters.join(', ')}</td>
+                      <td>
+                        <StatusPill tone={tp.restricted_flag ? 'danger' : 'success'}>
+                          {tp.licences.join(', ')}
+                        </StatusPill>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        )}
       </div>
     </AdminAccessGate>
   );

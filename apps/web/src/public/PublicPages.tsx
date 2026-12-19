@@ -487,7 +487,9 @@ export function PublicTaskPackDetailPage() {
               <div className="mono small muted" style={{ marginTop: 12 }}>
                 Manifest: <code className="cip-inline-code">task-packs/{pack.id}/pack.json</code> ·
                 Adapter: <code className="cip-inline-code">{pack.adapter}</code> · Version:{' '}
-                {pack.version}
+                {pack.availableVersions && pack.availableVersions.length > 1
+                  ? `${pack.availableVersions.join(', ')} (default ${pack.version})`
+                  : pack.version}
               </div>
             </div>
             <img

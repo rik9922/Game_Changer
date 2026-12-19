@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -119,12 +120,31 @@ def run_conformance_checks(repo_root: Path) -> dict[str, Any]:
     if phase_ids != expected_ids:
         errors.append(f"Non-contiguous phase rows in PHASE_STATUS.md: got {phase_ids[-5:]}")
 
+    # 7. Release shell script syntax check (bash -n)
+    shell_scripts = sorted((repo_root / "scripts" / "release").glob("*.sh"))
+    for sh in shell_scripts:
+        proc = subprocess.run(["bash", "-n", str(sh)], capture_output=True, text=True, check=False)
+        if proc.returncode != 0:
+            errors.append(f"Shell syntax error in {sh.name}: {proc.stderr.strip()}")
+
+    # 8. Git-ignore check for external/synthetic dataset folders
+    for rel_dir in ("data/external", "data/synthetic"):
+        proc = subprocess.run(
+            ["git", "check-ignore", "-q", rel_dir],
+            cwd=str(repo_root),
+            capture_output=True,
+            check=False,
+        )
+        if proc.returncode != 0:
+            errors.append(f"Dataset directory is NOT git-ignored: {rel_dir}")
+
     return {
         "ok": len(errors) == 0,
         "migrations_count": len(migs),
         "task_pack_manifests_count": len(manifests),
         "sbom_components_count": len(comps),
         "phase_rows_count": len(phase_ids),
+        "release_scripts_checked": len(shell_scripts),
         "broken_links_count": len(broken_links),
         "errors": errors,
     }

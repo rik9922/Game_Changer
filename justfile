@@ -78,6 +78,15 @@ security-full:
     .venv/bin/bandit -r services/vision_worker -ll -q
     .venv/bin/pip-audit --local
 
+conformance:
+    .venv/bin/python scripts/qa/verify_repo_conformance.py
+
+restore-verify:
+    pnpm restore:verify
+
+release-upgrade:
+    bash scripts/release/upgrade.sh --cleanup-backup
+
 sbom:
     node scripts/release/generate-sbom-and-licences.mjs
 

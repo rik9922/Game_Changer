@@ -307,6 +307,14 @@ export const FrameSuitabilityAdviseRequestSchema = Type.Object({
 });
 export type FrameSuitabilityAdviseRequest = Static<typeof FrameSuitabilityAdviseRequestSchema>;
 
+export const LiveFrameSuitabilityAdviseRequestSchema = Type.Object({
+  image_base64: Type.String({ minLength: 16, maxLength: 7_000_000 }),
+  task_pack_id: Type.Optional(Type.String({ minLength: 1 }))
+});
+export type LiveFrameSuitabilityAdviseRequest = Static<
+  typeof LiveFrameSuitabilityAdviseRequestSchema
+>;
+
 export const FrameSuitabilityAdvisoryResponseSchema = Type.Object({
   schema_version: Type.Literal('p69.frame_suitability_advisory.v1'),
   advisor_version: Type.String(),

@@ -256,6 +256,8 @@ describe('P12 provenance redaction and export renderer unit tests', () => {
       capture_quality_verdict: 'pass',
       benchmark_status: 'tier1_public_visa_benchmark_not_factory_qualified',
       human_review_required: true,
+      scoring_mode: 'hybrid_coreset_chroma_v2',
+      glare_suppressed_fraction: 0.0425,
       defect_candidates: [{ candidate_id: 'sfc_1', label: 'surface_anomaly_candidate' }],
       items: [
         {
@@ -290,13 +292,18 @@ describe('P12 provenance redaction and export renderer unit tests', () => {
     const mfgCsv = renderExportDocument({ format: 'csv', ...mfgCommon }).buffer.toString('utf8');
     expect(mfgCsv).toContain('result_metric,res_test_1,pass,defect_candidate_count,2,candidates');
     expect(mfgCsv).toContain('human_review_required=true');
+    expect(mfgCsv).toContain('scoring_mode=hybrid_coreset_chroma_v2');
+    expect(mfgCsv).toContain('glare_suppressed_fraction=0.0425');
 
     const mfgHtml = renderExportDocument({ format: 'html', ...mfgCommon }).buffer.toString('utf8');
     expect(mfgHtml).toContain('Manufacturing Surface Candidates:');
+    expect(mfgHtml).toContain('hybrid_coreset_chroma_v2');
+    expect(mfgHtml).toContain('4.3%');
     expect(mfgHtml).toContain('tier1_public_visa_benchmark_not_factory_qualified');
 
     const mfgPdf = renderExportDocument({ format: 'pdf', ...mfgCommon }).buffer.toString('latin1');
     expect(mfgPdf).toContain('defect_candidates_count');
+    expect(mfgPdf).toContain('scoring_mode=hybrid_coreset_chroma_v2');
 
     const mfgBoxes = extractResultOverlayBoxes(mfgPayload, [], false);
     expect(mfgBoxes).toHaveLength(1);
@@ -312,6 +319,9 @@ describe('P12 provenance redaction and export renderer unit tests', () => {
     const microPayload: Record<string, unknown> = {
       coordinate_space: 'calibrated_um',
       feature_count: 8,
+      segmentation_mode: 'shading_resistant_v2',
+      polarity_used: 'dark_on_bright',
+      calibration_verified: true,
       benchmark_status: 'tier1_public_zenodo_benchmark_not_lab_qualified',
       morphology_summary: {
         d10_um: 14.2,
@@ -350,18 +360,24 @@ describe('P12 provenance redaction and export renderer unit tests', () => {
       'result_metric,res_test_1,calibrated_um,morphology_summary,8,features,d50_um=21.4'
     );
     expect(microCsv).toContain('circularity=0.91;solidity=0.98');
+    expect(microCsv).toContain('segmentation_mode=shading_resistant_v2');
+    expect(microCsv).toContain('polarity_used=dark_on_bright');
+    expect(microCsv).toContain('calibration_verified=true');
 
     const microHtml = renderExportDocument({ format: 'html', ...microCommon }).buffer.toString(
       'utf8'
     );
     expect(microHtml).toContain('Microscopy Features:');
     expect(microHtml).toContain('14.2 / 21.4 / 28.9 um');
+    expect(microHtml).toContain('shading_resistant_v2');
+    expect(microHtml).toContain('dark_on_bright');
     expect(microHtml).toContain('tier1_public_zenodo_benchmark_not_lab_qualified');
 
     const microPdf = renderExportDocument({ format: 'pdf', ...microCommon }).buffer.toString(
       'latin1'
     );
     expect(microPdf).toContain('features_count');
+    expect(microPdf).toContain('segmentation_mode=shading_resistant_v2');
 
     const microBoxes = extractResultOverlayBoxes(microPayload, [], false);
     expect(microBoxes).toHaveLength(1);

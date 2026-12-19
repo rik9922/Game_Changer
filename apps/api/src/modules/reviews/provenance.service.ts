@@ -798,6 +798,17 @@ export function renderExportDocument(input: RenderExportInput): {
     ];
 
     if (typeof input.resultPayload.defect_candidate_count === 'number') {
+      const mfgNotes = [
+        `human_review_required=${String(Boolean(input.resultPayload.human_review_required))}`
+      ];
+      if (typeof input.resultPayload.scoring_mode === 'string') {
+        mfgNotes.push(`scoring_mode=${input.resultPayload.scoring_mode}`);
+      }
+      if (typeof input.resultPayload.glare_suppressed_fraction === 'number') {
+        mfgNotes.push(
+          `glare_suppressed_fraction=${input.resultPayload.glare_suppressed_fraction.toFixed(4)}`
+        );
+      }
       rows.push([
         'result_metric',
         input.manifest.result.id,
@@ -807,7 +818,7 @@ export function renderExportDocument(input: RenderExportInput): {
         'candidates',
         String(input.resultPayload.benchmark_status ?? 'surface_pack'),
         input.manifest.result.created_at,
-        `human_review_required=${String(Boolean(input.resultPayload.human_review_required))}`
+        mfgNotes.join(';')
       ]);
     }
     if (
@@ -817,6 +828,19 @@ export function renderExportDocument(input: RenderExportInput): {
     ) {
       const ms = input.resultPayload.morphology_summary as Record<string, unknown>;
       const hasUm = typeof ms.d50_um === 'number';
+      const microNotes = [
+        `circularity=${String(ms.mean_circularity ?? 0)}`,
+        `solidity=${String(ms.mean_solidity ?? 0)}`
+      ];
+      if (typeof input.resultPayload.segmentation_mode === 'string') {
+        microNotes.push(`segmentation_mode=${input.resultPayload.segmentation_mode}`);
+      }
+      if (typeof input.resultPayload.polarity_used === 'string') {
+        microNotes.push(`polarity_used=${input.resultPayload.polarity_used}`);
+      }
+      if (typeof input.resultPayload.calibration_verified === 'boolean') {
+        microNotes.push(`calibration_verified=${String(input.resultPayload.calibration_verified)}`);
+      }
       rows.push([
         'result_metric',
         input.manifest.result.id,
@@ -826,7 +850,7 @@ export function renderExportDocument(input: RenderExportInput): {
         'features',
         hasUm ? `d50_um=${String(ms.d50_um)}` : `d50_px=${String(ms.d50_px ?? 0)}`,
         input.manifest.result.created_at,
-        `circularity=${String(ms.mean_circularity ?? 0)};solidity=${String(ms.mean_solidity ?? 0)}`
+        microNotes.join(';')
       ]);
     }
 
@@ -1084,7 +1108,7 @@ export function renderExportDocument(input: RenderExportInput): {
   <p>Summary: ${escapeHtml(input.resultPayload.summary ?? 'n/a')} | Visible Particles: ${escapeHtml(input.resultPayload.visible_particle_count ?? 'n/a')} | Foreign Objects: ${escapeHtml(input.resultPayload.foreign_object_count ?? 'n/a')} | Coordinate Space: ${escapeHtml(input.resultPayload.coordinate_space ?? 'pixel')}</p>
   ${
     typeof input.resultPayload.defect_candidate_count === 'number'
-      ? `<p><strong>Manufacturing Surface Candidates:</strong> ${escapeHtml(input.resultPayload.defect_candidate_count)} | <strong>Quality Verdict:</strong> ${escapeHtml(input.resultPayload.capture_quality_verdict ?? 'unknown')} | <strong>Benchmark Status:</strong> ${escapeHtml(input.resultPayload.benchmark_status ?? 'unknown')} | <strong>Human Review Required:</strong> ${escapeHtml(String(Boolean(input.resultPayload.human_review_required)))}</p>`
+      ? `<p><strong>Manufacturing Surface Candidates:</strong> ${escapeHtml(input.resultPayload.defect_candidate_count)} | <strong>Quality Verdict:</strong> ${escapeHtml(input.resultPayload.capture_quality_verdict ?? 'unknown')}${typeof input.resultPayload.scoring_mode === 'string' ? ` | <strong>Scoring Mode:</strong> <code>${escapeHtml(input.resultPayload.scoring_mode)}</code>` : ''}${typeof input.resultPayload.glare_suppressed_fraction === 'number' ? ` | <strong>Glare Suppressed:</strong> ${escapeHtml((input.resultPayload.glare_suppressed_fraction * 100).toFixed(1))}%` : ''} | <strong>Benchmark Status:</strong> ${escapeHtml(input.resultPayload.benchmark_status ?? 'unknown')} | <strong>Human Review Required:</strong> ${escapeHtml(String(Boolean(input.resultPayload.human_review_required)))}</p>`
       : ''
   }
   ${
@@ -1098,7 +1122,19 @@ export function renderExportDocument(input: RenderExportInput): {
               typeof ms.d50_um === 'number'
                 ? `${String(ms.d10_um ?? 0)} / ${String(ms.d50_um)} / ${String(ms.d90_um ?? 0)} um`
                 : `${String(ms.d10_px ?? 0)} / ${String(ms.d50_px ?? 0)} / ${String(ms.d90_px ?? 0)} px`;
-            return `<p><strong>Microscopy Features:</strong> ${escapeHtml(input.resultPayload.feature_count)} | <strong>D10/D50/D90:</strong> ${escapeHtml(dStr)} | <strong>Circularity / Solidity:</strong> ${escapeHtml(ms.mean_circularity ?? 0)} / ${escapeHtml(ms.mean_solidity ?? 0)} | <strong>Benchmark Status:</strong> ${escapeHtml(input.resultPayload.benchmark_status ?? 'unknown')}</p>`;
+            const segPart =
+              typeof input.resultPayload.segmentation_mode === 'string'
+                ? ` | <strong>Segmentation Mode:</strong> <code>${escapeHtml(input.resultPayload.segmentation_mode)}</code>`
+                : '';
+            const polPart =
+              typeof input.resultPayload.polarity_used === 'string'
+                ? ` | <strong>Polarity:</strong> ${escapeHtml(input.resultPayload.polarity_used)}`
+                : '';
+            const calPart =
+              typeof input.resultPayload.calibration_verified === 'boolean'
+                ? ` | <strong>Micrometer Verified:</strong> ${escapeHtml(String(input.resultPayload.calibration_verified))}`
+                : '';
+            return `<p><strong>Microscopy Features:</strong> ${escapeHtml(input.resultPayload.feature_count)} | <strong>D10/D50/D90:</strong> ${escapeHtml(dStr)} | <strong>Circularity / Solidity:</strong> ${escapeHtml(ms.mean_circularity ?? 0)} / ${escapeHtml(ms.mean_solidity ?? 0)}${segPart}${polPart}${calPart} | <strong>Benchmark Status:</strong> ${escapeHtml(input.resultPayload.benchmark_status ?? 'unknown')}</p>`;
           }
         )()
       : ''

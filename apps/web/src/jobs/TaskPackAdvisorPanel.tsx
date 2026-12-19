@@ -34,6 +34,7 @@ export interface TaskPackAdvisorPanelProps {
   assetName?: string;
   taskPackId: string;
   versions: TaskPackVersion[];
+  parameters?: Record<string, unknown>;
   onPinVersion: (version: string) => void;
 }
 
@@ -43,6 +44,7 @@ export function TaskPackAdvisorPanel({
   assetName,
   taskPackId,
   versions,
+  parameters,
   onPinVersion
 }: TaskPackAdvisorPanelProps) {
   const [advisory, setAdvisory] = useState<FrameSuitabilityAdvisoryResponse | null>(null);
@@ -88,7 +90,8 @@ export function TaskPackAdvisorPanel({
         asset_id: assetId,
         task_pack_id: taskPackId,
         version_a: comparePair.versionA,
-        version_b: comparePair.versionB
+        version_b: comparePair.versionB,
+        ...(parameters && Object.keys(parameters).length > 0 ? { parameters } : {})
       });
       setComparison(res);
     } catch (err) {

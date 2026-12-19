@@ -268,8 +268,10 @@ export function JobsQueuePanel({
       .then((res) => {
         if (active) setSpotlightResult(res);
       })
-      .catch(() => {
-        if (active) setSpotlightResult(null);
+      .catch((err) => {
+        if (!active) return;
+        setSpotlightResult(null);
+        setError(err instanceof Error ? err.message : 'Unable to load analysis result details.');
       });
     return () => {
       active = false;
@@ -308,9 +310,10 @@ export function JobsQueuePanel({
           setSelectedPackVersion(list[0]?.version ?? fallbackVer);
         }
       })
-      .catch(() => {
+      .catch((err) => {
         if (!active) return;
         setPackVersions([]);
+        setError(err instanceof Error ? err.message : 'Unable to load Task Pack versions.');
       });
     return () => {
       active = false;
@@ -379,6 +382,26 @@ export function JobsQueuePanel({
     );
   };
 
+  const builtParameters = useMemo<Record<string, unknown>>(() => {
+    const out: Record<string, unknown> = {};
+    for (const [key, spec] of schemaFields) {
+      const raw = paramValues[key]?.trim();
+      if (!raw) continue;
+      if (spec.type === 'integer') {
+        const parsed = Number.parseInt(raw, 10);
+        if (Number.isFinite(parsed)) out[key] = parsed;
+      } else if (spec.type === 'number') {
+        const parsed = Number.parseFloat(raw);
+        if (Number.isFinite(parsed)) out[key] = parsed;
+      } else if (spec.type === 'boolean') {
+        out[key] = raw === 'true';
+      } else {
+        out[key] = raw;
+      }
+    }
+    return out;
+  }, [schemaFields, paramValues]);
+
   async function handleSubmitJob(e: FormEvent) {
     e.preventDefault();
     if (selectedAssetIds.length === 0 || !taskPackId.trim()) return;
@@ -387,25 +410,10 @@ export function JobsQueuePanel({
     setError(null);
     setStatusMessage(null);
     try {
-      const builtParameters: Record<string, unknown> = {};
-      for (const [key, spec] of schemaFields) {
-        const raw = paramValues[key]?.trim();
-        if (!raw) continue;
-        if (spec.type === 'integer') {
-          const parsed = Number.parseInt(raw, 10);
-          if (Number.isFinite(parsed)) builtParameters[key] = parsed;
-        } else if (spec.type === 'number') {
-          const parsed = Number.parseFloat(raw);
-          if (Number.isFinite(parsed)) builtParameters[key] = parsed;
-        } else if (spec.type === 'boolean') {
-          builtParameters[key] = raw === 'true';
-        } else {
-          builtParameters[key] = raw;
-        }
-      }
+      const jobParameters: Record<string, unknown> = { ...builtParameters };
 
       if (selectedVideos.length > 0 && packDeclaresVideoSampling(selectedPack ?? undefined)) {
-        builtParameters.video_sampling = videoSampling;
+        jobParameters.video_sampling = videoSampling;
       }
 
       const sampleMetadataPayload =
@@ -427,7 +435,7 @@ export function JobsQueuePanel({
           ? { calibration_profile_id: selectedCalibrationId }
           : {}),
         ...(sampleMetadataPayload ? { sample_metadata: sampleMetadataPayload } : {}),
-        ...(Object.keys(builtParameters).length > 0 ? { parameters: builtParameters } : {}),
+        ...(Object.keys(jobParameters).length > 0 ? { parameters: jobParameters } : {}),
         client_request_id: makeClientRequestId()
       });
       setSpotlightJobId(created.id);
@@ -981,6 +989,7 @@ export function JobsQueuePanel({
               assetName={selectedAssets[0]?.original_filename}
               taskPackId={taskPackId}
               versions={packVersions}
+              parameters={builtParameters}
               onPinVersion={(ver) => {
                 setSelectedPackVersion(ver);
                 setParamValues({});

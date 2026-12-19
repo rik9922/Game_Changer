@@ -1,6 +1,7 @@
 import type {
   CalibrationProfile,
   Device,
+  FrameSuitabilityAdvisoryResponse,
   LiveFrameHeaderV1Contract,
   TaskPackSummary,
   TaskPackVersion
@@ -27,6 +28,7 @@ import {
 } from '../components/ui/index.js';
 import {
   ApiClientError,
+  adviseLiveFrame,
   createLiveSession,
   getLiveSession,
   getLiveSessionSummary,
@@ -245,6 +247,7 @@ export function LiveLaunchPage() {
       projectId: selectedProjectId,
       projectName: selectedProject?.name ?? 'Default Local Workspace',
       taskPackId: defaultPack?.id ?? 'particle-inspection',
+      taskPackVersion: defaultPack?.latest_version?.version ?? '0.1.0',
       taskPackName: defaultPack?.display_name ?? 'Particle & Material Inspection',
       sourceLabel: 'Workstation Browser Camera',
       calibrationProfileId: null,
@@ -1046,6 +1049,8 @@ export function LiveWorkspacePage() {
   const [resolutionLabel, setResolutionLabel] = useState<string | null>(null);
   const [harnessLoopRunning, setHarnessLoopRunning] = useState(false);
   const [savingSnapshot, setSavingSnapshot] = useState(false);
+  const [liveAdvisory, setLiveAdvisory] = useState<FrameSuitabilityAdvisoryResponse | null>(null);
+  const [advisingLiveFrame, setAdvisingLiveFrame] = useState(false);
   const [recordingClip, setRecordingClip] = useState(false);
   const [savingClip, setSavingClip] = useState(false);
   const [clipElapsedSec, setClipElapsedSec] = useState(0);
@@ -1568,6 +1573,7 @@ export function LiveWorkspacePage() {
       if (!rec.serverBacked) {
         const created = await createLiveSession(targetProjectId, {
           task_pack_id: rec.taskPackId,
+          task_pack_version: rec.taskPackVersion ?? '0.1.0',
           calibration_profile_id: rec.calibrationProfileId,
           source_label: rec.sourceLabel,
           device_id: rec.deviceId ?? null,
@@ -1921,6 +1927,48 @@ export function LiveWorkspacePage() {
     });
   }
 
+  async function handleCheckLiveFrameSuitability() {
+    const video = videoRef.current;
+    const projectId = sessionRecord.projectId ?? selectedProjectId;
+    if (!video || !cameraActive || !projectId || typeof document === 'undefined') {
+      notify({
+        title: 'Live camera frame unavailable',
+        message: 'Start the camera and select a project before checking frame suitability.',
+        severity: 'warning'
+      });
+      return;
+    }
+    const srcW = video.videoWidth || 640;
+    const srcH = video.videoHeight || 480;
+    const scale = Math.min(1, 640 / Math.max(1, srcW));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(16, Math.round(srcW * scale));
+    canvas.height = Math.max(16, Math.round(srcH * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+    const commaIdx = dataUrl.indexOf(',');
+    const imageBase64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+
+    setAdvisingLiveFrame(true);
+    try {
+      const res = await adviseLiveFrame(projectId, {
+        image_base64: imageBase64,
+        task_pack_id: sessionRecord.taskPackId
+      });
+      setLiveAdvisory(res);
+    } catch (err) {
+      notify({
+        title: 'Frame suitability check failed',
+        message: getStudioErrorMessage(err),
+        severity: 'warning'
+      });
+    } finally {
+      setAdvisingLiveFrame(false);
+    }
+  }
+
   function handleStopSession() {
     setHarnessLoopRunning(false);
     releaseCamera();
@@ -2021,6 +2069,62 @@ export function LiveWorkspacePage() {
                 <StatusPill tone={sessionRecord.calibrationProfileId ? 'success' : 'neutral'}>
                   {sessionRecord.calibrationProfileName ?? 'Pixel-Only (px)'}
                 </StatusPill>
+              </div>
+              <div className="stack" style={{ gap: 6 }}>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  disabled={!cameraActive || advisingLiveFrame}
+                  onClick={() => void handleCheckLiveFrameSuitability()}
+                  data-testid="live-advise-frame-btn"
+                >
+                  {advisingLiveFrame ? 'Checking Frame...' : 'Check Frame Suitability'}
+                </Button>
+                {liveAdvisory && (
+                  <div
+                    className="stack"
+                    style={{
+                      gap: 4,
+                      padding: 8,
+                      borderRadius: 'var(--cip-radius-8)',
+                      background: 'var(--cip-surface-soft)',
+                      border: '1px solid var(--cip-border-default)',
+                      fontSize: 11
+                    }}
+                    data-testid="live-advisor-result"
+                  >
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      <StatusPill
+                        tone={
+                          liveAdvisory.capture_quality_verdict === 'pass'
+                            ? 'success'
+                            : liveAdvisory.capture_quality_verdict === 'warning'
+                              ? 'warning'
+                              : 'danger'
+                        }
+                      >
+                        {liveAdvisory.capture_quality_verdict.toUpperCase()}
+                      </StatusPill>
+                      <StatusPill tone="info">Heuristic</StatusPill>
+                    </div>
+                    <div className="mono muted">
+                      Sharp {liveAdvisory.metrics.sharpness_laplacian_var.toFixed(0)} · Lum{' '}
+                      {liveAdvisory.metrics.mean_luminance.toFixed(0)} · Vig Δ{' '}
+                      {liveAdvisory.metrics.radial_vignette_delta.toFixed(0)} · Glare{' '}
+                      {(liveAdvisory.metrics.specular_glare_fraction * 100).toFixed(1)}%
+                    </div>
+                    {liveAdvisory.recommendations[0] && (
+                      <div>
+                        Suggest{' '}
+                        <strong className="mono">
+                          v{liveAdvisory.recommendations[0].recommended_version}
+                        </strong>{' '}
+                        ({liveAdvisory.recommendations[0].advisory_confidence} conf)
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
               {localCameras.length > 0 && (
                 <label className="cip-field">

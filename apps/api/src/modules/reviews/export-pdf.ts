@@ -149,6 +149,27 @@ export function renderInspectionPdf(input: {
     summaryPayload.defect_candidates_count = summaryPayload.defect_candidates.length;
     summaryPayload.defect_candidates = `[${summaryPayload.defect_candidates.length} candidate(s)]`;
   }
+  const modeParts: string[] = [];
+  if (typeof input.resultPayload.scoring_mode === 'string') {
+    modeParts.push(`scoring_mode=${input.resultPayload.scoring_mode}`);
+  }
+  if (typeof input.resultPayload.glare_suppressed_fraction === 'number') {
+    modeParts.push(
+      `glare_suppressed=${(input.resultPayload.glare_suppressed_fraction * 100).toFixed(1)}%`
+    );
+  }
+  if (typeof input.resultPayload.segmentation_mode === 'string') {
+    modeParts.push(`segmentation_mode=${input.resultPayload.segmentation_mode}`);
+  }
+  if (typeof input.resultPayload.polarity_used === 'string') {
+    modeParts.push(`polarity_used=${input.resultPayload.polarity_used}`);
+  }
+  if (typeof input.resultPayload.calibration_verified === 'boolean') {
+    modeParts.push(`calibration_verified=${String(input.resultPayload.calibration_verified)}`);
+  }
+  if (modeParts.length > 0) {
+    pushRow(`Mode & Verification: ${modeParts.join(' | ')}`);
+  }
   pushRow(`Payload Summary: ${JSON.stringify(summaryPayload)}`);
   pushRow(
     `Limitations: ${input.resultLimitations.length > 0 ? input.resultLimitations.join(' ; ') : 'none recorded'}`

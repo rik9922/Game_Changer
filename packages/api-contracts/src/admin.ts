@@ -122,3 +122,27 @@ export const AdminTerminateLiveSessionResponseSchema = Type.Object({
 export type AdminTerminateLiveSessionResponse = Static<
   typeof AdminTerminateLiveSessionResponseSchema
 >;
+
+export const AdminGovernanceTaskPackEntrySchema = Type.Object({
+  id: Type.String(),
+  versions: Type.Array(Type.String()),
+  adapters: Type.Array(Type.String()),
+  licences: Type.Array(Type.String()),
+  restricted_flag: Type.Boolean()
+});
+export type AdminGovernanceTaskPackEntry = Static<typeof AdminGovernanceTaskPackEntrySchema>;
+
+export const AdminGovernanceStatusResponseSchema = Type.Object({
+  generated_at: Type.String(),
+  migrations_applied_count: Type.Integer(),
+  task_pack_count: Type.Integer(),
+  task_pack_manifest_count: Type.Integer(),
+  task_packs: Type.Array(AdminGovernanceTaskPackEntrySchema),
+  sbom_present: Type.Boolean(),
+  sbom_app_version: Type.Union([Type.String(), Type.Null()]),
+  sbom_spec_version: Type.Union([Type.String(), Type.Null()]),
+  sbom_component_count: Type.Integer(),
+  sbom_restricted_count: Type.Integer(),
+  p63_b_status: Type.Union([Type.Literal('PRESENT'), Type.Literal('BLOCKED_BY_EXTERNAL_INPUT')])
+});
+export type AdminGovernanceStatusResponse = Static<typeof AdminGovernanceStatusResponseSchema>;

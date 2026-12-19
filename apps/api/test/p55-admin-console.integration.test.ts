@@ -231,6 +231,12 @@ describe('Phase 14 Admin Console RBAC, Scope Isolation & Live Session Terminatio
           headers: { cookie: actorAuth.cookie, 'x-csrf-token': actorAuth.csrfToken }
         });
         expect(deniedPost.statusCode).toBe(403);
+        const deniedGov = await app.inject({
+          method: 'GET',
+          url: '/api/v1/admin/governance-status',
+          headers: { cookie: actorAuth.cookie }
+        });
+        expect(deniedGov.statusCode).toBe(403);
       }
 
       // 2) Owner Alpha sees only Workspace Alpha data (zero leakage from Workspace Beta)
@@ -336,6 +342,34 @@ describe('Phase 14 Admin Console RBAC, Scope Isolation & Live Session Terminatio
       const auditEventsList = auditAfterRes.json<{ events: Array<{ resource_id: string }> }>()
         .events;
       expect(auditEventsList.some((e) => e.resource_id === sesAId)).toBe(true);
+
+      // 4) P72 live governance, Task Packs & SBOM supply-chain diagnostics
+      const govRes = await app.inject({
+        method: 'GET',
+        url: '/api/v1/admin/governance-status',
+        headers: { cookie: ownerAAuth.cookie }
+      });
+      expect(govRes.statusCode).toBe(200);
+      const gov = govRes.json<{
+        migrations_applied_count: number;
+        task_pack_count: number;
+        task_pack_manifest_count: number;
+        sbom_present: boolean;
+        sbom_component_count: number;
+        sbom_restricted_count: number;
+        p63_b_status: string;
+        task_packs: Array<{ id: string; versions: string[] }>;
+      }>();
+      expect(gov.migrations_applied_count).toBe(22);
+      expect(gov.task_pack_count).toBe(6);
+      expect(gov.task_pack_manifest_count).toBe(8);
+      expect(gov.sbom_present).toBe(true);
+      expect(gov.sbom_component_count).toBe(347);
+      expect(gov.sbom_restricted_count).toBe(0);
+      expect(gov.p63_b_status).toBe('BLOCKED_BY_EXTERNAL_INPUT');
+      expect(
+        gov.task_packs.find((t) => t.id === 'microscopy-materials-morphology')?.versions
+      ).toEqual(['0.1.0', '0.2.0']);
     } finally {
       await app.close();
     }

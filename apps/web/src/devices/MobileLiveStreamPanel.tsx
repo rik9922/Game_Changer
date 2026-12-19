@@ -1,9 +1,13 @@
-import type { LiveFrameHeaderV1Contract } from '@camera-intel/api-contracts';
+import type {
+  FrameSuitabilityAdvisoryResponse,
+  LiveFrameHeaderV1Contract
+} from '@camera-intel/api-contracts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { stopMediaStream } from '../camera/camera-utils.js';
 import { Button, Card, StatusPill } from '../components/ui/index.js';
 import {
   ApiClientError,
+  adviseLiveFrame,
   createLiveSession,
   issueLiveStreamTicket,
   pauseLiveSession,
@@ -139,6 +143,8 @@ export function MobileLiveStreamPanel({
   const [sentFrames, setSentFrames] = useState(0);
   const [ackedFrames, setAckedFrames] = useState(0);
   const [snapshotBusy, setSnapshotBusy] = useState(false);
+  const [advisorBusy, setAdvisorBusy] = useState(false);
+  const [liveAdvisory, setLiveAdvisory] = useState<FrameSuitabilityAdvisoryResponse | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -471,6 +477,32 @@ export function MobileLiveStreamPanel({
     }
   }
 
+  async function handleCheckMobileSuitability() {
+    if (!videoRef.current) return;
+    const captured = captureVideoJpegBase64(videoRef.current);
+    if (!captured) {
+      setError('Camera frame unavailable for suitability check.');
+      return;
+    }
+    setAdvisorBusy(true);
+    setError(null);
+    try {
+      const res = await adviseLiveFrame(
+        projectId,
+        {
+          image_base64: captured.base64,
+          task_pack_id: selectedPackId
+        },
+        deviceToken
+      );
+      setLiveAdvisory(res);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Frame suitability check failed.');
+    } finally {
+      setAdvisorBusy(false);
+    }
+  }
+
   async function handleStopStream() {
     const activeId = sessionId;
     stopTransportAndCamera(false);
@@ -720,6 +752,15 @@ export function MobileLiveStreamPanel({
             >
               Start Live Stream
             </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={advisorBusy}
+              onClick={() => void handleCheckMobileSuitability()}
+              data-testid="mobile-advise-frame-btn"
+            >
+              {advisorBusy ? 'Checking...' : 'Check Frame Suitability'}
+            </Button>
             <Button type="button" variant="secondary" onClick={() => stopTransportAndCamera(true)}>
               Release Camera
             </Button>
@@ -742,6 +783,15 @@ export function MobileLiveStreamPanel({
               data-testid="mobile-snapshot-btn"
             >
               {snapshotBusy ? 'Saving...' : 'Save Snapshot'}
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={advisorBusy}
+              onClick={() => void handleCheckMobileSuitability()}
+              data-testid="mobile-advise-frame-btn"
+            >
+              {advisorBusy ? 'Checking...' : 'Check Frame Suitability'}
             </Button>
             <Button
               type="button"
@@ -854,6 +904,40 @@ export function MobileLiveStreamPanel({
           </div>
         )}
       </Card>
+
+      {liveAdvisory && (
+        <Card padding="compact" data-testid="mobile-advisor-result">
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
+            <StatusPill
+              tone={
+                liveAdvisory.capture_quality_verdict === 'pass'
+                  ? 'success'
+                  : liveAdvisory.capture_quality_verdict === 'warning'
+                    ? 'warning'
+                    : 'danger'
+              }
+            >
+              Quality: {liveAdvisory.capture_quality_verdict.toUpperCase()}
+            </StatusPill>
+            <StatusPill tone="info">Heuristic Advisory</StatusPill>
+          </div>
+          <div className="small mono muted">
+            Sharp {liveAdvisory.metrics.sharpness_laplacian_var.toFixed(0)} · Lum{' '}
+            {liveAdvisory.metrics.mean_luminance.toFixed(0)} · Vig Δ{' '}
+            {liveAdvisory.metrics.radial_vignette_delta.toFixed(0)} · Glare{' '}
+            {(liveAdvisory.metrics.specular_glare_fraction * 100).toFixed(1)}%
+          </div>
+          {liveAdvisory.recommendations[0] && (
+            <div className="small" style={{ marginTop: 4 }}>
+              Suggested:{' '}
+              <strong className="mono">
+                v{liveAdvisory.recommendations[0].recommended_version}
+              </strong>{' '}
+              ({liveAdvisory.recommendations[0].advisory_confidence} confidence)
+            </div>
+          )}
+        </Card>
+      )}
     </div>
   );
 }

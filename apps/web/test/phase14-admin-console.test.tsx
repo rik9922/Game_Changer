@@ -130,5 +130,7 @@ describe('Phase 14 Complete Admin Console & Catalog Sync (P55)', () => {
     expect(renderAdmin(<AdminDiagnosticsConsolePage />)).toContain(
       'admin-diagnostics-console-page'
     );
+    expect(src('admin/AdminConsolePages.tsx')).toContain('admin-governance-status-card');
+    expect(src('lib/api.ts')).toContain('/api/v1/admin/governance-status');
   });
 });

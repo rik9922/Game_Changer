@@ -2,6 +2,7 @@ import {
   ErrorEnvelopeSchema,
   FrameSuitabilityAdviseRequestSchema,
   FrameSuitabilityAdvisoryResponseSchema,
+  LiveFrameSuitabilityAdviseRequestSchema,
   ModelArtifactListResponseSchema,
   ModelArtifactSchema,
   RegisterModelArtifactRequestSchema,
@@ -36,6 +37,7 @@ export interface TaskPackRoutesOptions {
   taskPackService: TaskPackService;
   mediaStorage?: MediaStorageAdapter;
   requireAuth: (request: FastifyRequest) => Promise<void>;
+  requireUserOrDeviceAuth?: (request: FastifyRequest) => Promise<void>;
 }
 
 export const taskPackRoutes: FastifyPluginAsync<TaskPackRoutesOptions> = async (fastify, opts) => {
@@ -352,6 +354,74 @@ export const taskPackRoutes: FastifyPluginAsync<TaskPackRoutesOptions> = async (
         request.body.asset_id,
         auth.user.id
       );
+      return runFrameSuitabilityAdvisory({
+        imageBytes,
+        ...(request.body.task_pack_id ? { taskPackId: request.body.task_pack_id } : {})
+      });
+    }
+  );
+
+  app.post(
+    '/api/v1/projects/:projectId/live/advise-frame',
+    {
+      preHandler: opts.requireUserOrDeviceAuth ?? opts.requireAuth,
+      schema: {
+        params: Type.Object({ projectId: Type.String({ minLength: 1 }) }),
+        body: LiveFrameSuitabilityAdviseRequestSchema,
+        response: {
+          200: FrameSuitabilityAdvisoryResponseSchema,
+          401: ErrorEnvelopeSchema,
+          403: ErrorEnvelopeSchema,
+          404: ErrorEnvelopeSchema,
+          422: ErrorEnvelopeSchema,
+          500: ErrorEnvelopeSchema
+        }
+      }
+    },
+    async (request) => {
+      const [project] = await opts.db
+        .select()
+        .from(projects)
+        .where(eq(projects.id, request.params.projectId))
+        .limit(1);
+      if (!project) {
+        throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Project not found');
+      }
+      if (request.deviceContext) {
+        if (request.deviceContext.workspaceId !== project.workspaceId) {
+          throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Project not found');
+        }
+      } else {
+        const auth = getAuthContext(request);
+        await requireWorkspaceMembership(opts.db, project.workspaceId, auth.user.id);
+      }
+
+      const imageBytes = Buffer.from(request.body.image_base64, 'base64');
+      const maxLiveBytes = 5 * 1024 * 1024;
+      if (imageBytes.length < 12 || imageBytes.length > maxLiveBytes) {
+        throw new AppError(
+          422,
+          'ADVISOR_IMAGE_SIZE_INVALID',
+          'Live frame must decode to between 12 bytes and 5 MiB'
+        );
+      }
+      const isPng =
+        imageBytes[0] === 0x89 &&
+        imageBytes[1] === 0x50 &&
+        imageBytes[2] === 0x4e &&
+        imageBytes[3] === 0x47;
+      const isJpeg = imageBytes[0] === 0xff && imageBytes[1] === 0xd8 && imageBytes[2] === 0xff;
+      const isWebp =
+        imageBytes.subarray(0, 4).toString('ascii') === 'RIFF' &&
+        imageBytes.subarray(8, 12).toString('ascii') === 'WEBP';
+      if (!isPng && !isJpeg && !isWebp) {
+        throw new AppError(
+          422,
+          'UNSUPPORTED_INPUT_MIME',
+          'Live frame pre-flight accepts PNG, JPEG, or WebP images only'
+        );
+      }
+
       return runFrameSuitabilityAdvisory({
         imageBytes,
         ...(request.body.task_pack_id ? { taskPackId: request.body.task_pack_id } : {})
