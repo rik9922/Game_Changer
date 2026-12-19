@@ -16,6 +16,7 @@ from vision_worker.contracts import (
     TaskPackExecutionSpec,
     TaskPackModelArtifactRef,
 )
+from vision_worker.manufacturing_inspection import run_manufacturing_surface_inspection
 from vision_worker.particle_inspection import run_particle_inspection
 from vision_worker.processors import (
     ProcessingError,
@@ -348,11 +349,64 @@ class OpenCvParticleWatershedAdapter(TaskPackAdapter):
             )
 
 
+class OpenCvSurfaceAnomalyAdapter(TaskPackAdapter):
+    adapter_id = "opencv_surface_anomaly"
+    algorithm_version = "opencv-surface-anomaly-0.1"
+
+    def validate_inputs(
+        self,
+        context: AdapterContext,
+        inputs: list[tuple[JobInputManifestItem, bytes]],
+        parameters: dict[str, Any],
+    ) -> None:
+        del context, parameters
+        if not inputs or len(inputs) > 10:
+            raise ProcessingError(
+                "INVALID_INPUT_COUNT",
+                f"manufacturing-surface-inspection requires 1..10 images (got {len(inputs)})",
+                retryable=False,
+            )
+
+    def execute(
+        self,
+        context: AdapterContext,
+        inputs: list[tuple[JobInputManifestItem, bytes]],
+        parameters: dict[str, Any],
+    ) -> AnalysisResultEnvelope:
+        return run_manufacturing_surface_inspection(
+            inputs,
+            parameters,
+            max_pixels=context.max_pixels,
+            worker_id=context.worker_id,
+            progress_cb=context.progress_cb,
+        )
+
+    def validate_result(self, context: AdapterContext, result: AnalysisResultEnvelope) -> None:
+        del context
+        required = {
+            "coordinate_space",
+            "evidence_category",
+            "benchmark_status",
+            "abstained",
+            "capture_quality_verdict",
+            "defect_candidate_count",
+            "human_review_required",
+            "items",
+        }
+        if not required.issubset(result.payload.keys()):
+            raise ProcessingError(
+                "INVALID_ADAPTER_OUTPUT",
+                "opencv_surface_anomaly output missing required result fields",
+                retryable=False,
+            )
+
+
 TRUSTED_ADAPTERS: dict[str, TaskPackAdapter] = {
     "opencv_baseline": OpenCvBaselineAdapter(),
     "opencv_calibration": OpenCvCalibrationAdapter(),
     "sample_color_histogram": SampleColorHistogramAdapter(),
     "opencv_particle_watershed": OpenCvParticleWatershedAdapter(),
+    "opencv_surface_anomaly": OpenCvSurfaceAnomalyAdapter(),
 }
 
 TASK_PACK_ADAPTER_MAP: dict[str, str] = {
@@ -360,6 +414,7 @@ TASK_PACK_ADAPTER_MAP: dict[str, str] = {
     "calibration-check": "opencv_calibration",
     "sample-color-stats": "sample_color_histogram",
     "particle-inspection": "opencv_particle_watershed",
+    "manufacturing-surface-inspection": "opencv_surface_anomaly",
 }
 
 

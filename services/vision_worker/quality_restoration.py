@@ -96,6 +96,9 @@ def compute_quality_metrics(bgr: np.ndarray) -> dict[str, float | int]:
     laplacian = cv2.Laplacian(gray, cv2.CV_64F)
     laplacian_var = round(float(np.var(laplacian)), 4)
 
+    gray_denoised = cv2.GaussianBlur(gray, (3, 3), 0.8)
+    denoised_laplacian_var = round(float(np.var(cv2.Laplacian(gray_denoised, cv2.CV_64F))), 4)
+
     gx = cv2.Sobel(gray, cv2.CV_64F, 1, 0, ksize=3)
     gy = cv2.Sobel(gray, cv2.CV_64F, 0, 1, ksize=3)
     tenengrad = round(float(np.mean(gx * gx + gy * gy)), 4)
@@ -110,6 +113,9 @@ def compute_quality_metrics(bgr: np.ndarray) -> dict[str, float | int]:
     glare_ratio = round(float(np.mean(gray >= 250)), 4)
 
     noise_sigma = _estimate_noise_sigma(gray)
+    sharpness_to_noise_ratio = round(
+        denoised_laplacian_var / max(1.0, float(noise_sigma) * float(noise_sigma)), 4
+    )
     illum_nonunif = _compute_illumination_nonuniformity(gray)
 
     return {
@@ -117,6 +123,8 @@ def compute_quality_metrics(bgr: np.ndarray) -> dict[str, float | int]:
         "height": h,
         "megapixels": round((w * h) / 1_000_000.0, 5),
         "laplacian_var": laplacian_var,
+        "denoised_laplacian_var": denoised_laplacian_var,
+        "sharpness_to_noise_ratio": sharpness_to_noise_ratio,
         "tenengrad_score": tenengrad,
         "mean_luminance": mean_lum,
         "rms_contrast": rms_contrast,

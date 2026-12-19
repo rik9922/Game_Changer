@@ -81,6 +81,7 @@ import { LiveStreamClient, mapLiveResultToUiOverlay } from './liveStreamClient.j
 const LIVE_CANDIDATE_PACKS = new Set([
   'baseline-inspection',
   'particle-inspection',
+  'manufacturing-surface-inspection',
   'sample-color-stats'
 ]);
 
@@ -669,6 +670,9 @@ export function LiveSetupPreflightPage() {
                 ) : (
                   <>
                     <option value="particle-inspection">Particle &amp; Material Inspection</option>
+                    <option value="manufacturing-surface-inspection">
+                      Manufacturing Surface Inspection (VisA Benchmark)
+                    </option>
                     <option value="baseline-inspection">Baseline Classical Inspection</option>
                     <option value="sample-color-stats">Sample Color Statistics</option>
                   </>
@@ -786,8 +790,21 @@ export function LiveSetupPreflightPage() {
                 <code className="cip-inline-code">{packId}</code> is a batch-only pack and cannot
                 execute continuous live streaming. Select{' '}
                 <code className="cip-inline-code">particle-inspection</code>,{' '}
+                <code className="cip-inline-code">manufacturing-surface-inspection</code>,{' '}
                 <code className="cip-inline-code">baseline-inspection</code>, or{' '}
                 <code className="cip-inline-code">sample-color-stats</code>, or use Batch Analysis.
+              </InfoBanner>
+            )}
+            {packId === 'manufacturing-surface-inspection' && (
+              <InfoBanner
+                tone="info"
+                title="Benchmark-Stage Manufacturing Surface Pack (Not Factory Qualified)"
+              >
+                <code className="cip-inline-code">manufacturing-surface-inspection</code> is
+                benchmarked on Amazon VisA (<code className="cip-inline-code">CC BY 4.0</code>{' '}
+                capsules &amp; candle). Capture-quality failures abstain separately as{' '}
+                <code className="cip-inline-code">CAPTURE_QUALITY_FAIL_NOT_PRODUCT_DEFECT</code> so
+                flagged candidates require human review before acceptance.
               </InfoBanner>
             )}
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>

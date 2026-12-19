@@ -28,6 +28,10 @@ coverage/
 
 # Local media, model weights & temp data
 /data/local/
+/data/external/
+/data/processed/
+/data/synthetic/
+/data/benchmark/predictions/
 /storage/
 /models/weights/
 /tmp/

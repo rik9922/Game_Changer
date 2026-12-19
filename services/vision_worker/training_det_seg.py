@@ -265,11 +265,15 @@ def decode_grid_detector_outputs(
         )
     grid_h, grid_w = int(arr.shape[1]), int(arr.shape[2])
     obj_probs = _sigmoid(arr[4])
+    obj_f32 = obj_probs.astype(np.float32)
+    local_peak = obj_f32 >= (cv2.dilate(obj_f32, np.ones((3, 3), dtype=np.uint8)) - 1e-6)
     cls_probs = _softmax_axis(arr[5 : 5 + c_count], axis=0)
 
     candidates: list[dict[str, Any]] = []
     for gy in range(grid_h):
         for gx in range(grid_w):
+            if not bool(local_peak[gy, gx]):
+                continue
             obj = float(obj_probs[gy, gx])
             cls_vec = cls_probs[:, gy, gx]
             cls_idx = int(np.argmax(cls_vec))
@@ -473,9 +477,29 @@ def _encode_det_targets_batch(
             ty = cy * DET_GRID_SIZE - float(gy)
             tw = float(np.log(max(1e-2, (bw / img_w) * DET_GRID_SIZE / 3.0)))
             th = float(np.log(max(1e-2, (bh / img_h) * DET_GRID_SIZE / 3.0)))
+
+            c_idx = class_to_idx.get(str(box["label"]), 0)
+            x1_g = max(0, min(DET_GRID_SIZE - 1, int((bx / img_w) * DET_GRID_SIZE)))
+            y1_g = max(0, min(DET_GRID_SIZE - 1, int((by / img_h) * DET_GRID_SIZE)))
+            x2_g = max(0, min(DET_GRID_SIZE - 1, int(((bx + bw) / img_w) * DET_GRID_SIZE)))
+            y2_g = max(0, min(DET_GRID_SIZE - 1, int(((by + bh) / img_h) * DET_GRID_SIZE)))
+            for iy in range(y1_g, y2_g + 1):
+                for ix in range(x1_g, x2_g + 1):
+                    # Encode CenterNet-style soft negative relaxation in obj_target (<0 signals
+                    # box interior with soft Gaussian decay weight stored as -(gaussian_val) < 0)
+                    # while keeping the exact center cell == 1.0.
+                    d2 = float((ix - gx) ** 2 + (iy - gy) ** 2)
+                    g_val = float(np.exp(-d2 / 1.5))
+                    if (ix != gx or iy != gy) and obj_target[b_idx, iy, ix] < 0.5:
+                        prev = (
+                            -obj_target[b_idx, iy, ix] if obj_target[b_idx, iy, ix] < 0.0 else 0.0
+                        )
+                        obj_target[b_idx, iy, ix] = -max(prev, g_val)
+                        cls_target[b_idx, :, iy, ix] = 0.0
+                        cls_target[b_idx, c_idx, iy, ix] = 1.0
+
             obj_target[b_idx, gy, gx] = 1.0
             box_target[b_idx, :, gy, gx] = [tx, ty, tw, th]
-            c_idx = class_to_idx.get(str(box["label"]), 0)
             cls_target[b_idx, :, gy, gx] = 0.0
             cls_target[b_idx, c_idx, gy, gx] = 1.0
     return obj_target, box_target, cls_target
@@ -525,6 +549,8 @@ def train_compact_grid_detector(
         if rng_offset > 0:
             rng.random(rng_offset)
     else:
+        head_b = np.zeros((out_ch,), dtype=np.float64)
+        head_b[4] = -2.2  # Sparse-foreground focal prior (~0.10) avoids initial FP flooding
         weights = {
             "w1": rng.normal(0.0, np.sqrt(2.0 / 27.0), size=(c1, 3, 3, 3)),
             "b1": np.zeros((c1,), dtype=np.float64),
@@ -533,7 +559,7 @@ def train_compact_grid_detector(
             "w3": rng.normal(0.0, np.sqrt(2.0 / (c2 * 9.0)), size=(c3, c2, 3, 3)),
             "b3": np.zeros((c3,), dtype=np.float64),
             "head_w": rng.normal(0.0, 0.05, size=(out_ch, c3, 1, 1)),
-            "head_b": np.zeros((out_ch,), dtype=np.float64),
+            "head_b": head_b,
         }
         velocities = {k: np.zeros_like(v) for k, v in weights.items()}
         start_epoch = 0
@@ -569,7 +595,6 @@ def train_compact_grid_detector(
     def _compute_loss_and_grads(
         xb: np.ndarray, ob: np.ndarray, bb: np.ndarray, cb: np.ndarray
     ) -> tuple[float, float, dict[str, np.ndarray]]:
-        bn = float(xb.shape[0])
         z1, cols1 = _conv2d_s2_forward(xb, weights["w1"], weights["b1"])
         h1 = np.maximum(0.0, z1)
         z2, cols2 = _conv2d_s2_forward(h1, weights["w2"], weights["b2"])
@@ -583,22 +608,28 @@ def train_compact_grid_detector(
         obj_p = _sigmoid(preds[:, 4])
         cls_p = _softmax_axis(preds[:, 5:], axis=1)
 
-        pos_mask = ob  # (N, 16, 16)
+        pos_mask = (ob > 0.5).astype(np.float64)  # (N, 16, 16)
+        soft_y = np.where(ob < 0.0, -ob, np.where(ob > 0.5, 1.0, 0.0))
+        neg_weight = (1.0 - pos_mask) * ((1.0 - soft_y) ** 4)
+        cls_mask = ((ob > 0.5) | (ob < -0.1)).astype(np.float64)
         pos_count = max(1.0, float(np.sum(pos_mask)))
-        neg_weight = 0.25
+        cls_count = max(1.0, float(np.sum(cls_mask)))
 
-        # Objectness BCE (positive weighted higher to handle sparse foreground)
-        obj_w = np.where(ob > 0.5, 1.0, neg_weight)
-        obj_loss = -np.sum(
-            obj_w
-            * (
-                ob * np.log(np.clip(obj_p, 1e-8, 1.0))
-                + (1.0 - ob) * np.log(np.clip(1.0 - obj_p, 1e-8, 1.0))
-            )
-        ) / (bn * DET_GRID_SIZE * DET_GRID_SIZE)
-        d_obj_logit = obj_w * (obj_p - ob) / (bn * DET_GRID_SIZE * DET_GRID_SIZE)
+        # CenterNet Gaussian-relaxed focal loss (gamma=2), normalized by pos_count (Lin et al.)
+        obj_p_c = np.clip(obj_p, 1e-8, 1.0 - 1e-8)
+        fl_pos = -np.sum(pos_mask * ((1.0 - obj_p_c) ** 2) * np.log(obj_p_c)) / pos_count
+        fl_neg = -np.sum(neg_weight * (obj_p_c**2) * np.log(1.0 - obj_p_c)) / pos_count
+        obj_loss = fl_pos + 0.5 * fl_neg
 
-        # Box L2 regression on positive cells
+        d_fl_pos = (
+            pos_mask * ((1.0 - obj_p_c) ** 2) * (2.0 * obj_p_c * np.log(obj_p_c) - (1.0 - obj_p_c))
+        ) / pos_count
+        d_fl_neg = (
+            neg_weight * (obj_p_c**2) * (obj_p_c - 2.0 * (1.0 - obj_p_c) * np.log(1.0 - obj_p_c))
+        ) / pos_count
+        d_obj_logit = d_fl_pos + 0.5 * d_fl_neg
+
+        # Box L2 regression on positive center cells
         pos_4 = pos_mask[:, None, :, :]
         diff_xy = (sig_xy - bb[:, 0:2]) * pos_4
         diff_wh = (pred_wh - bb[:, 2:4]) * pos_4
@@ -606,11 +637,11 @@ def train_compact_grid_detector(
         d_xy = (diff_xy * sig_xy * (1.0 - sig_xy)) / pos_count
         d_wh = diff_wh / pos_count
 
-        # Class CE on positive cells
+        # Class CE on all foreground GT-box footprint cells
         cls_loss = -float(
-            np.sum(pos_mask[:, None, :, :] * cb * np.log(np.clip(cls_p, 1e-8, 1.0))) / pos_count
+            np.sum(cls_mask[:, None, :, :] * cb * np.log(np.clip(cls_p, 1e-8, 1.0))) / cls_count
         )
-        d_cls = pos_mask[:, None, :, :] * (cls_p - cb) / pos_count
+        d_cls = cls_mask[:, None, :, :] * (cls_p - cb) / cls_count
 
         d_preds = np.zeros_like(preds)
         d_preds[:, 0:2] = 2.0 * d_xy

@@ -1,0 +1,30 @@
+[
+  {
+    "rel_path": "metadata/Data_exper.xlsx",
+    "bytes": 33049,
+    "sha256": "6f4ea3cc49bbc71e45a2ceb55c3eaa2c1533f7a7c4fc2bd02a8aea0cceeaff61",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "videos/Fig1_a.mp4",
+    "bytes": 3267008,
+    "sha256": "457d636d01ceff53bae0d3dbf0b789b729c246eaa8f5b9548caa20930f0f47e8",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "videos/Fig1_b.mp4",
+    "bytes": 3375660,
+    "sha256": "a5cef840ad49a3f90fe9cf151ec25da4d12b2acce7dee55cee2d72068f1d8f5b",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "videos/Fig1_c.mp4",
+    "bytes": 4740641,
+    "sha256": "3f5c3a328fb96d2c083b88f658b00f97626e6a8056c0256dc62021d9c4dbd557",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  }
+]

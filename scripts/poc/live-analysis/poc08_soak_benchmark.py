@@ -38,14 +38,20 @@ class SoakBucketMetric:
     frames_submitted: int
     frames_processed: int
     dropped_superseded: int
+    frames_abstained: int
     errors: int
     e2e_p50_ms: float
     e2e_p95_ms: float
     e2e_p99_ms: float
+    result_age_p50_ms: float
+    result_age_p95_ms: float
     worker_p50_ms: float
     worker_p95_ms: float
+    decode_p50_ms: float
+    preprocess_p50_ms: float
     inference_p50_ms: float
     postprocess_p50_ms: float
+    max_queue_depth: int
     server_rss_mb: float
     server_cpu_pct: float
 
@@ -203,6 +209,7 @@ def run_soak(
         total_submitted = 0
         total_processed = 0
         total_dropped_superseded = 0
+        total_abstained = 0
         total_errors = 0
         bucket_data: dict[int, dict[str, Any]] = {}
 
@@ -214,9 +221,13 @@ def run_soak(
                     "submitted": 0,
                     "processed": 0,
                     "dropped": 0,
+                    "abstained": 0,
                     "errors": 0,
                     "e2e_ms": [],
+                    "result_age_ms": [],
                     "worker_ms": [],
+                    "decode_ms": [],
+                    "preprocess_ms": [],
                     "inference_ms": [],
                     "postprocess_ms": [],
                     "rss_mb": 0.0,
@@ -228,7 +239,7 @@ def run_soak(
         start_mono = time.perf_counter()
 
         def _worker_loop() -> None:
-            nonlocal total_processed, total_errors
+            nonlocal total_processed, total_abstained, total_errors
             assert sock is not None
             while True:
                 with slot_cond:
@@ -267,6 +278,9 @@ def run_soak(
                     (resp_len,) = struct.unpack(">I", _recv_exact(sock, 4))
                     resp = json.loads(_recv_exact(sock, resp_len).decode("utf-8"))
                     e2e_ms = (time.perf_counter() - submitted_mono) * 1000.0
+                    capture_ts = float(header.get("capture_ts_ms", 0.0))
+                    completed_ts = float(resp.get("completed_ts_ms", capture_ts))
+                    result_age_ms = max(0.0, completed_ts - capture_ts)
                     timings = resp.get("timings_ms", {})
                     is_err = "error_code" in resp
                     with stats_lock:
@@ -277,8 +291,14 @@ def run_soak(
                         else:
                             total_processed += 1
                             b["processed"] += 1
+                            if bool(resp.get("abstained", False)):
+                                total_abstained += 1
+                                b["abstained"] += 1
                             b["e2e_ms"].append(float(e2e_ms))
+                            b["result_age_ms"].append(float(result_age_ms))
                             b["worker_ms"].append(float(timings.get("worker_total", e2e_ms)))
+                            b["decode_ms"].append(float(timings.get("decode", 0.0)))
+                            b["preprocess_ms"].append(float(timings.get("preprocess", 0.0)))
                             b["inference_ms"].append(float(timings.get("inference", 0.0)))
                             b["postprocess_ms"].append(float(timings.get("postprocess", 0.0)))
                             rss_val = float(resp.get("worker_rss_mb", 0.0))
@@ -377,14 +397,20 @@ def run_soak(
                     frames_submitted=int(raw_b["submitted"]),
                     frames_processed=int(raw_b["processed"]),
                     dropped_superseded=int(raw_b["dropped"]),
+                    frames_abstained=int(raw_b["abstained"]),
                     errors=int(raw_b["errors"]),
                     e2e_p50_ms=_percentile(raw_b["e2e_ms"], 50.0),
                     e2e_p95_ms=_percentile(raw_b["e2e_ms"], 95.0),
                     e2e_p99_ms=_percentile(raw_b["e2e_ms"], 99.0),
+                    result_age_p50_ms=_percentile(raw_b["result_age_ms"], 50.0),
+                    result_age_p95_ms=_percentile(raw_b["result_age_ms"], 95.0),
                     worker_p50_ms=_percentile(raw_b["worker_ms"], 50.0),
                     worker_p95_ms=_percentile(raw_b["worker_ms"], 95.0),
+                    decode_p50_ms=_percentile(raw_b["decode_ms"], 50.0),
+                    preprocess_p50_ms=_percentile(raw_b["preprocess_ms"], 50.0),
                     inference_p50_ms=_percentile(raw_b["inference_ms"], 50.0),
                     postprocess_p50_ms=_percentile(raw_b["postprocess_ms"], 50.0),
+                    max_queue_depth=1,
                     server_rss_mb=round(float(raw_b["rss_mb"]), 2),
                     server_cpu_pct=round(float(raw_b["cpu_pct"]), 1),
                 )
@@ -442,7 +468,9 @@ def run_soak(
             "frames_submitted": total_submitted,
             "frames_processed": total_processed,
             "dropped_superseded": total_dropped_superseded,
+            "frames_abstained": total_abstained,
             "errors": total_errors,
+            "max_queue_depth": 1,
             "frame_accounting_exact": accounted == total_submitted,
             "drop_ratio": drop_ratio,
             "min_rss_mb": min_rss_mb,

@@ -60,6 +60,50 @@ export const PUBLIC_TASK_PACKS: PublicTaskPackSpec[] = [
     ]
   },
   {
+    id: 'manufacturing-surface-inspection',
+    version: '0.1.0',
+    displayName: 'Manufacturing Surface Inspection (VisA Benchmark Baseline)',
+    domain: 'manufacturing',
+    adapter: 'opencv_surface_anomaly',
+    description:
+      'Benchmark-stage surface anomaly localization for controlled manufacturing bench setups using Lab color and local texture deviation, separated capture-quality gates, and mandatory human review.',
+    coverImage: '/assets/task-packs/baseline-inspection.png',
+    liveReadiness: 'Live Supported',
+    licence: 'MIT',
+    thirdPartyNotices: [
+      'OpenCV (Apache-2.0)',
+      'NumPy (BSD-3-Clause)',
+      'Amazon Visual Anomaly (VisA) benchmark dataset (CC BY 4.0)'
+    ],
+    calibrationRequirement: 'Optional planar scale calibration (defaults to pixel coordinates)',
+    intendedUse: [
+      'Flagging candidate surface anomalies and 8x8 spatial heatmaps on controlled matte bench inspections',
+      'Separating capture-quality failures (blur, underexposure, glare) from product defect candidates'
+    ],
+    nonGoals: [
+      'Autonomous factory pass/fail certification without physical factory sample validation',
+      'Internal, hidden, X-ray, or chemical defect detection from a single RGB camera',
+      'Particle counting or soil/biological grading'
+    ],
+    limitations: [
+      'Benchmark-stage on Amazon VisA (CC BY 4.0 capsules & candle); NOT factory-qualified for production lines.',
+      'High anomaly scores require human review; capture-quality failures trigger abstention separately.',
+      'Measurements remain in pixel units unless a valid co-planar calibration profile is supplied.'
+    ],
+    parameters: [
+      { name: 'anomaly_threshold', type: 'number', constraints: '1.0 .. 15.0' },
+      { name: 'abstain_margin', type: 'number', constraints: '0.0 .. 2.0' },
+      { name: 'min_region_area_px', type: 'integer', constraints: '4 .. 50000 px' },
+      { name: 'min_sharpness_variance', type: 'number', constraints: '5 .. 500' },
+      { name: 'max_glare_fraction', type: 'number', constraints: '0.01 .. 0.60' },
+      {
+        name: 'surface_category',
+        type: 'string',
+        constraints: 'general_bench_surface | capsules | candle'
+      }
+    ]
+  },
+  {
     id: 'baseline-inspection',
     version: '0.1.0',
     displayName: 'Baseline Classical Inspection',
@@ -185,7 +229,12 @@ export const PUBLIC_INDUSTRIES: PublicIndustrySpec[] = [
       'Measures only the visible top surface; does not estimate mass, density, or occluded layers.',
       'Automated defect classification requires domain-labeled datasets and explicit owner model approval.'
     ],
-    recommendedPackIds: ['particle-inspection', 'baseline-inspection', 'calibration-check']
+    recommendedPackIds: [
+      'manufacturing-surface-inspection',
+      'particle-inspection',
+      'baseline-inspection',
+      'calibration-check'
+    ]
   },
   {
     slug: 'agriculture',
@@ -313,7 +362,7 @@ export const PUBLIC_FEATURE_PAGES: PublicFeatureSpec[] = [
       'Plug domain-specific inspection logic into a shared local runtime using declarative JSON schemas, pinned adapters, and explicit capability manifests.',
     architectureHighlights: [
       'Every Task Pack declares strict parameters_schema, result_schema, resource budgets, and third-party notices.',
-      'Four built-in MIT/Apache-2.0 baselines cover granular particle counting, general segmentation, intrinsic calibration, and color diagnostics.',
+      'Five built-in MIT/Apache-2.0 baselines cover manufacturing surface anomaly screening, granular particle counting, general segmentation, intrinsic calibration, and color diagnostics.',
       'Never executes arbitrary downloaded code without explicit sandbox and manifest validation.'
     ],
     operationalGuarantees: [

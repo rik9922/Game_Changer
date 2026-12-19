@@ -9,6 +9,7 @@ from typing import Any
 import cv2
 import numpy as np
 from numpy.typing import NDArray
+from scipy import ndimage
 
 from vision_worker.calibration import (
     measure_planar_distance,
@@ -74,12 +75,75 @@ def _merge_watershed_peaks(
     return accepted
 
 
+def _merge_watershed_peaks_adaptive(
+    dist_map: NDArray[np.float32],
+    comp_mask: NDArray[np.uint8],
+    peak_ratio: float,
+    *,
+    smooth_scale: float = 0.0,
+    valley_ratio: float = 0.82,
+    min_sep_factor: float = 0.0,
+) -> list[tuple[int, int]]:
+    max_val = float(np.max(dist_map))
+    if max_val < 3.0:
+        return []
+
+    if smooth_scale > 0.0:
+        sigma = max(1.2, min(4.0, max_val * smooth_scale))
+        ksize = int(round(sigma * 3.0)) * 2 + 1
+        smoothed = cv2.GaussianBlur(dist_map, (ksize, ksize), sigma)
+        win = max(7, min(25, (int(round(max_val * 0.55)) | 1)))
+        dilated = cv2.dilate(smoothed, np.ones((win, win), dtype=np.uint8))
+        peak_thresh = max(3.5, peak_ratio * max_val)
+    else:
+        smoothed = cv2.GaussianBlur(dist_map, (5, 5), 0.8)
+        dilated = cv2.dilate(smoothed, np.ones((7, 7), dtype=np.uint8))
+        peak_thresh = max(2.5, peak_ratio * max_val)
+
+    raw_peaks = ((smoothed >= dilated - 1e-5) & (smoothed >= peak_thresh) & (comp_mask > 0)).astype(
+        np.uint8
+    )
+
+    num_p, _lbl, _stats, centroids = cv2.connectedComponentsWithStats(raw_peaks)
+    candidates: list[tuple[float, int, int]] = []
+    h, w = int(dist_map.shape[0]), int(dist_map.shape[1])
+    score_map = smoothed if smooth_scale > 0.0 else dist_map
+    for idx in range(1, int(num_p)):
+        cx = max(0, min(w - 1, int(round(float(centroids[idx, 0])))))
+        cy = max(0, min(h - 1, int(round(float(centroids[idx, 1])))))
+        candidates.append((float(score_map[cy, cx]), cx, cy))
+
+    candidates.sort(reverse=True, key=lambda item: item[0])
+    accepted: list[tuple[int, int]] = []
+    for val_c, cx, cy in candidates:
+        should_accept = True
+        for ax, ay in accepted:
+            dist_eu = math.hypot(cx - ax, cy - ay)
+            min_peak = min(val_c, float(score_map[ay, ax]))
+            if min_sep_factor > 0.0 and dist_eu < max(6.0, min_sep_factor * min_peak):
+                should_accept = False
+                break
+            line_len = max(2, int(math.ceil(dist_eu)))
+            xs = np.linspace(ax, cx, num=line_len).astype(np.int32)
+            ys = np.linspace(ay, cy, num=line_len).astype(np.int32)
+            valley_min = float(np.min(score_map[ys, xs]))
+            # Only keep distinct watershed seed if a clear neck/valley exists between centers
+            if valley_min >= valley_ratio * min_peak:
+                should_accept = False
+                break
+        if should_accept:
+            accepted.append((cx, cy))
+
+    return accepted
+
+
 def analyze_particle_image(
     manifest: JobInputManifestItem,
     raw_bytes: bytes,
     *,
     max_pixels: int,
     parameters: dict[str, Any],
+    timings_out: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     actual_sha = hashlib.sha256(raw_bytes).hexdigest()
     if actual_sha.lower() != manifest.sha256.lower():
@@ -89,7 +153,9 @@ def analyze_particle_image(
             retryable=False,
         )
 
+    t_dec0 = time.perf_counter()
     decoded = cv2.imdecode(np.frombuffer(raw_bytes, dtype=np.uint8), cv2.IMREAD_COLOR)
+    t_dec1 = time.perf_counter()
     if decoded is None or decoded.size == 0:
         raise ProcessingError(
             "INVALID_IMAGE_DECODE",
@@ -115,6 +181,7 @@ def analyze_particle_image(
     gray = cv2.cvtColor(working, cv2.COLOR_BGR2GRAY)
     mean_luminance = float(np.mean(gray))
     sharpness_score = float(np.var(cv2.Laplacian(gray, cv2.CV_64F)))
+    t_prep1 = time.perf_counter()
 
     min_area = int(parameters.get("min_particle_area_px", 25))
     max_area = int(parameters.get("max_particle_area_px", 150000))
@@ -158,18 +225,47 @@ def analyze_particle_image(
     bg_lab = _estimate_border_background_lab(lab_img)
     delta_e_map = np.sqrt(np.sum((lab_img - bg_lab[None, None, :]) ** 2, axis=2))
 
-    # Avoid segmenting background noise when tray contains no high-contrast foreground objects
+    # P60 reversible segmentation strategy: preserve border_lab_v1 for uniform studio trays
+    # and switch to bimodal smoothed Otsu when objects occupy frame borders or image is monochrome.
+    requested_mode = str(parameters.get("_segmentation_mode", "adaptive_bimodal_v2"))
+    strip = max(4, min(16, min(work_h, work_w) // 20))
+    border_l = np.concatenate(
+        [
+            lab_img[:strip, :, 0].ravel(),
+            lab_img[work_h - strip :, :, 0].ravel(),
+            lab_img[:, :strip, 0].ravel(),
+            lab_img[:, work_w - strip :, 0].ravel(),
+        ]
+    )
+    border_l_std = float(np.std(border_l))
+    use_bimodal_fg = requested_mode == "adaptive_bimodal_v2" and border_l_std >= 12.0
+    strategy_used = "border_lab_v1"
+
     fg_fraction = 0.0
     fg_mask = np.zeros((work_h, work_w), dtype=np.uint8)
-    if float(np.percentile(delta_e_map, 98.0)) >= 10.0:
-        u8_delta = np.clip(delta_e_map * 2.5, 0, 255).astype(np.uint8)
-        otsu_t, _ = cv2.threshold(u8_delta, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-        eff_t = max(28, int(otsu_t))
-        raw_fg = ((u8_delta >= eff_t) & (delta_e_map >= 10.0)).astype(np.uint8) * 255
-        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
-        fg_open = cv2.morphologyEx(raw_fg, cv2.MORPH_OPEN, kernel)
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+    if use_bimodal_fg:
+        strategy_used = "adaptive_bimodal_v2"
+        gray_smooth = cv2.GaussianBlur(gray, (5, 5), 1.0)
+        _otsu_gray, bin_mask = cv2.threshold(
+            gray_smooth, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU
+        )
+        if float(np.count_nonzero(bin_mask)) / float(work_w * work_h) > 0.60:
+            bin_mask = cv2.bitwise_not(bin_mask)
+        fg_open = cv2.morphologyEx(bin_mask, cv2.MORPH_OPEN, kernel)
         fg_mask = np.asarray(cv2.morphologyEx(fg_open, cv2.MORPH_CLOSE, kernel), dtype=np.uint8)
         fg_fraction = float(np.count_nonzero(fg_mask)) / float(work_w * work_h)
+    else:
+        # Avoid segmenting background noise when tray contains no high-contrast objects;
+        # require >= min_area foreground pixels so sparse trays (<2% area) still run.
+        if int(np.count_nonzero(delta_e_map >= 10.0)) >= min_area:
+            u8_delta = np.clip(delta_e_map * 2.5, 0, 255).astype(np.uint8)
+            otsu_t, _ = cv2.threshold(u8_delta, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+            eff_t = max(28, int(otsu_t))
+            raw_fg = ((u8_delta >= eff_t) & (delta_e_map >= 10.0)).astype(np.uint8) * 255
+            fg_open = cv2.morphologyEx(raw_fg, cv2.MORPH_OPEN, kernel)
+            fg_mask = np.asarray(cv2.morphologyEx(fg_open, cv2.MORPH_CLOSE, kernel), dtype=np.uint8)
+            fg_fraction = float(np.count_nonzero(fg_mask)) / float(work_w * work_h)
 
     if fg_fraction > max_fg_fraction:
         quality_flags.append("dense_occluded_pile")
@@ -189,6 +285,11 @@ def analyze_particle_image(
             )
 
     if abstention_reasons:
+        t_inf_abstain = time.perf_counter()
+        if timings_out is not None:
+            timings_out["decode"] = round(max(0.0, (t_dec1 - t_dec0) * 1000.0), 3)
+            timings_out["preprocess"] = round(max(0.0, (t_prep1 - t_dec1) * 1000.0), 3)
+            timings_out["inference"] = round(max(0.0, (t_inf_abstain - t_prep1) * 1000.0), 3)
         return {
             "asset_id": manifest.asset_id,
             "sha256": actual_sha,
@@ -205,44 +306,95 @@ def analyze_particle_image(
             "watershed_split_count": 0,
             "border_touching_count": 0,
             "coordinate_space": "pixel",
+            "segmentation_strategy": strategy_used,
             "instances": [],
         }
 
-    # Build watershed markers from foreground connected components & valley-checked distance peaks
+    # Build instance labels from foreground connected components & valley-checked distance peaks
     num_cc, cc_labels, cc_stats, _cc_centroids = cv2.connectedComponentsWithStats(fg_mask)
-    markers = np.zeros((work_h, work_w), dtype=np.int32)
-    sure_bg = cv2.dilate(fg_mask, np.ones((5, 5), dtype=np.uint8), iterations=1) == 0
-    markers[sure_bg] = 1
-
     next_marker = 2
     watershed_split_count = 0
-    for cc_idx in range(1, int(num_cc)):
-        comp_area = int(cc_stats[cc_idx, cv2.CC_STAT_AREA])
-        if comp_area < max(8, min_area // 2):
-            continue
-        x = int(cc_stats[cc_idx, cv2.CC_STAT_LEFT])
-        y = int(cc_stats[cc_idx, cv2.CC_STAT_TOP])
-        w = int(cc_stats[cc_idx, cv2.CC_STAT_WIDTH])
-        h = int(cc_stats[cc_idx, cv2.CC_STAT_HEIGHT])
 
-        sub_mask = (cc_labels[y : y + h, x : x + w] == cc_idx).astype(np.uint8) * 255
-        dist_sub = cv2.distanceTransform(sub_mask, cv2.DIST_L2, 5)
-        peaks = _merge_watershed_peaks(dist_sub, sub_mask, peak_ratio)
-
-        if len(peaks) <= 1:
-            # Single seed placed inside eroded core or peak
-            eroded = (dist_sub >= max(1.0, 0.45 * float(np.max(dist_sub)))) & (sub_mask > 0)
-            if not np.any(eroded):
-                eroded = sub_mask > 0
-            markers[y : y + h, x : x + w][eroded] = next_marker
-            next_marker += 1
-        else:
-            watershed_split_count += 1
-            for px, py in peaks:
-                cv2.circle(markers[y : y + h, x : x + w], (px, py), 2, next_marker, -1)
+    if use_bimodal_fg:
+        # P60 zero-leakage Euclidean Voronoi split inside large touching foreground components only
+        valid_areas = [
+            int(cc_stats[i, cv2.CC_STAT_AREA])
+            for i in range(1, int(num_cc))
+            if int(cc_stats[i, cv2.CC_STAT_AREA]) >= min_area
+        ]
+        median_cc_area = float(np.median(valid_areas)) if valid_areas else float(min_area)
+        ws_labels = np.zeros((work_h, work_w), dtype=np.int32)
+        for cc_idx in range(1, int(num_cc)):
+            comp_area = int(cc_stats[cc_idx, cv2.CC_STAT_AREA])
+            if comp_area < min_area or comp_area > max_area:
+                continue
+            x = int(cc_stats[cc_idx, cv2.CC_STAT_LEFT])
+            y = int(cc_stats[cc_idx, cv2.CC_STAT_TOP])
+            w = int(cc_stats[cc_idx, cv2.CC_STAT_WIDTH])
+            h = int(cc_stats[cc_idx, cv2.CC_STAT_HEIGHT])
+            sub_bool = cc_labels[y : y + h, x : x + w] == cc_idx
+            if comp_area <= 1.5 * median_cc_area:
+                ws_labels[y : y + h, x : x + w][sub_bool] = next_marker
                 next_marker += 1
+                continue
 
-    ws_labels = cv2.watershed(blurred_bgr.copy(), markers.copy())
+            sub_mask = sub_bool.astype(np.uint8) * 255
+            dist_sub = cv2.distanceTransform(sub_mask, cv2.DIST_L2, 5)
+            peaks = _merge_watershed_peaks_adaptive(
+                dist_sub,
+                sub_mask,
+                peak_ratio,
+                smooth_scale=0.14,
+                valley_ratio=0.72,
+                min_sep_factor=0.80,
+            )
+            if len(peaks) <= 1:
+                ws_labels[y : y + h, x : x + w][sub_bool] = next_marker
+                next_marker += 1
+            else:
+                watershed_split_count += 1
+                yy, xx = np.nonzero(sub_bool)
+                pts = np.stack([xx, yy], axis=1).astype(np.float32)
+                pks = np.asarray(peaks, dtype=np.float32)
+                d2 = np.sum((pts[:, None, :] - pks[None, :, :]) ** 2, axis=2)
+                assign = np.argmin(d2, axis=1)
+                for p_i in range(len(peaks)):
+                    sel = assign == p_i
+                    if not np.any(sel):
+                        continue
+                    ws_labels[y + yy[sel], x + xx[sel]] = next_marker
+                    next_marker += 1
+    else:
+        markers = np.zeros((work_h, work_w), dtype=np.int32)
+        sure_bg = cv2.dilate(fg_mask, np.ones((5, 5), dtype=np.uint8), iterations=1) == 0
+        markers[sure_bg] = 1
+        for cc_idx in range(1, int(num_cc)):
+            comp_area = int(cc_stats[cc_idx, cv2.CC_STAT_AREA])
+            if comp_area < max(8, min_area // 2):
+                continue
+            x = int(cc_stats[cc_idx, cv2.CC_STAT_LEFT])
+            y = int(cc_stats[cc_idx, cv2.CC_STAT_TOP])
+            w = int(cc_stats[cc_idx, cv2.CC_STAT_WIDTH])
+            h = int(cc_stats[cc_idx, cv2.CC_STAT_HEIGHT])
+
+            sub_mask = (cc_labels[y : y + h, x : x + w] == cc_idx).astype(np.uint8) * 255
+            dist_sub = cv2.distanceTransform(sub_mask, cv2.DIST_L2, 5)
+            peaks = _merge_watershed_peaks(dist_sub, sub_mask, peak_ratio)
+
+            if len(peaks) <= 1:
+                # Single seed placed inside eroded core or peak
+                eroded = (dist_sub >= max(1.0, 0.45 * float(np.max(dist_sub)))) & (sub_mask > 0)
+                if not np.any(eroded):
+                    eroded = sub_mask > 0
+                markers[y : y + h, x : x + w][eroded] = next_marker
+                next_marker += 1
+            else:
+                watershed_split_count += 1
+                for px, py in peaks:
+                    cv2.circle(markers[y : y + h, x : x + w], (px, py), 2, next_marker, -1)
+                    next_marker += 1
+
+        ws_labels = cv2.watershed(blurred_bgr.copy(), markers.copy())
 
     raw_instances: list[dict[str, Any]] = []
     border_touching_count = 0
@@ -257,8 +409,17 @@ def analyze_particle_image(
         else max_area
     )
 
+    label_slices = ndimage.find_objects(ws_labels)
     for label_id in range(2, next_marker):
-        inst_mask = (ws_labels == label_id).astype(np.uint8) * 255
+        slice_idx = label_id - 1
+        if slice_idx < 0 or slice_idx >= len(label_slices):
+            continue
+        sl = label_slices[slice_idx]
+        if sl is None:
+            continue
+        sl_y, sl_x = sl[0], sl[1]
+        off_y, off_x = int(sl_y.start), int(sl_x.start)
+        inst_mask = (ws_labels[sl_y, sl_x] == label_id).astype(np.uint8) * 255
         area_px = int(cv2.countNonZero(inst_mask))
         if area_px < min_area_work or area_px > max_area_work:
             continue
@@ -268,7 +429,8 @@ def analyze_particle_image(
             continue
         cnt = max(contours, key=cv2.contourArea)
         perim_px = max(1.0, float(cv2.arcLength(cnt, True)))
-        bx, by, bw, bh = cv2.boundingRect(cnt)
+        bx_s, by_s, bw, bh = cv2.boundingRect(cnt)
+        bx, by = bx_s + off_x, by_s + off_y
         border_touch = bx <= 1 or by <= 1 or (bx + bw) >= work_w - 1 or (by + bh) >= work_h - 1
         if border_touch:
             border_touching_count += 1
@@ -286,14 +448,14 @@ def analyze_particle_image(
 
         moments = cv2.moments(cnt)
         if moments["m00"] > 0:
-            cx = float(moments["m10"] / moments["m00"])
-            cy = float(moments["m01"] / moments["m00"])
+            cx = float(moments["m10"] / moments["m00"]) + off_x
+            cy = float(moments["m01"] / moments["m00"]) + off_y
         else:
             cx = bx + bw * 0.5
             cy = by + bh * 0.5
 
-        inst_pixels_bgr = working[inst_mask > 0]
-        inst_pixels_lab = lab_img[inst_mask > 0]
+        inst_pixels_bgr = working[sl_y, sl_x][inst_mask > 0]
+        inst_pixels_lab = lab_img[sl_y, sl_x][inst_mask > 0]
         mean_bgr = np.mean(inst_pixels_bgr, axis=0)
         mean_lab = np.mean(inst_pixels_lab, axis=0)
 
@@ -303,7 +465,10 @@ def analyze_particle_image(
             step = max(1, len(pts) // 16)
             pts = pts[::step][:16]
         contour_polygon = [
-            [int(round(float(pt[0]) * inv_scale)), int(round(float(pt[1]) * inv_scale))]
+            [
+                int(round(float(pt[0] + off_x) * inv_scale)),
+                int(round(float(pt[1] + off_y) * inv_scale)),
+            ]
             for pt in pts
         ]
 
@@ -406,6 +571,12 @@ def analyze_particle_image(
     if watershed_split_count > 0:
         quality_flags.append("touching_particles_separated_via_watershed")
 
+    t_inf1 = time.perf_counter()
+    if timings_out is not None:
+        timings_out["decode"] = round(max(0.0, (t_dec1 - t_dec0) * 1000.0), 3)
+        timings_out["preprocess"] = round(max(0.0, (t_prep1 - t_dec1) * 1000.0), 3)
+        timings_out["inference"] = round(max(0.0, (t_inf1 - t_prep1) * 1000.0), 3)
+
     return {
         "asset_id": manifest.asset_id,
         "sha256": actual_sha,
@@ -422,6 +593,7 @@ def analyze_particle_image(
         "watershed_split_count": watershed_split_count,
         "border_touching_count": border_touching_count,
         "coordinate_space": coordinate_space,
+        "segmentation_strategy": strategy_used,
         "instances": clean_instances[:200],
     }
 

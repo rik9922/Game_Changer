@@ -28,6 +28,7 @@ from vision_worker.live_tracker import (
     CountingSemantics,
     TrackerConfig,
 )
+from vision_worker.manufacturing_inspection import analyze_surface_image
 from vision_worker.particle_inspection import analyze_particle_image
 from vision_worker.processors import ProcessingError, _analyze_single_image, get_process_rss_mb
 
@@ -199,7 +200,12 @@ def _resolve_pack_live_defaults(
     raw_qg = params.get("live_quality_gates")
     qg_over: dict[str, Any] = raw_qg if isinstance(raw_qg, dict) else {}
 
-    if task_pack_id in ("particle-inspection", "opencv_particle_watershed"):
+    if task_pack_id in (
+        "particle-inspection",
+        "opencv_particle_watershed",
+        "manufacturing-surface-inspection",
+        "opencv_surface_anomaly",
+    ):
         default_counting: CountingSemantics = "stationary_bench"
         default_enabled = True
         default_abstain_blur = True
@@ -470,6 +476,7 @@ class LiveInferenceEngine:
                 retryable=False,
             )
 
+        stage_timings: dict[str, float] = {}
         t_infer_start = time.perf_counter()
         if task_pack_id in ("baseline-inspection", "opencv_baseline"):
             min_area_px = int(params.get("minimum_object_area_px", 16))
@@ -479,6 +486,7 @@ class LiveInferenceEngine:
                 max_pixels=self.max_pixels,
                 min_region_area_px=min_area_px,
                 calibration=cal_cfg,
+                timings_out=stage_timings,
             )
             infer_ms = (time.perf_counter() - t_infer_start) * 1000.0
             dims = raw["original_dimensions_px"]
@@ -540,6 +548,7 @@ class LiveInferenceEngine:
                 frame_bytes,
                 max_pixels=self.max_pixels,
                 parameters=params,
+                timings_out=stage_timings,
             )
             infer_ms = (time.perf_counter() - t_infer_start) * 1000.0
             dims = raw["original_dimensions_px"]
@@ -588,6 +597,68 @@ class LiveInferenceEngine:
                 "visible_particle_count": int(raw.get("visible_particle_count", 0)),
                 "granular_particle_count": int(raw.get("granular_particle_count", 0)),
                 "foreign_object_count": int(raw.get("foreign_object_count", 0)),
+                "mean_luminance": raw.get("mean_luminance"),
+                "sharpness_score": raw.get("sharpness_score"),
+            }
+
+        elif task_pack_id in ("manufacturing-surface-inspection", "opencv_surface_anomaly"):
+            model_version = "opencv-surface-anomaly-baseline@0.1.0"
+            raw = analyze_surface_image(
+                manifest,
+                frame_bytes,
+                max_pixels=self.max_pixels,
+                parameters=params,
+                timings_out=stage_timings,
+            )
+            infer_ms = (time.perf_counter() - t_infer_start) * 1000.0
+            dims = raw["original_dimensions_px"]
+            orig_w, orig_h = int(dims["width"]), int(dims["height"])
+            quality_flags.extend(list(raw.get("quality_flags", [])))
+            abstained = bool(raw.get("abstained", False))
+            abstention_reasons = list(raw.get("abstention_reasons", []))
+            coord_space = (
+                str(raw.get("coordinate_space", "pixel")) if cal_cfg is not None else "pixel"
+            )
+            mean_luminance_val = (
+                float(raw["mean_luminance"]) if raw.get("mean_luminance") is not None else None
+            )
+            sharpness_score_val = (
+                float(raw["sharpness_score"]) if raw.get("sharpness_score") is not None else None
+            )
+            for cand in raw.get("defect_candidates", []):
+                has_mm = coord_space == "planar_mm" and "equivalent_diameter_mm" in cand
+                detections.append(
+                    {
+                        "track_id": None,
+                        "track_state": "untracked",
+                        "class_label": str(cand.get("label", "surface_anomaly_candidate")),
+                        "confidence": float(cand.get("confidence", 0.5)),
+                        "confidence_basis": "heuristic_score",
+                        "bbox_norm": _normalize_bbox(cand["bbox_px"], orig_w, orig_h),
+                        "measurements": {
+                            "area_px": int(cand["area_px"]),
+                            "area_mm2": (
+                                float(cand["area_mm2"]) if has_mm and "area_mm2" in cand else None
+                            ),
+                            "diameter_mm": (
+                                float(cand["equivalent_diameter_mm"]) if has_mm else None
+                            ),
+                            "unit": "mm2" if has_mm else "px2",
+                            "uncertainty": (
+                                float(cand["uncertainty_mm"])
+                                if has_mm and cand.get("uncertainty_mm") is not None
+                                else None
+                            ),
+                        },
+                    }
+                )
+            extra_summary = {
+                "anomaly_score": float(raw.get("anomaly_score", 0.0)),
+                "defect_candidate_count": int(raw.get("defect_candidate_count", 0)),
+                "anomalous_image_count": 1 if raw.get("is_anomalous") else 0,
+                "capture_quality_verdict": str(raw.get("capture_quality_verdict", "pass")),
+                "human_review_required": bool(raw.get("human_review_required", False)),
+                "benchmark_status": "tier1_public_visa_benchmark_not_factory_qualified",
                 "mean_luminance": raw.get("mean_luminance"),
                 "sharpness_score": raw.get("sharpness_score"),
             }
@@ -715,9 +786,9 @@ class LiveInferenceEngine:
             "session_aggregate": session_aggregate,
             "milestone_events": milestone_events,
             "timings_ms": {
-                "decode": 0.0,
-                "preprocess": 0.0,
-                "inference": round(infer_ms, 3),
+                "decode": round(float(stage_timings.get("decode", 0.0)), 3),
+                "preprocess": round(float(stage_timings.get("preprocess", 0.0)), 3),
+                "inference": round(float(stage_timings.get("inference", infer_ms)), 3),
                 "postprocess": round(postprocess_ms, 3),
                 "worker_total": round(total_ms, 3),
             },

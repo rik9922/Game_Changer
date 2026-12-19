@@ -1,0 +1,1187 @@
+{
+  "schema_version": "p60.experiment_register.v1",
+  "generated_at_utc": "2026-12-18T03:53:11Z",
+  "source_commit_sha": "0779d842bbf5f7497419f081e8492042a42ec2e1",
+  "runtime_capabilities": {
+    "python_version": "3.12.14",
+    "platform": "macOS-27.2.1-arm64-arm-64bit",
+    "machine": "arm64",
+    "opencv_version": "5.1.0",
+    "numpy_version": "2.5.5",
+    "onnxruntime_version": "1.32.0",
+    "onnxruntime_providers": [
+      "CoreMLExecutionProvider",
+      "AzureExecutionProvider",
+      "CPUExecutionProvider"
+    ]
+  },
+  "peak_process_rss_mb": 3042.22,
+  "experiments": {
+    "exp01_classical_cv": {
+      "experiment_id": "EXP-P60-01",
+      "evidence_tier": "Tier_1_Public_Benchmark",
+      "dataset_id": "zenodo_sem_particles_23498332",
+      "dataset_snapshot_sha256": "1e24ed97e9cc4d014e287c1eecb070c3c7de9c2d8d21fcaaa98da007d8c9fa39",
+      "status": "ACCEPTED_CANDIDATE",
+      "split_governance": {
+        "validation_stub": {
+          "group": "HC2",
+          "images": 11
+        },
+        "untouched_holdout_stub": {
+          "group": "HC1",
+          "images": 3
+        }
+      },
+      "hc2_validation": {
+        "v1_border_lab_baseline": {
+          "image_count": 11,
+          "abstained_count": 0,
+          "abstention_rate": 0.0,
+          "count_mae": 690.273,
+          "count_rmse": 722.38,
+          "count_signed_bias": 690.273,
+          "det_precision_iou50": {
+            "mean": 0.0209,
+            "ci95_low": 0.0136,
+            "ci95_high": 0.0286
+          },
+          "det_recall_iou50": {
+            "mean": 0.0428,
+            "ci95_low": 0.0289,
+            "ci95_high": 0.0573
+          },
+          "det_f1_iou50": {
+            "mean": 0.0279,
+            "ci95_low": 0.0184,
+            "ci95_high": 0.038
+          },
+          "union_mask_iou": {
+            "mean": 0.09,
+            "ci95_low": 0.0681,
+            "ci95_high": 0.1104
+          },
+          "union_mask_dice": {
+            "mean": 0.1629,
+            "ci95_low": 0.1238,
+            "ci95_high": 0.1983
+          },
+          "latency_cold_ms": 149.75,
+          "latency_warm_p50_ms": 117.893,
+          "latency_warm_p95_ms": 167.729,
+          "per_image": [
+            {
+              "stub_group": "HC2",
+              "stem": "HC2-01n",
+              "gt_count": 103,
+              "pred_count": 709,
+              "count_error": 606,
+              "abstained": false,
+              "det_precision": 0.025,
+              "det_recall": 0.0485,
+              "det_f1": 0.033,
+              "union_mask_iou": 0.0987,
+              "union_mask_dice": 0.1797
+            },
+            {
+              "stub_group": "HC2",
+              "stem": "HC2-09n",
+              "gt_count": 93,
+              "pred_count": 579,
+              "count_error": 486,
+              "abstained": false,
+              "det_precision": 0.025,
+              "det_recall": 0.0538,
+              "det_f1": 0.0341,
+              "union_mask_iou": 0.1032,
+              "union_mask_dice": 0.1871
+            },
+            {
+              "stub_group": "HC2",
+              "stem": "HC2-13n",
+              "gt_count": 101,
+              "pred_count": 782,
+              "count_error": 681,
+              "abstained": false,
+              "det_precision": 0.02,
+              "det_recall": 0.0396,
+              "det_f1": 0.0266,
+              "union_mask_iou": 0.113,
+              "union_mask_dice": 0.2031
+            },
+            {
+              "stub_group": "HC2",
+              "stem": "HC2-19n",
+              "gt_count": 86,
+              "pred_count": 714,
+              "count_error": 628,
+              "abstained": false,
+              "det_precision": 0.02,
+              "det_recall": 0.0465,
+              "det_f1": 0.028,
+              "union_mask_iou": 0.1329,
+              "union_mask_dice": 0.2346
+            },
+            {
+              "stub_group": "HC2",
+              "stem": "HC2-25n",
+              "gt_count": 103,
+              "pred_count": 684,
+              "count_error": 581,
+              "abstained": false,
+              "det_precision": 0.04,
+              "det_recall": 0.0777,
+              "det_f1": 0.0528,
+              "union_mask_iou": 0.1278,
+              "union_mask_dice": 0.2267
+            },
+            {
+              "stub_group": "HC2",
+              "stem": "HC2-33n",
+              "gt_count": 112,
+              "pred_count": 766,
+              "count_error": 654,
+              "abstained": false,
+              "det_precision": 0.02,
+              "det_recall": 0.0357,
+              "det_f1": 0.0256,
+              "union_mask_iou": 0.1012,
+              "union_mask_dice": 0.1839
+            },
+            {
+              "stub_group": "HC2",
+              "stem": "HC2-37n",
+              "gt_count": 138,
+              "pred_count": 1119,
+              "count_error": 981,
+              "abstained": false,
+              "det_precision": 0.0,
+              "det_recall": 0.0,
+              "det_f1": 0.0,
+              "union_mask_iou": 0.0625,
+              "union_mask_dice": 0.1176
+            },
+            {
+              "stub_group": "HC2",
+              "stem": "HC2-43n",
+              "gt_count": 102,
+              "pred_count": 692,
+              "count_error": 590,
+              "abstained": false,
+              "det_precision": 0.03,
+              "det_recall": 0.0588,
+              "det_f1": 0.0397,
+              "union_mask_iou": 0.1241,
+              "union_mask_dice": 0.2208
+            },
+            {
+              "stub_group": "HC2",
+              "stem": "HC2-51n",
+              "gt_count": 100,
+              "pred_count": 771,
+              "count_error": 671,
+              "abstained": false,
+              "det_precision": 0.04,
+              "det_recall": 0.08,
+              "det_f1": 0.0533,
+              "union_mask_iou": 0.0708,
+              "union_mask_dice": 0.1322
+            },
+            {
+              "stub_group": "HC2",
+              "stem": "HC2-57n",
+              "gt_count": 142,
+              "pred_count": 1375,
+              "count_error": 1233,
+              "abstained": false,
+              "det_precision": 0.005,
+              "det_recall": 0.007,
+              "det_f1": 0.0058,
+              "union_mask_iou": 0.0446,
+              "union_mask_dice": 0.0854
+            },
+            {
+              "stub_group": "HC2",
+              "stem": "HC2-n",
+              "gt_count": 44,
+              "pred_count": 526,
+              "count_error": 482,
+              "abstained": false,
+              "det_precision": 0.005,
+              "det_recall": 0.0227,
+              "det_f1": 0.0082,
+              "union_mask_iou": 0.0106,
+              "union_mask_dice": 0.0209
+            }
+          ]
+        },
+        "v2_adaptive_bimodal_default": {
+          "image_count": 11,
+          "abstained_count": 0,
+          "abstention_rate": 0.0,
+          "count_mae": 394.364,
+          "count_rmse": 411.569,
+          "count_signed_bias": 394.364,
+          "det_precision_iou50": {
+            "mean": 0.0727,
+            "ci95_low": 0.0536,
+            "ci95_high": 0.0868
+          },
+          "det_recall_iou50": {
+            "mean": 0.1384,
+            "ci95_low": 0.1003,
+            "ci95_high": 0.169
+          },
+          "det_f1_iou50": {
+            "mean": 0.0949,
+            "ci95_low": 0.0699,
+            "ci95_high": 0.114
+          },
+          "union_mask_iou": {
+            "mean": 0.2027,
+            "ci95_low": 0.1526,
+            "ci95_high": 0.2416
+          },
+          "union_mask_dice": {
+            "mean": 0.3302,
+            "ci95_low": 0.2509,
+            "ci95_high": 0.387
+          },
+          "latency_cold_ms": 92.65,
+          "latency_warm_p50_ms": 93.218,
+          "latency_warm_p95_ms": 124.799,
+          "per_image": [
+            {
+              "stub_group": "HC2",
+              "stem": "HC2-01n",
+              "gt_count": 103,
+              "pred_count": 445,
+              "count_error": 342,
+              "abstained": false,
+              "det_precision": 0.1,
+              "det_recall": 0.1942,
+              "det_f1": 0.132,
+              "union_mask_iou": 0.217,
+              "union_mask_dice": 0.3566
+            },
+            {
+              "stub_group": "HC2",
+              "stem": "HC2-09n",
+              "gt_count": 93,
+              "pred_count": 395,
+              "count_error": 302,
+              "abstained": false,
+              "det_precision": 0.09,
+              "det_recall": 0.1935,
+              "det_f1": 0.1229,
+              "union_mask_iou": 0.2447,
+              "union_mask_dice": 0.3932
+            },
+            {
+              "stub_group": "HC2",
+              "stem": "HC2-13n",
+              "gt_count": 101,
+              "pred_count": 487,
+              "count_error": 386,
+              "abstained": false,
+              "det_precision": 0.06,
+              "det_recall": 0.1188,
+              "det_f1": 0.0797,
+              "union_mask_iou": 0.2453,
+              "union_mask_dice": 0.394
+            },
+            {
+              "stub_group": "HC2",
+              "stem": "HC2-19n",
+              "gt_count": 86,
+              "pred_count": 426,
+              "count_error": 340,
+              "abstained": false,
+              "det_precision": 0.065,
+              "det_recall": 0.1512,
+              "det_f1": 0.0909,
+              "union_mask_iou": 0.2614,
+              "union_mask_dice": 0.4145
+            },
+            {
+              "stub_group": "HC2",
+              "stem": "HC2-25n",
+              "gt_count": 103,
+              "pred_count": 424,
+              "count_error": 321,
+              "abstained": false,
+              "det_precision": 0.105,
+              "det_recall": 0.2039,
+              "det_f1": 0.1386,
+              "union_mask_iou": 0.285,
+              "union_mask_dice": 0.4435
+            },
+            {
+              "stub_group": "HC2",
+              "stem": "HC2-33n",
+              "gt_count": 112,
+              "pred_count": 494,
+              "count_error": 382,
+              "abstained": false,
+              "det_precision": 0.085,
+              "det_recall": 0.1518,
+              "det_f1": 0.109,
+              "union_mask_iou": 0.2292,
+              "union_mask_dice": 0.373
+            },
+            {
+              "stub_group": "HC2",
+              "stem": "HC2-37n",
+              "gt_count": 138,
+              "pred_count": 706,
+              "count_error": 568,
+              "abstained": false,
+              "det_precision": 0.055,
+              "det_recall": 0.0797,
+              "det_f1": 0.0651,
+              "union_mask_iou": 0.1422,
+              "union_mask_dice": 0.2489
+            },
+            {
+              "stub_group": "HC2",
+              "stem": "HC2-43n",
+              "gt_count": 102,
+              "pred_count": 452,
+              "count_error": 350,
+              "abstained": false,
+              "det_precision": 0.085,
+              "det_recall": 0.1667,
+              "det_f1": 0.1126,
+              "union_mask_iou": 0.2653,
+              "union_mask_dice": 0.4194
+            },
+            {
+              "stub_group": "HC2",
+              "stem": "HC2-51n",
+              "gt_count": 100,
+              "pred_count": 484,
+              "count_error": 384,
+              "abstained": false,
+              "det_precision": 0.075,
+              "det_recall": 0.15,
+              "det_f1": 0.1,
+              "union_mask_iou": 0.1653,
+              "union_mask_dice": 0.2838
+            },
+            {
+              "stub_group": "HC2",
+              "stem": "HC2-57n",
+              "gt_count": 142,
+              "pred_count": 830,
+              "count_error": 688,
+              "abstained": false,
+              "det_precision": 0.08,
+              "det_recall": 0.1127,
+              "det_f1": 0.0936,
+              "union_mask_iou": 0.1576,
+              "union_mask_dice": 0.2723
+            },
+            {
+              "stub_group": "HC2",
+              "stem": "HC2-n",
+              "gt_count": 44,
+              "pred_count": 319,
+              "count_error": 275,
+              "abstained": false,
+              "det_precision": 0.0,
+              "det_recall": 0.0,
+              "det_f1": 0.0,
+              "union_mask_iou": 0.0168,
+              "union_mask_dice": 0.0331
+            }
+          ]
+        },
+        "v2_adaptive_bimodal_minarea150": {
+          "image_count": 11,
+          "abstained_count": 0,
+          "abstention_rate": 0.0,
+          "count_mae": 216.636,
+          "count_rmse": 229.437,
+          "count_signed_bias": 216.636,
+          "det_precision_iou50": {
+            "mean": 0.1323,
+            "ci95_low": 0.1,
+            "ci95_high": 0.1546
+          },
+          "det_recall_iou50": {
+            "mean": 0.2512,
+            "ci95_low": 0.1886,
+            "ci95_high": 0.3021
+          },
+          "det_f1_iou50": {
+            "mean": 0.1725,
+            "ci95_low": 0.1308,
+            "ci95_high": 0.2029
+          },
+          "union_mask_iou": {
+            "mean": 0.2938,
+            "ci95_low": 0.2259,
+            "ci95_high": 0.3504
+          },
+          "union_mask_dice": {
+            "mean": 0.4425,
+            "ci95_low": 0.3445,
+            "ci95_high": 0.5162
+          },
+          "latency_cold_ms": 78.61,
+          "latency_warm_p50_ms": 84.463,
+          "latency_warm_p95_ms": 129.198,
+          "per_image": [
+            {
+              "stub_group": "HC2",
+              "stem": "HC2-01n",
+              "gt_count": 103,
+              "pred_count": 285,
+              "count_error": 182,
+              "abstained": false,
+              "det_precision": 0.145,
+              "det_recall": 0.2816,
+              "det_f1": 0.1914,
+              "union_mask_iou": 0.3531,
+              "union_mask_dice": 0.5219
+            },
+            {
+              "stub_group": "HC2",
+              "stem": "HC2-09n",
+              "gt_count": 93,
+              "pred_count": 241,
+              "count_error": 148,
+              "abstained": false,
+              "det_precision": 0.175,
+              "det_recall": 0.3763,
+              "det_f1": 0.2389,
+              "union_mask_iou": 0.4264,
+              "union_mask_dice": 0.5979
+            },
+            {
+              "stub_group": "HC2",
+              "stem": "HC2-13n",
+              "gt_count": 101,
+              "pred_count": 321,
+              "count_error": 220,
+              "abstained": false,
+              "det_precision": 0.12,
+              "det_recall": 0.2376,
+              "det_f1": 0.1595,
+              "union_mask_iou": 0.3036,
+              "union_mask_dice": 0.4658
+            },
+            {
+              "stub_group": "HC2",
+              "stem": "HC2-19n",
+              "gt_count": 86,
+              "pred_count": 281,
+              "count_error": 195,
+              "abstained": false,
+              "det_precision": 0.13,
+              "det_recall": 0.3023,
+              "det_f1": 0.1818,
+              "union_mask_iou": 0.3406,
+              "union_mask_dice": 0.5082
+            },
+            {
+              "stub_group": "HC2",
+              "stem": "HC2-25n",
+              "gt_count": 103,
+              "pred_count": 273,
+              "count_error": 170,
+              "abstained": false,
+              "det_precision": 0.17,
+              "det_recall": 0.3301,
+              "det_f1": 0.2244,
+              "union_mask_iou": 0.3876,
+              "union_mask_dice": 0.5586
+            },
+            {
+              "stub_group": "HC2",
+              "stem": "HC2-33n",
+              "gt_count": 112,
+              "pred_count": 329,
+              "count_error": 217,
+              "abstained": false,
+              "det_precision": 0.15,
+              "det_recall": 0.2679,
+              "det_f1": 0.1923,
+              "union_mask_iou": 0.3016,
+              "union_mask_dice": 0.4635
+            },
+            {
+              "stub_group": "HC2",
+              "stem": "HC2-37n",
+              "gt_count": 138,
+              "pred_count": 443,
+              "count_error": 305,
+              "abstained": false,
+              "det_precision": 0.165,
+              "det_recall": 0.2391,
+              "det_f1": 0.1953,
+              "union_mask_iou": 0.2296,
+              "union_mask_dice": 0.3734
+            },
+            {
+              "stub_group": "HC2",
+              "stem": "HC2-43n",
+              "gt_count": 102,
+              "pred_count": 285,
+              "count_error": 183,
+              "abstained": false,
+              "det_precision": 0.16,
+              "det_recall": 0.3137,
+              "det_f1": 0.2119,
+              "union_mask_iou": 0.3467,
+              "union_mask_dice": 0.5149
+            },
+            {
+              "stub_group": "HC2",
+              "stem": "HC2-51n",
+              "gt_count": 100,
+              "pred_count": 299,
+              "count_error": 199,
+              "abstained": false,
+              "det_precision": 0.13,
+              "det_recall": 0.26,
+              "det_f1": 0.1733,
+              "union_mask_iou": 0.3084,
+              "union_mask_dice": 0.4714
+            },
+            {
+              "stub_group": "HC2",
+              "stem": "HC2-57n",
+              "gt_count": 142,
+              "pred_count": 559,
+              "count_error": 417,
+              "abstained": false,
+              "det_precision": 0.11,
+              "det_recall": 0.1549,
+              "det_f1": 0.1287,
+              "union_mask_iou": 0.213,
+              "union_mask_dice": 0.3512
+            },
+            {
+              "stub_group": "HC2",
+              "stem": "HC2-n",
+              "gt_count": 44,
+              "pred_count": 191,
+              "count_error": 147,
+              "abstained": false,
+              "det_precision": 0.0,
+              "det_recall": 0.0,
+              "det_f1": 0.0,
+              "union_mask_iou": 0.0209,
+              "union_mask_dice": 0.0409
+            }
+          ]
+        }
+      },
+      "hc1_holdout": {
+        "v1_border_lab_baseline": {
+          "image_count": 3,
+          "abstained_count": 2,
+          "abstention_rate": 0.6667,
+          "count_mae": 270.0,
+          "count_rmse": 377.071,
+          "count_signed_bias": -264.667,
+          "det_precision_iou50": {
+            "mean": 0.7176,
+            "ci95_low": 0.1529,
+            "ci95_high": 1.0
+          },
+          "det_recall_iou50": {
+            "mean": 0.0537,
+            "ci95_low": 0.0,
+            "ci95_high": 0.1611
+          },
+          "det_f1_iou50": {
+            "mean": 0.0523,
+            "ci95_low": 0.0,
+            "ci95_high": 0.1569
+          },
+          "union_mask_iou": {
+            "mean": 0.0863,
+            "ci95_low": 0.0,
+            "ci95_high": 0.259
+          },
+          "union_mask_dice": {
+            "mean": 0.1372,
+            "ci95_low": 0.0,
+            "ci95_high": 0.4115
+          },
+          "latency_cold_ms": 78.91,
+          "latency_warm_p50_ms": 111.262,
+          "latency_warm_p95_ms": 165.461,
+          "per_image": [
+            {
+              "stub_group": "HC1",
+              "stem": "HC1-02n",
+              "gt_count": 630,
+              "pred_count": 0,
+              "count_error": -630,
+              "abstained": true,
+              "det_precision": 1.0,
+              "det_recall": 0.0,
+              "det_f1": 0.0,
+              "union_mask_iou": 0.0,
+              "union_mask_dice": 0.0
+            },
+            {
+              "stub_group": "HC1",
+              "stem": "HC1-04n",
+              "gt_count": 172,
+              "pred_count": 0,
+              "count_error": -172,
+              "abstained": true,
+              "det_precision": 1.0,
+              "det_recall": 0.0,
+              "det_f1": 0.0,
+              "union_mask_iou": 0.0,
+              "union_mask_dice": 0.0
+            },
+            {
+              "stub_group": "HC1",
+              "stem": "HC1-05n",
+              "gt_count": 149,
+              "pred_count": 157,
+              "count_error": 8,
+              "abstained": false,
+              "det_precision": 0.1529,
+              "det_recall": 0.1611,
+              "det_f1": 0.1569,
+              "union_mask_iou": 0.259,
+              "union_mask_dice": 0.4115
+            }
+          ]
+        },
+        "v2_adaptive_bimodal_default": {
+          "image_count": 3,
+          "abstained_count": 1,
+          "abstention_rate": 0.3333,
+          "count_mae": 250.667,
+          "count_rmse": 367.158,
+          "count_signed_bias": -250.667,
+          "det_precision_iou50": {
+            "mean": 0.5537,
+            "ci95_low": 0.0513,
+            "ci95_high": 1.0
+          },
+          "det_recall_iou50": {
+            "mean": 0.1235,
+            "ci95_low": 0.0,
+            "ci95_high": 0.3356
+          },
+          "det_f1_iou50": {
+            "mean": 0.1581,
+            "ci95_low": 0.0,
+            "ci95_high": 0.4329
+          },
+          "union_mask_iou": {
+            "mean": 0.2006,
+            "ci95_low": 0.0,
+            "ci95_high": 0.4432
+          },
+          "union_mask_dice": {
+            "mean": 0.2959,
+            "ci95_low": 0.0,
+            "ci95_high": 0.6142
+          },
+          "latency_cold_ms": 46.64,
+          "latency_warm_p50_ms": 122.714,
+          "latency_warm_p95_ms": 132.017,
+          "per_image": [
+            {
+              "stub_group": "HC1",
+              "stem": "HC1-02n",
+              "gt_count": 630,
+              "pred_count": 0,
+              "count_error": -630,
+              "abstained": true,
+              "det_precision": 1.0,
+              "det_recall": 0.0,
+              "det_f1": 0.0,
+              "union_mask_iou": 0.0,
+              "union_mask_dice": 0.0
+            },
+            {
+              "stub_group": "HC1",
+              "stem": "HC1-04n",
+              "gt_count": 172,
+              "pred_count": 117,
+              "count_error": -55,
+              "abstained": false,
+              "det_precision": 0.0513,
+              "det_recall": 0.0349,
+              "det_f1": 0.0415,
+              "union_mask_iou": 0.1585,
+              "union_mask_dice": 0.2736
+            },
+            {
+              "stub_group": "HC1",
+              "stem": "HC1-05n",
+              "gt_count": 149,
+              "pred_count": 82,
+              "count_error": -67,
+              "abstained": false,
+              "det_precision": 0.6098,
+              "det_recall": 0.3356,
+              "det_f1": 0.4329,
+              "union_mask_iou": 0.4432,
+              "union_mask_dice": 0.6142
+            }
+          ]
+        },
+        "v2_adaptive_bimodal_minarea150": {
+          "image_count": 3,
+          "abstained_count": 1,
+          "abstention_rate": 0.3333,
+          "count_mae": 253.667,
+          "count_rmse": 367.652,
+          "count_signed_bias": -253.667,
+          "det_precision_iou50": {
+            "mean": 0.5598,
+            "ci95_low": 0.0545,
+            "ci95_high": 1.0
+          },
+          "det_recall_iou50": {
+            "mean": 0.1235,
+            "ci95_low": 0.0,
+            "ci95_high": 0.3356
+          },
+          "det_f1_iou50": {
+            "mean": 0.1598,
+            "ci95_low": 0.0,
+            "ci95_high": 0.4367
+          },
+          "union_mask_iou": {
+            "mean": 0.2005,
+            "ci95_low": 0.0,
+            "ci95_high": 0.4431
+          },
+          "union_mask_dice": {
+            "mean": 0.2959,
+            "ci95_low": 0.0,
+            "ci95_high": 0.6141
+          },
+          "latency_cold_ms": 56.09,
+          "latency_warm_p50_ms": 132.447,
+          "latency_warm_p95_ms": 134.001,
+          "per_image": [
+            {
+              "stub_group": "HC1",
+              "stem": "HC1-02n",
+              "gt_count": 630,
+              "pred_count": 0,
+              "count_error": -630,
+              "abstained": true,
+              "det_precision": 1.0,
+              "det_recall": 0.0,
+              "det_f1": 0.0,
+              "union_mask_iou": 0.0,
+              "union_mask_dice": 0.0
+            },
+            {
+              "stub_group": "HC1",
+              "stem": "HC1-04n",
+              "gt_count": 172,
+              "pred_count": 110,
+              "count_error": -62,
+              "abstained": false,
+              "det_precision": 0.0545,
+              "det_recall": 0.0349,
+              "det_f1": 0.0426,
+              "union_mask_iou": 0.1584,
+              "union_mask_dice": 0.2735
+            },
+            {
+              "stub_group": "HC1",
+              "stem": "HC1-05n",
+              "gt_count": 149,
+              "pred_count": 80,
+              "count_error": -69,
+              "abstained": false,
+              "det_precision": 0.625,
+              "det_recall": 0.3356,
+              "det_f1": 0.4367,
+              "union_mask_iou": 0.4431,
+              "union_mask_dice": 0.6141
+            }
+          ]
+        }
+      },
+      "track_a2_mahli_runtime_check": {
+        "v1_border_lab_baseline": {
+          "images": 8,
+          "abstained": 2,
+          "mean_pred_count": 2038.1,
+          "warm_p95_ms": 340.722
+        },
+        "v2_adaptive_bimodal_default": {
+          "images": 8,
+          "abstained": 7,
+          "mean_pred_count": 116.6,
+          "warm_p95_ms": 166.477
+        },
+        "v2_adaptive_bimodal_minarea150": {
+          "images": 8,
+          "abstained": 7,
+          "mean_pred_count": 76.9,
+          "warm_p95_ms": 165.262
+        }
+      },
+      "overlays": [
+        "implementation/evidence/phase-60/overlays/exp01_hc2_val_before_after.png",
+        "implementation/evidence/phase-60/overlays/exp01_hc1_holdout_before_after.png"
+      ]
+    },
+    "exp02_detector_focal": {
+      "experiment_id": "EXP-P60-02",
+      "evidence_tier": "Tier_0_Engineering_Verification",
+      "architecture": "compact_grid_detector_onnx",
+      "dataset_snapshot_sha256": "debdb7dd4682d419f046ae90d300b30d8125a064eebb6164052c3e0c199e90fb",
+      "status": "ACCEPTED_CANDIDATE",
+      "p59_baseline_reference": {
+        "test_f1": 0.064516,
+        "ap_50": 0.017857,
+        "false_positives": 56
+      },
+      "runs": {
+        "epochs_6": {
+          "artifact_sha256": "43e15d21033079f3d9a446cd01c111e0aa6103eba2d8a0358f6c7770a2ba1fa5",
+          "artifact_bytes": 11179,
+          "validation_metrics": {
+            "sample_count": 2,
+            "precision": 0.333333,
+            "recall": 0.5,
+            "f1": 0.4,
+            "macro_precision": 0.333333,
+            "macro_recall": 0.5,
+            "macro_f1": 0.4,
+            "accuracy": 0.4,
+            "ap_50": 0.416667,
+            "ap_75": 0.0,
+            "map_50_95": 0.116667,
+            "count_mae": 1.0,
+            "count_bias": 1.0,
+            "foreign_object_fp_rate": 0.666667,
+            "abstention_rate": 0.0,
+            "per_class": {
+              "ore": {
+                "precision": 0.0,
+                "recall": 0.0,
+                "f1": 0.0,
+                "ap_50": 0.0,
+                "support": 2
+              },
+              "void": {
+                "precision": 0.666667,
+                "recall": 1.0,
+                "f1": 0.8,
+                "ap_50": 0.833333,
+                "support": 2
+              }
+            },
+            "onnx_export_parity": {
+              "parity_verified": true,
+              "parity_max_abs_diff": 1.43e-6,
+              "onnx_runtime_provider": "CPUExecutionProvider",
+              "coreml_fallback_used": true,
+              "coreml_fallback_reason": "parity_failed (max_abs_diff=0.002373)"
+            }
+          },
+          "test_metrics": {
+            "sample_count": 2,
+            "precision": 0.5,
+            "recall": 0.5,
+            "f1": 0.5,
+            "macro_precision": 0.5,
+            "macro_recall": 0.5,
+            "macro_f1": 0.5,
+            "accuracy": 0.5,
+            "ap_50": 0.25,
+            "ap_75": 0.0,
+            "map_50_95": 0.0875,
+            "count_mae": 0.0,
+            "count_bias": 0.0,
+            "foreign_object_fp_rate": 0.5,
+            "abstention_rate": 0.0,
+            "per_class": {
+              "ore": {
+                "precision": 0.5,
+                "recall": 0.5,
+                "f1": 0.5,
+                "ap_50": 0.25,
+                "support": 2
+              },
+              "void": {
+                "precision": 0.5,
+                "recall": 0.5,
+                "f1": 0.5,
+                "ap_50": 0.25,
+                "support": 2
+              }
+            }
+          },
+          "confusion_or_error": {
+            "classes": ["ore", "void"],
+            "matrix": [[1, 0], [0, 1]],
+            "iou_threshold": 0.5,
+            "true_positives": 2,
+            "false_positives": 2,
+            "false_negatives": 2
+          },
+          "latency_ms": {
+            "sample_count": 2,
+            "mean_ms": 0.2979,
+            "p50_ms": 0.2979,
+            "p95_ms": 0.2985
+          }
+        },
+        "epochs_12": {
+          "artifact_sha256": "7746ab16a6a6d7b0bfc2f8ae2f44945e7b0d0de2399a58a0c332a8562f7b4f2d",
+          "artifact_bytes": 11179,
+          "validation_metrics": {
+            "sample_count": 2,
+            "precision": 0.6,
+            "recall": 0.75,
+            "f1": 0.666667,
+            "macro_precision": 0.6,
+            "macro_recall": 0.75,
+            "macro_f1": 0.666667,
+            "accuracy": 0.666667,
+            "ap_50": 0.583333,
+            "ap_75": 0.0,
+            "map_50_95": 0.108333,
+            "count_mae": 0.5,
+            "count_bias": 0.5,
+            "foreign_object_fp_rate": 0.4,
+            "abstention_rate": 0.0,
+            "per_class": {
+              "ore": {
+                "precision": 0.333333,
+                "recall": 0.5,
+                "f1": 0.4,
+                "ap_50": 0.166667,
+                "support": 2
+              },
+              "void": {
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0,
+                "ap_50": 1.0,
+                "support": 2
+              }
+            },
+            "onnx_export_parity": {
+              "parity_verified": true,
+              "parity_max_abs_diff": 1.43e-6,
+              "onnx_runtime_provider": "CPUExecutionProvider",
+              "coreml_fallback_used": true,
+              "coreml_fallback_reason": "parity_failed (max_abs_diff=0.002596)"
+            }
+          },
+          "test_metrics": {
+            "sample_count": 2,
+            "precision": 0.75,
+            "recall": 0.75,
+            "f1": 0.75,
+            "macro_precision": 0.75,
+            "macro_recall": 0.75,
+            "macro_f1": 0.75,
+            "accuracy": 0.75,
+            "ap_50": 0.75,
+            "ap_75": 0.25,
+            "map_50_95": 0.275,
+            "count_mae": 0.0,
+            "count_bias": 0.0,
+            "foreign_object_fp_rate": 0.25,
+            "abstention_rate": 0.0,
+            "per_class": {
+              "ore": {
+                "precision": 0.5,
+                "recall": 0.5,
+                "f1": 0.5,
+                "ap_50": 0.5,
+                "support": 2
+              },
+              "void": {
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0,
+                "ap_50": 1.0,
+                "support": 2
+              }
+            }
+          },
+          "confusion_or_error": {
+            "classes": ["ore", "void"],
+            "matrix": [[1, 0], [0, 2]],
+            "iou_threshold": 0.5,
+            "true_positives": 3,
+            "false_positives": 1,
+            "false_negatives": 1
+          },
+          "latency_ms": {
+            "sample_count": 2,
+            "mean_ms": 0.29,
+            "p50_ms": 0.29,
+            "p95_ms": 0.2911
+          }
+        }
+      },
+      "overlay": "implementation/evidence/phase-60/overlays/exp02_detector_tier0_after.png"
+    },
+    "exp03_quality_sharpness": {
+      "experiment_id": "EXP-P60-03",
+      "evidence_tier": "Tier_1_Public_Benchmark",
+      "status": "ACCEPTED_CANDIDATE",
+      "source_images_count": 40,
+      "conditions": {
+        "clean": {
+          "count": 40,
+          "median_raw_laplacian_var": 952.6,
+          "median_denoised_laplacian_var": 130.47,
+          "median_sharpness_to_noise_ratio": 15.8122
+        },
+        "defocus_blur": {
+          "count": 40,
+          "median_raw_laplacian_var": 42.88,
+          "median_denoised_laplacian_var": 25.1,
+          "median_sharpness_to_noise_ratio": 25.0967
+        },
+        "camera_noise": {
+          "count": 40,
+          "median_raw_laplacian_var": 2180.21,
+          "median_denoised_laplacian_var": 151.57,
+          "median_sharpness_to_noise_ratio": 2.1543
+        },
+        "distance_scale": {
+          "count": 40,
+          "median_raw_laplacian_var": 76.93,
+          "median_denoised_laplacian_var": 37.77,
+          "median_sharpness_to_noise_ratio": 37.7735
+        }
+      },
+      "noise_inflation_factor_raw": 2.289,
+      "noise_inflation_factor_denoised": 1.162
+    },
+    "exp04_learned_unet_sem": {
+      "experiment_id": "EXP-P60-04",
+      "evidence_tier": "Tier_1_Public_Benchmark",
+      "architecture": "compact_unet_instance_seg_onnx",
+      "dataset_snapshot_sha256": "12c57780abd7af600488fbf883377945db5538828935f44351c10be9cf741f8d",
+      "artifact_sha256": "f2a7913eb4e9dd88a16e051ba4ef5dbd26c31065402bdb26c180bdc69ad18463",
+      "artifact_bytes": 8727,
+      "status": "REJECTED_CANDIDATE",
+      "rejection_or_acceptance_note": "128x128 tensor downsamples 2048x1536 SEM grains 16x below boundary resolution; rejected relative to improved classical CV (adaptive_bimodal_v2) per P60 \u00a79.6.",
+      "hc2_val_pixel_f1": 0.209739,
+      "hc1_holdout_sam_union_eval": {
+        "sample_count": 3,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "macro_precision": 0.0,
+        "macro_recall": 0.0,
+        "macro_f1": 0.0,
+        "accuracy": 0.0,
+        "ap_50": 0.0,
+        "ap_75": 0.0,
+        "map_50_95": 0.0,
+        "count_mae": 85.0,
+        "count_bias": 85.0,
+        "foreign_object_fp_rate": 1.0,
+        "abstention_rate": 0.0,
+        "per_class": {
+          "particle": {
+            "precision": 0.0,
+            "recall": 0.0,
+            "f1": 0.0,
+            "ap_50": 0.0,
+            "support": 3,
+            "mean_mask_iou": 0.0
+          }
+        },
+        "mask_iou_method": "pixel_intersection_over_union",
+        "mean_mask_iou": 0.0,
+        "pixel_precision": 0.743557,
+        "pixel_recall": 0.090825,
+        "pixel_f1": 0.161876
+      },
+      "hc1_holdout_instance_det": {
+        "mean_det_f1_iou50": 0.017,
+        "count_mae": 231.0,
+        "per_image": [
+          {
+            "stem": "HC1-02n",
+            "gt_count": 630,
+            "pred_count": 102,
+            "count_error": -528,
+            "det_precision": 0.0882,
+            "det_recall": 0.0143,
+            "det_f1": 0.0246
+          },
+          {
+            "stem": "HC1-04n",
+            "gt_count": 172,
+            "pred_count": 42,
+            "count_error": -130,
+            "det_precision": 0.0476,
+            "det_recall": 0.0116,
+            "det_f1": 0.0187
+          },
+          {
+            "stem": "HC1-05n",
+            "gt_count": 149,
+            "pred_count": 114,
+            "count_error": -35,
+            "det_precision": 0.0088,
+            "det_recall": 0.0067,
+            "det_f1": 0.0076
+          }
+        ],
+        "warm_p95_ms": 2621.231
+      },
+      "overlay": "implementation/evidence/phase-60/overlays/exp04_hc1_unet_vs_classical.png"
+    },
+    "exp05_parity": {
+      "experiment_id": "EXP-P60-05",
+      "evidence_tier": "Tier_0_Engineering_Verification",
+      "status": "ACCEPTED_CANDIDATE",
+      "tensor_preprocessing_max_diff": 0.0,
+      "ort_shape": [1, 7, 16, 16],
+      "onnx_export_parity_max_diff": 1.43e-6,
+      "declarative_pipeline_exact_match": true,
+      "live_vs_batch_particle_parity": {
+        "nominal_flow": {
+          "live_batch_count_diff_max": 0,
+          "tracking": {
+            "idf1": 1.0,
+            "mota": 1.0,
+            "det_precision": 1.0,
+            "det_recall": 1.0,
+            "id_switches": 0,
+            "unique_gt_objects": 3,
+            "unique_pred_track_ids": 3,
+            "unique_count_error": 0
+          }
+        },
+        "crossing_occlusion": {
+          "live_batch_count_diff_max": 0,
+          "tracking": {
+            "idf1": 0.9353,
+            "mota": 0.9167,
+            "det_precision": 1.0,
+            "det_recall": 0.9306,
+            "id_switches": 1,
+            "unique_gt_objects": 3,
+            "unique_pred_track_ids": 3,
+            "unique_count_error": 0
+          }
+        }
+      },
+      "_keep_imported_forward": true
+    }
+  }
+}

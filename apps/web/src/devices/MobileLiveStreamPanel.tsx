@@ -30,6 +30,11 @@ import {
 
 export const MOBILE_LIVE_PACK_OPTIONS = [
   { id: 'particle-inspection', version: '0.1.0', label: 'Particle Inspection (v0.1.0)' },
+  {
+    id: 'manufacturing-surface-inspection',
+    version: '0.1.0',
+    label: 'Manufacturing Surface Inspection (VisA Bench v0.1.0)'
+  },
   { id: 'baseline-inspection', version: '0.1.0', label: 'Baseline Inspection (v0.1.0)' },
   { id: 'sample-color-stats', version: '0.1.0', label: 'Sample Color Stats (v0.1.0)' }
 ] as const;

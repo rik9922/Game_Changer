@@ -1,0 +1,13 @@
+experiment_id,tier,split,variant,primary_metric_1,primary_metric_2,warm_p95_ms,verdict
+EXP-P60-01,Tier_1_Public,HC2_val (n=11),v1_border_lab_baseline,det_f1=0.0279,union_iou=0.09;mae=690.273,167.729,BASELINE
+EXP-P60-01,Tier_1_Public,HC2_val (n=11),v2_adaptive_bimodal_default,det_f1=0.0949,union_iou=0.2027;mae=394.364,124.799,CANDIDATE
+EXP-P60-01,Tier_1_Public,HC2_val (n=11),v2_adaptive_bimodal_minarea150,det_f1=0.1725,union_iou=0.2938;mae=216.636,129.198,CANDIDATE
+EXP-P60-01,Tier_1_Public,HC1_holdout (n=3),v1_border_lab_baseline,det_f1=0.0523,union_iou=0.0863;mae=270.0,165.461,BASELINE
+EXP-P60-01,Tier_1_Public,HC1_holdout (n=3),v2_adaptive_bimodal_default,det_f1=0.1581,union_iou=0.2006;mae=250.667,132.017,CANDIDATE
+EXP-P60-01,Tier_1_Public,HC1_holdout (n=3),v2_adaptive_bimodal_minarea150,det_f1=0.1598,union_iou=0.2005;mae=253.667,134.001,CANDIDATE
+EXP-P60-02,Tier_0_Synthetic,test (n=2),p59_baseline,f1=0.064516,ap50=0.017857;fp=56,-,BASELINE
+EXP-P60-02,Tier_0_Synthetic,test (n=2),focal_prior_epochs_6,f1=0.5,ap50=0.25;fp=2,0.2985,ACCEPTED_CANDIDATE
+EXP-P60-02,Tier_0_Synthetic,test (n=2),focal_prior_epochs_12,f1=0.75,ap50=0.75;fp=1,0.2911,ACCEPTED_CANDIDATE
+EXP-P60-03,Tier_1_Public,noise_vs_clean (n=40),raw_vs_denoised_lap,raw_ratio=2.289x,denoised_ratio=1.162x,-,ACCEPTED_CANDIDATE
+EXP-P60-04,Tier_1_Public,HC1_holdout (n=3),compact_unet_instance_seg_onnx,det_f1=0.017,mae=231.0;pix_f1=0.161876,2621.231,REJECTED_CANDIDATE
+EXP-P60-05,Tier_0_Synthetic,parity_suite,train_batch_live_parity,tensor_diff=0.0,live_batch_diff=0,-,ACCEPTED_CANDIDATE

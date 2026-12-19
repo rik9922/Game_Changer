@@ -97,13 +97,35 @@ export function extractResultOverlayBoxes(
         tone: classLabel === 'foreign_object' ? 'foreign' : 'particle'
       });
     }
+
+    const defectCandidates = Array.isArray(itemRec.defect_candidates)
+      ? itemRec.defect_candidates
+      : [];
+    for (const cand of defectCandidates) {
+      if (!cand || typeof cand !== 'object') continue;
+      const c = cand as Record<string, unknown>;
+      const bbox = parseBox(c.bbox_px ?? c.bbox);
+      if (!bbox) continue;
+      const candLabel = typeof c.label === 'string' ? c.label : 'surface_anomaly_candidate';
+      const candId =
+        typeof c.candidate_id === 'string' ? c.candidate_id : `sfc_${boxes.length + 1}`;
+      const scoreSuffix = typeof c.peak_score === 'number' ? ` (${c.peak_score.toFixed(2)})` : '';
+      boxes.push({
+        id: candId,
+        bbox,
+        centroid: parsePoint(c.centroid_px ?? c.centroid),
+        label: `${candId} · ${candLabel}${scoreSuffix}`,
+        tone: 'foreign'
+      });
+    }
   }
 
   const candidateArrays: Array<{ items: unknown; tone: CanvasOverlayBox['tone'] }> = [
     { items: resultPayload.detections, tone: 'particle' },
     { items: resultPayload.particles, tone: 'particle' },
     { items: resultPayload.regions, tone: 'region' },
-    { items: resultPayload.foreign_objects, tone: 'foreign' }
+    { items: resultPayload.foreign_objects, tone: 'foreign' },
+    { items: resultPayload.defect_candidates, tone: 'foreign' }
   ];
   for (const { items: flatList, tone } of candidateArrays) {
     if (!Array.isArray(flatList)) continue;

@@ -4,6 +4,7 @@ import type { StatusTone } from '../components/ui/index.js';
 const LIVE_CANDIDATE_PACKS = new Set([
   'baseline-inspection',
   'particle-inspection',
+  'manufacturing-surface-inspection',
   'sample-color-stats'
 ]);
 

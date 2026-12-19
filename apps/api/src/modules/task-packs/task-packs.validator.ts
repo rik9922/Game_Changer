@@ -8,6 +8,7 @@ export const APPROVED_ADAPTERS = new Set([
   'opencv_calibration',
   'sample_color_histogram',
   'opencv_particle_watershed',
+  'opencv_surface_anomaly',
   'declarative_pipeline'
 ]);
 

@@ -1,0 +1,54 @@
+{
+  "schema_version": "p63.physical_capture_manifest.v1",
+  "protocol_id": "p63.physical_validation.v1",
+  "tier": "tier2_physical_qualification",
+  "domain": "materials",
+  "task_pack_id": "particle-inspection",
+  "task_pack_version": "0.1.0",
+  "chain_of_custody": {
+    "intake_by": "operator_intake_id",
+    "intake_at_utc": "2026-12-19T00:00:00Z",
+    "captured_by": "operator_capture_id",
+    "captured_at_utc": "2026-12-19T00:15:00Z",
+    "measured_by": "operator_metrology_id",
+    "measured_at_utc": "2026-12-19T00:30:00Z",
+    "disposition": "sealed_archive_bin"
+  },
+  "safety_signoff": true,
+  "privacy_consent_verified": true,
+  "device_metadata": {
+    "device_id": "workstation_or_mobile_device_id",
+    "device_model": "MacBook_Air_M5_or_iPhone_rear_1x",
+    "resolution_px": "1280x720",
+    "exposure_mode": "locked_or_browser_auto",
+    "focus_mode": "locked_or_browser_auto"
+  },
+  "lighting_and_geometry": {
+    "scene_id": "BENCH-DIFFUSED-01",
+    "working_distance_cm": 28.0,
+    "camera_tilt_deg_max": 1.0,
+    "tray_background": "matte_dark_slate",
+    "illumination": "diffused_overhead_softbox"
+  },
+  "calibration_profile": {
+    "calibration_profile_id": "optional_verified_cal_id",
+    "target_type": "charuco_or_certified_rule",
+    "rms_reprojection_error_px": 0.25,
+    "pixels_per_mm": 10.0
+  },
+  "specimens": [
+    {
+      "specimen_id": "SPEC-EXAMPLE-001",
+      "batch_id": "BATCH-EXAMPLE-01",
+      "material_name": "quartz_sand_example",
+      "acquisition_group_key": "grp_spec_example_001",
+      "repeat_index": 1,
+      "orientation_deg": 0,
+      "split": "holdout_test",
+      "image_relpath": "images/spec_example_001_r1.png",
+      "image_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "reference_method": "manual_physical_tally",
+      "independent_of_model": true
+    }
+  ]
+}

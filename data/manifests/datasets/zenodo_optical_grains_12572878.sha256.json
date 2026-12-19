@@ -1,0 +1,174 @@
+[
+  {
+    "rel_path": "archives/Preston_et_al_Stimson_Grain_Size_Data.zip",
+    "bytes": 33206343,
+    "sha256": "5b198675834ab555223bc46a2e79abf160b8336756444511181deb8efedc451d",
+    "md5": "d927bae6b6c92d13d19f97bb8e48c4a0",
+    "official_zenodo_md5_match": true
+  },
+  {
+    "rel_path": "Preston et al Stimson Grain Size Data/GRADISTAT results/BrukkarosGRADISTAT.pdf",
+    "bytes": 61313,
+    "sha256": "d904352a56cd4b85d3719c9ce4251b39fa7ca13eae9c7a63d2470e05dfeab0e7"
+  },
+  {
+    "rel_path": "Preston et al Stimson Grain Size Data/GRADISTAT results/ConniptionGRADISTAT.pdf",
+    "bytes": 61441,
+    "sha256": "2a608f0a9716a62b4b546710e84339e79bad0f7242903cb44fe64a715c1a5adb"
+  },
+  {
+    "rel_path": "Preston et al Stimson Grain Size Data/GRADISTAT results/DevonGRADISTAT.pdf",
+    "bytes": 61030,
+    "sha256": "9e8316e39d8c21dae97105b0c0a7f8ae8c54fad7597cfe22a675d5ab05abc12b"
+  },
+  {
+    "rel_path": "Preston et al Stimson Grain Size Data/GRADISTAT results/EnnisGRADISTAT.pdf",
+    "bytes": 60775,
+    "sha256": "a0f1d9aa43041cac654b8cab3fd5cff6f67d508461da6a1ccd89ca63fb55d505"
+  },
+  {
+    "rel_path": "Preston et al Stimson Grain Size Data/GRADISTAT results/IvanhoeGRADISTAT.pdf",
+    "bytes": 61612,
+    "sha256": "34cac7b98f631e7c5e06e16c8344e5a669c8f65e4157c641fd863aac00066f75"
+  },
+  {
+    "rel_path": "Preston et al Stimson Grain Size Data/GRADISTAT results/KasaneGRADISTAT.pdf",
+    "bytes": 60679,
+    "sha256": "0e0c9d3151a3c33174a37c2f773a8165593e202bc5505bbc13336b712e588887"
+  },
+  {
+    "rel_path": "Preston et al Stimson Grain Size Data/GRADISTAT results/MeobDRTGRADISTAT.pdf",
+    "bytes": 61693,
+    "sha256": "184a430e65867a17935610f28fe5b35cd45ae4a45b1cef95b86d2d8eb2fb24b8"
+  },
+  {
+    "rel_path": "Preston et al Stimson Grain Size Data/GRADISTAT results/Stimson_weighted_avg_summary.pdf",
+    "bytes": 62134,
+    "sha256": "51d4d7d17f97b982c32882375686ecf37c5ad262e939191a733b6df3c1075347"
+  },
+  {
+    "rel_path": "Preston et al Stimson Grain Size Data/GRADISTAT results/VandaliaGRADISTAT.pdf",
+    "bytes": 60671,
+    "sha256": "07a993e468d40b77bc0accdf9eed37c6f1cf844935ad3a9641ca39fe9fc64dfe"
+  },
+  {
+    "rel_path": "Preston et al Stimson Grain Size Data/Grain size measurements/BrukkarosResults.csv",
+    "bytes": 44588,
+    "sha256": "94b6cc9ee4039759acea308f90ef1de07787b252040e1cdd319d8fb15095e5f0"
+  },
+  {
+    "rel_path": "Preston et al Stimson Grain Size Data/Grain size measurements/ConniptionResults.csv",
+    "bytes": 34391,
+    "sha256": "a66881f75c48a5a84e51abff0ef68bf18cd612be7029f557ab706ddac6b6ad4e"
+  },
+  {
+    "rel_path": "Preston et al Stimson Grain Size Data/Grain size measurements/DevonResults.csv",
+    "bytes": 42026,
+    "sha256": "040f0657aaf704b51f62a05b1141596629f47c8773e407487953994db723cb52"
+  },
+  {
+    "rel_path": "Preston et al Stimson Grain Size Data/Grain size measurements/EnnisResults.csv",
+    "bytes": 53928,
+    "sha256": "9455c38a2ddec642612f7694be19a39226366eeac876a7dafa3830560580ffbb"
+  },
+  {
+    "rel_path": "Preston et al Stimson Grain Size Data/Grain size measurements/IvanhoeResults.csv",
+    "bytes": 33897,
+    "sha256": "ec3fbfe745b9cb3a28acd513e42139accb85ce75684926a5ccd630602cbe91eb"
+  },
+  {
+    "rel_path": "Preston et al Stimson Grain Size Data/Grain size measurements/KasaneResults.csv",
+    "bytes": 27046,
+    "sha256": "e60a048ac6cee049ac8be411e20ace79ea257f566338b56ae998c52d2a2950bc"
+  },
+  {
+    "rel_path": "Preston et al Stimson Grain Size Data/Grain size measurements/MeobDRTResults.csv",
+    "bytes": 35573,
+    "sha256": "8061469e70e03f05fb8bbfdc2429645a34cf4b99c10d5a5b900f8b619826bc2a"
+  },
+  {
+    "rel_path": "Preston et al Stimson Grain Size Data/Grain size measurements/VandaliaResults.csv",
+    "bytes": 31133,
+    "sha256": "78b6c79738e2cc5cc0800d6bb30648c46c7d300a5bb02ea54377fcf5a8185733"
+  },
+  {
+    "rel_path": "Preston et al Stimson Grain Size Data/MAHLI images/1091_Devon_1091MH0002270000400916R00_DRCX.png",
+    "bytes": 3201198,
+    "sha256": "bb393e53d0db0bac902b60392b146a7969ada2eaaea49aa0d9c94817c22068bf"
+  },
+  {
+    "rel_path": "Preston et al Stimson Grain Size Data/MAHLI images/1092_Ivanhoe_1092MH0001700000401030R00_DRCX.png",
+    "bytes": 3457245,
+    "sha256": "fd9f7942e10b0c633375455fc84ab7a3909277ed22fe8ab46bf97b65e6c6d15f"
+  },
+  {
+    "rel_path": "Preston et al Stimson Grain Size Data/MAHLI images/1097_Conniption_1097MH0002650000401064R00_DRCX.png",
+    "bytes": 4071867,
+    "sha256": "7ff8921a49880ea2855b529af89563ba9efcf2b7fbfeb929c33ebffa94a9024b"
+  },
+  {
+    "rel_path": "Preston et al Stimson Grain Size Data/MAHLI images/1143_Vandalia_1144MH0001630000402233R00_DRCX.png",
+    "bytes": 3771424,
+    "sha256": "f2a1cf55bb02cf04fe4ceefc92c26c78687549e644e5936cedb51bf53cdc382f"
+  },
+  {
+    "rel_path": "Preston et al Stimson Grain Size Data/MAHLI images/1150_Ennis_1150MH0005360000402365R00_DRCX.png",
+    "bytes": 4757830,
+    "sha256": "9e14fd1cca8efa08b86f330d1eafd3d9ee75cdae28e7023b294ffe35298953d0"
+  },
+  {
+    "rel_path": "Preston et al Stimson Grain Size Data/MAHLI images/1293_BrukkarosDRT_1295MH0002270000500271R00_DRCX.png",
+    "bytes": 4275140,
+    "sha256": "73c94e76c3107e32595b9d66739c232e91776070cef8521b06571faac88a01c8"
+  },
+  {
+    "rel_path": "Preston et al Stimson Grain Size Data/MAHLI images/1300_Kasane_1313MH0001630000500442R00_DRCX.png",
+    "bytes": 3576761,
+    "sha256": "8daeda2c59582557492793afade0dcfb241452d47fd4e95cacda61d16e099f8f"
+  },
+  {
+    "rel_path": "Preston et al Stimson Grain Size Data/MAHLI images/1348_MeobDRT_1348MH0001630000501866R00_DRCX.png",
+    "bytes": 3936438,
+    "sha256": "aa8914266b7ec490eb240b3366381c09b37dc6caeb25ad335fb83fba9ffdac6a"
+  },
+  {
+    "rel_path": "Preston et al Stimson Grain Size Data/ROIs/BrukkarosRoiSet.zip",
+    "bytes": 231280,
+    "sha256": "1aca2e4ae8477f2ab45f76fc6342834ba6f11baa12d07071a6eac3245717f114"
+  },
+  {
+    "rel_path": "Preston et al Stimson Grain Size Data/ROIs/ConniptionRoiSet.zip",
+    "bytes": 245217,
+    "sha256": "eac2bfadb499b65699684e42c50ef70d7d5dcd7855cdad56ee5cff8347beca45"
+  },
+  {
+    "rel_path": "Preston et al Stimson Grain Size Data/ROIs/DevonRoiSet.zip",
+    "bytes": 271483,
+    "sha256": "115ccebad2dc3f58c5667bd92a7cd6edca762b03dd1b7b7692ea81be9e14ff96"
+  },
+  {
+    "rel_path": "Preston et al Stimson Grain Size Data/ROIs/EnnisRoiSet.zip",
+    "bytes": 264831,
+    "sha256": "cecb08664ad29b1be5a1ab0b19a7bf338b24220de3d7a41bae657eed2b3624d8"
+  },
+  {
+    "rel_path": "Preston et al Stimson Grain Size Data/ROIs/IvanhoeRoiSet.zip",
+    "bytes": 263123,
+    "sha256": "668e50d7b9cbc9e43f41894b1f0fb6bc1f371add8e63df227433c6552cbd57e6"
+  },
+  {
+    "rel_path": "Preston et al Stimson Grain Size Data/ROIs/KasaneRoiSet.zip",
+    "bytes": 157975,
+    "sha256": "3d6b5a38f16e06e2eee17a8c55709465fd9a1b37a39d5f46fbfea3370646ef15"
+  },
+  {
+    "rel_path": "Preston et al Stimson Grain Size Data/ROIs/MeobDRTRoiSet.zip",
+    "bytes": 272556,
+    "sha256": "3983cb9f7735a5f4caf3fc75ceb88dd2c021d14d533571d80c8a9d131dff2bb0"
+  },
+  {
+    "rel_path": "Preston et al Stimson Grain Size Data/ROIs/VandaliaRoiSet.zip",
+    "bytes": 186295,
+    "sha256": "473b2d4858be8f8811fe69f04fca859d8d392659f9a0970a76deb3b8c8bb9334"
+  }
+]

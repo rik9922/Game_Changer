@@ -1,0 +1,59 @@
+# Existing Model, Algorithm & Task Pack Inventory (`P59`)
+
+- **Program:** `P58`–`P64` Public-Data AI/ML Accuracy Program (`P59`: Baseline Benchmarking & Failure Diagnosis)
+- **Repository Commit Baseline:** `0779d842bbf5f7497419f081e8492042a42ec2e1` (`main`, tag `v0.2.0`)
+- **Benchmark Harness:** [`run_p59_baseline_benchmarks.py`](../../../../scripts/benchmarks/run_p59_baseline_benchmarks.py)
+- **Raw Evidence:** [`p59_baseline_metrics.json`](../../../../implementation/evidence/phase-59/p59_baseline_metrics.json), [`p59_baseline_summary.csv`](../../../../implementation/evidence/phase-59/p59_baseline_summary.csv)
+
+---
+
+## 1. Purpose
+
+This inventory catalogues every classical computer-vision algorithm, quality-gate/tracker component, trained ML model architecture, and built-in Task Pack present in the repository at `P59`, together with exact input/output contracts, preprocessing versions, licence posture, and empirically verified readiness status across **Tier 0** (synthetic engineering verification), **Tier 1** (public real-world datasets), and **Tier 2** (physical specimens).
+
+**Strict Scientific Integrity Separation:** No Tier 0 synthetic verification score is reported as real-world vision accuracy, and no Tier 1 public dataset score is extrapolated to Tier 2 physical camera-specimen validation.
+
+---
+
+## 2. Classical Computer-Vision Algorithms & Quality/Tracking Runtime (`§8.2`)
+
+| Algorithm / Component | Version / Identifier | Primary Implementation | Input / Preprocessing Contract | Output Contract | Licence / Dependencies | P59 Verification Status |
+|---|---|---|---|---|---|---|
+| **Classical Baseline Inspection** | `baseline-inspection@0.1.0` (`opencv_baseline`) | [`_analyze_single_image`](../../../../services/vision_worker/processors.py) | Encoded BGR image (`max_pixels=4,000,000`), grayscale Otsu threshold + polarity inversion (`>0.6` FG ratio) + `3x3` elliptical morph open | `detected_region_count`, `regions[]` (`bbox_px`, `area_px`, `centroid_px`, optional `bbox_mm`), `sharpness_score` (`Laplacian var`), `mean_luminance` | MIT + OpenCV `Apache-2.0` + NumPy `BSD-3-Clause` | **`MEASURED (Tier 1 & Tier 0)`** (`Track_A1`, `Track_A2`, `Track_D`) |
+| **Particle Watershed Inspection** | `particle-inspection@0.1.0` (`opencv_particle_watershed`) | [`analyze_particle_image`](../../../../services/vision_worker/particle_inspection.py) | Encoded BGR image (`max_pixels=4,000,000`), `3x3` Gaussian blur, CIE `Lab` conversion, `_estimate_border_background_lab()` border strip median, ΔE `>=10` + Otsu mask, `5x5`/valley-merged distance peaks, `cv2.watershed` | `visible_particle_count`, `granular_particle_count`, `foreign_object_count`, `abstained`, `abstention_reasons[]`, `instances[]` (**capped at 200** in returned list), shape/area/aspect/circularity stats | MIT + OpenCV `Apache-2.0` + NumPy `BSD-3-Clause` | **`MEASURED (Tier 1 & Tier 0)`** (`Track_A1`, `Track_A2`, `Track_D`) |
+| **Sample Color & Luminance** | `sample-color-stats@0.1.0` (`sample_color_histogram`) | [`adapters.py`](../../../../services/vision_worker/adapters.py) / [`live_inference.py`](../../../../services/vision_worker/live_inference.py) | Encoded BGR image (`bins` in `[4..64]`) | Uncalibrated pixel channel intensity statistics & luminance histogram (`coordinate_space="pixel"`) | MIT + OpenCV `Apache-2.0` + NumPy `BSD-3-Clause` | `CONTRACT_VERIFIED` (diagnostic baseline; no detection/counting scope) |
+| **Intrinsic Camera Calibration Check** | `calibration-check@0.1.0` (`opencv_calibration`) | [`calibration.py`](../../../../services/vision_worker/calibration.py) | `3..30` checkerboard or ChArUco stills (`checkerboard` / `charuco`) | Intrinsics matrix, Brown-Conrady distortion, RMS reprojection error, planar `mm` transform + uncertainty | MIT + OpenCV `Apache-2.0` | `NOT_TESTED (Tier 1/2)` (requires multi-angle physical board captures; blocked for live input) |
+| **Image Quality & Separation Gate** | `p16-classical-v1` / [`classify_quality_vs_defect_separation`](../../../../services/vision_worker/training_p37.py) | [`quality_restoration.py`](../../../../services/vision_worker/quality_restoration.py), [`training_p37.py`](../../../../services/vision_worker/training_p37.py) | Decoded BGR array (`DEFAULT_THRESHOLDS`: `min_laplacian_var_warn=40.0`, `min_laplacian_var_fail=8.0`, `min_luminance_fail=15.0`, `max_luminance_fail=245.0`) | `capture_quality_verdict` (`pass`/`warn`/`fail`), `is_capture_quality_failure`, quantitative `metrics` (`laplacian_var`, `tenengrad_score`, `noise_sigma`, `illumination_nonuniformity`, etc.) | MIT + OpenCV `Apache-2.0` | **`MEASURED (Tier 1)`** (`Track_B` across `40` real images × `8` conditions) |
+| **Live ByteTrack + Kalman Tracker** | `bytetrack_iou_kalman` (`LiveInferenceEngine`) | [`live_tracker.py`](../../../../services/vision_worker/live_tracker.py), [`live_inference.py`](../../../../services/vision_worker/live_inference.py), [`live_metrics.py`](../../../../services/vision_worker/live_metrics.py) | Per-frame normalized boxes `bbox_norm`, scores, monotonic wall-clock `ts_ms`, drop ratio | Annotated `current_frame.detections[]` (`track_id`, `track_state`, `bbox_norm_smoothed`) + `session_aggregate` (`unique_session_count`, `tracking_degraded`) | Pure MIT (NumPy `BSD-3-Clause` + SciPy `linear_sum_assignment` `BSD-3-Clause`) | **`MEASURED (Tier 0)`** (`Track_D`, `6` scenarios/pack runs) |
+
+---
+
+## 3. Trainable & Serveable ML Model Architectures (`training_engine.py` `ARCHITECTURE_SPECS`)
+
+All `11` registered architecture keys (10 active + 1 deprecated compatibility alias) in [`training_engine.py`](../../../../services/vision_worker/training_engine.py) (`lines 78–178`):
+
+| Architecture ID | Task Type | Model Family | Input & Preprocessing Contract | Output & Calibration Contract | Artifact Format & Execution Backend | P59 Verification Status |
+|---|---|---|---|---|---|---|
+| `classical_logreg_features` | `classification` | `classical_feature` (multiclass linear softmax via SGD/L2) | Feature vector (`dim=51`), `p18.hsv_spatial_quality.v1` | `predicted_label`, `probabilities`, `confidence` + 10-bin ECE | JSON weights; `numpy_opencv_cpu` (`is_onnx=False`) | **`MEASURED (Tier 0)`** |
+| `classical_mlp_features` | `classification` | `classical_feature` (1-hidden-layer MLP) | Feature vector (`dim=51`), `p18.hsv_spatial_quality.v1` | `predicted_label`, `probabilities`, `confidence` + 10-bin ECE | JSON weights; `numpy_opencv_cpu` (`is_onnx=False`) | **`MEASURED (Tier 0)`** |
+| `classical_logreg_onnx` | `classification` | `classical_feature` (ONNX graph) | Feature vector (`dim=51`), `p18.hsv_spatial_quality.v1` | `predicted_label`, `probabilities`, `confidence` | Raw-protobuf ONNX (`1,753` B); `CPUExecutionProvider` (CoreML fallback: `cpu_faster_or_equal`) | **`MEASURED (Tier 0)`** |
+| `classical_multiscale_mlp_onnx` | `classification` | `classical_feature` (2-layer MLP over multi-scale pooled features) | Feature vector (`dim=115`), `p28.multiscale_transfer_features.v1` | `predicted_label`, `probabilities`, `confidence` | Raw-protobuf ONNX (`13,217` B); `CPUExecutionProvider` (CoreML fallback: `cpu_faster_or_equal`) | **`MEASURED (Tier 0)`** |
+| `transfer_mobilenet_onnx` | `classification` | **Deprecated alias** (`deprecated_alias_of="classical_multiscale_mlp_onnx"`) | Feature vector (`dim=115`), `p28.multiscale_transfer_features.v1` | Identical to `classical_multiscale_mlp_onnx` | Historical backward-compat alias preserved at `P35` | `DEPRECATED_ALIAS` (not separately benchmarked) |
+| `compact_conv_image_onnx` | `classification` | `visual_cnn` (Conv2D + ReLU + GAP + Linear) | RGB tensor `[1, 3, 64, 64]`, `p35.rgb_tensor_64x64_unit.v1` | `predicted_label`, `probabilities`, `confidence` | Raw-protobuf ONNX (`2,041` B); `CPUExecutionProvider` | **`MEASURED (Tier 0)`** |
+| `pretrained_mobilenet_v3_small_onnx` | `classification` | `pretrained_backbone` (local MobileNetV3-Small head transfer) | RGB tensor `[1, 3, 224, 224]`, `p35.rgb_tensor_224x224_imagenet.v1` | `predicted_label`, `probabilities`, `confidence` | ONNX via PyTorch optional weights (local path only, zero auto-download) | **`NOT_TESTED_NO_LOCAL_IMAGENET_WEIGHTS`** (`P58 §3.2` compliant) |
+| `compact_grid_detector_onnx` | `detection` | `visual_detector` (multi-scale conv -> dense `S×S` objectness/box/class grid) | RGB tensor `[1, 3, 128, 128]`, `p36.rgb_tensor_128x128_unit.v1` | `detections[]` (`bbox`, `label`, `confidence`) decoded with NMS via `decode_grid_detector_outputs` | Raw-protobuf ONNX (`11,179` B); `CPUExecutionProvider` (CoreML fallback: `parity_failed`) | **`MEASURED (Tier 0)`** — **MAJOR GAP** (`test F1=0.0645`, `56 FPs`) |
+| `compact_unet_instance_seg_onnx` | `segmentation` | `visual_instance_segmenter` (compact U-Net encoder-decoder + watershed split) | RGB tensor `[1, 3, 128, 128]`, `p36.rgb_tensor_128x128_unit.v1` | `segmentation` (`mask_shape`, `foreground_pixels`, `instance_count`, `instances[]` w/ `bbox`) + `overlay_png_base64` | Raw-protobuf ONNX (`9,165` B); `CPUExecutionProvider` (CoreML fallback: `parity_failed`) | **`MEASURED (Tier 0)`** |
+| `normal_patch_memory_anomaly_onnx` | `anomaly` | `visual_anomaly_patch_memory` (`8×8` spatial patch feature distance to normal memory bank) | RGB tensor `[1, 3, 64, 64]`, `p37.patch_grid_64x64_unit.v1` | `abstained`, `predicted_label`, `anomaly.anomaly_score`, `anomaly.threshold`, `quality_vs_defect_separation` | Raw-protobuf ONNX (`5,431` B); `CPUExecutionProvider` (CoreML fallback: `parity_failed`) | **`MEASURED (Tier 0)`** |
+| `compact_visual_regressor_onnx` | `regression` | `visual_regressor` (Conv2D + GAP linear scalar head) | RGB tensor `[1, 3, 64, 64]`, `p35.rgb_tensor_64x64_unit.v1` | `regression` (`target_variable`, `target_unit`, `value`, `uncertainty_2sigma`), envelope abstention | Raw-protobuf ONNX (`2,648` B); `CPUExecutionProvider` | **`MEASURED (Tier 0)`** |
+
+---
+
+## 4. Built-In Task Pack & Domain Readiness Matrix
+
+| Task Pack ID | Manifest Version | Mode Support (`Batch` / `Live`) | Counting Semantics (`Live`) | Tier 0 Status (`Synthetic`) | Tier 1 Status (`Public Data`) | Tier 2 Status (`Physical`) | Known Operational Gaps at P59 |
+|---|---|---|---|---|---|---|---|
+| `particle-inspection` | `0.1.0` | Batch + Live (`stationary_bench`, `5` pref / `10` max FPS, `180 ms` budget) | `stationary_bench` | **`PASS`** (nominal `IDF1=1.0`, `MOTA=1.0`, `diff=0`) | **`MEASURED — FAIL ON ACCURACY & LATENCY`** (`Track_A1` `F1=0.0331`, `p95=11,856 ms`; `Track_A2` `F1=0.0019`, `p95=30,228 ms`) | `BLOCKED_BY_EXTERNAL_INPUT` | Border-Lab background failure, intra-grain watershed shattering, `200`-instance output cap, multi-second CPU runtime |
+| `baseline-inspection` | `0.1.0` | Batch + Live (`continuous_stream`, `10` pref / `15` max FPS, `100 ms` budget) | `continuous_stream` | **`PASS`** (nominal `IDF1=0.9492`, `MOTA=0.9556`, `diff=0`) | **`MEASURED`** (`Track_A1` `F1=0.4279`, `p95=12.38 ms`; `Track_A2` `F1=0.0018`, `p95=38.91 ms`) | `BLOCKED_BY_EXTERNAL_INPUT` | Global Otsu merges touching particles (low recall `0.3205` on SEM); sandstone texture fails completely on optical rocks |
+| `sample-color-stats` | `0.1.0` | Batch + Live (`continuous_stream`, tracking disabled) | `continuous_stream` (raw counts) | Verified in `P49`–`P57` unit/E2E tests | N/A (diagnostic histogram) | N/A | Pixel intensity only; not radiometrically calibrated |
+| `calibration-check` | `0.1.0` | **Batch ONLY** (`supports_live_input: false`) | N/A | Verified via `calibration.py` unit tests | `NOT_TESTED` | `BLOCKED_BY_EXTERNAL_INPUT` | Requires physical checkerboard/ChArUco captures |
+| *Surface Defect / Anomaly Pack* *(Planned)* | — | — | — | Base ML tested (`normal_patch_memory_anomaly_onnx`) | **`BLOCKED_BY_EXTERNAL_INPUT`** (`VisA` `24.8%` partial cache; `PVM` Cloudflare-blocked) | `BLOCKED_BY_EXTERNAL_INPUT` | Scheduled for `P63` once anomaly data track completes |

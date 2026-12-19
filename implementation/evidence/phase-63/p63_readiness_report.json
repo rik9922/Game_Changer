@@ -1,0 +1,20 @@
+{
+  "schema_version": "p63.readiness_report.v1",
+  "protocol_id": "p63.physical_validation.v1",
+  "p63_a_status": "READY",
+  "p63_b_status": "BLOCKED_BY_EXTERNAL_INPUT",
+  "p63_b_block_reason": "No verified Tier 2 physical specimen capture bundle present in data/external/physical_specimens/",
+  "verified_tier2_bundles": [],
+  "checklist": {
+    "sop_present": true,
+    "gt_protocol_present": true,
+    "device_runbook_present": true,
+    "templates_present_and_valid": true,
+    "dataset_schema_group_support": true,
+    "task_pack_particle_present": true,
+    "task_pack_manufacturing_present": true,
+    "calibration_module_present": true,
+    "physical_validation_module_present": true,
+    "benchmark_harness_present": true
+  }
+}

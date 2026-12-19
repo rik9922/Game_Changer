@@ -1,0 +1,1724 @@
+[
+  {
+    "rel_path": "metadata/capecod.xlsx",
+    "bytes": 115673,
+    "sha256": "50b4c972de597055601b5a339c920299242ccc7a0e7f33706f132c299abe3854",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "metadata/fijipink.xlsx",
+    "bytes": 97133,
+    "sha256": "d4f667629b7c0cc7803ba67ca1256077f33e7167aacf927404493d5350c06469",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "metadata/hawaii.xlsx",
+    "bytes": 116530,
+    "sha256": "298ad8ddea0dfc3666ba721aec47d3bd77a67e8a13efc80ccd123cf23eba7e20",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "metadata/ottawa1220.xlsx",
+    "bytes": 96426,
+    "sha256": "c83c6481d004789f867c7823261983a3de460f554c2347e30b68805db9ca9ae3",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "metadata/peaceriver.xlsx",
+    "bytes": 114645,
+    "sha256": "a1e5379a18f2da0485490ed7320950e750b497eb63f042a1d54b1c517907850b",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "metadata/vieques.xlsx",
+    "bytes": 115800,
+    "sha256": "3b4081939e8cbf8cdd3ecc164655cba46e3950f2a2a7a5fc1713986e6be2d647",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002530953193034-frame=3004.png",
+    "bytes": 415,
+    "sha256": "3efbcecb6e2590b83f07b85bfa77d31c15e2211e9165293b1a350b293124ccca",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002538489546766-frame=2630.png",
+    "bytes": 442,
+    "sha256": "ce529762bddab6124ca10f308df02ee0a50536f955f0b7ed9c3df7a5e9b8696e",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002541497830910-frame=2250.png",
+    "bytes": 416,
+    "sha256": "a8aa1b7a9fd7b5abc401f0a6e36c800ebe1102bc83262ab95f8b09074213099f",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002542499801314-frame=2955.png",
+    "bytes": 406,
+    "sha256": "1378a644fde04afed06baca5d16022246bc540416d4b73b6a252491cc04ed15b",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002543501377009-frame=2900.png",
+    "bytes": 411,
+    "sha256": "e27ca643deee99afdbb8631d9769ea13e9c5793a5bad05f787aa7de293c37e48",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002544502558459-frame=2017.png",
+    "bytes": 436,
+    "sha256": "ed73840dcad9d6c12266d45c296316a59cc0d157dd7f40912f9a089621035dcf",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002544502558459-frame=2324.png",
+    "bytes": 423,
+    "sha256": "53189a7fa876733fa6dfdef548941622bd9c2fc9420d19e4cec700cdb0e78f66",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002547003790321-frame=2642.png",
+    "bytes": 418,
+    "sha256": "e3b637269365abc68a91f348590b49c10eed8093743607c269f1749240d94376",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002547503741997-frame=2453.png",
+    "bytes": 395,
+    "sha256": "ef278336965ac18ea5ee200fbd07cd0df4dc89b554456352e6087784ee990383",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002553495527010-frame=2846.png",
+    "bytes": 435,
+    "sha256": "ff3df17eee092055022786964ebb47575d740c6e3a4a1b31afcf4bfa32d81fbe",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002558975671992-frame=2833.png",
+    "bytes": 406,
+    "sha256": "028f1276413b06d01a45d0cbe4ecaeebed59b51730e90ab16ffa38674ab8a55a",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002559970801593-frame=2558.png",
+    "bytes": 426,
+    "sha256": "6cf2e8af0cf49f7c4a4764cdc6aed934cf4c39e68b7d8b62b968543a30c68ae5",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002560965544510-frame=2803.png",
+    "bytes": 443,
+    "sha256": "8f96675668304672bb9910e6edf53500e09ed0e5edfe97d2d707d72042295bde",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002565933474581-frame=2916.png",
+    "bytes": 424,
+    "sha256": "59e2f01316b54d7982961929b5744af16a6762b11f43752ad37b191d97d0164b",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002575840590484-frame=2450.png",
+    "bytes": 456,
+    "sha256": "87c1e5b0218e301d7c7eaaaffc57bc00b16f3050013b80f473bfe125ad264a34",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002577817444644-frame=2888.png",
+    "bytes": 445,
+    "sha256": "ade26eca204d541591a4f3e64923502948ecaecf10d0a395aac4bf6d5e767c78",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002577817444644-frame=2925.png",
+    "bytes": 417,
+    "sha256": "06520cff9249b4dac9329f03e6bddba19627fb69377d8cfcd98f7663eba24df8",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002583245993183-frame=2846.png",
+    "bytes": 427,
+    "sha256": "bf29f3e157ddfc855f7d13732e6fc52be5d80304fcf0808257986aab9702768e",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002583738932028-frame=2231.png",
+    "bytes": 419,
+    "sha256": "0bfef8be7a9a33b64de30530e04f7863f84c9de81a8b51c1e62f7626c3f19376",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002587186874182-frame=2761.png",
+    "bytes": 463,
+    "sha256": "e05e702f2c71c9050b2555be28f2e9e75d03f5e72d03457999d70e52173851db",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002597503239870-frame=2349.png",
+    "bytes": 424,
+    "sha256": "ea0b26a8dfa989d242d8b9d998ee3029c976a31bcbdaef03eefd8a2fcde53bd7",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002600932935352-frame=1896.png",
+    "bytes": 469,
+    "sha256": "59c6da12ebc5cf5b80224deaca7afdc0e0c6ec4b9ebe372b90c6eeaa74cd6265",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002602401421177-frame=2902.png",
+    "bytes": 420,
+    "sha256": "0f78320d514fea1f5cef1cc4d6ddf6cfa41592e5ee14060651f5458361a4ce24",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002603869078829-frame=2473.png",
+    "bytes": 471,
+    "sha256": "1eed5385f482400b0a1851575f7a4240526cf2ece87bcdc77c6bdb1f0342b861",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002617040959626-frame=2906.png",
+    "bytes": 564,
+    "sha256": "5e47f69ffd89fc58ed9d47a0e5d6651e4b03816aaf5922c1f2fb3f791f6f2703",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002622873896193-frame=3010.png",
+    "bytes": 409,
+    "sha256": "2adf46aecbf1e3423957e0d612d32981ea278dd815ad0ab91b85b6b16dbb240f",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002623844791616-frame=2975.png",
+    "bytes": 437,
+    "sha256": "1b9217f039494dedc56b2d0acfa5beb0a35d440d15cdf62ac0fa03793d8254d3",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002626270459872-frame=2510.png",
+    "bytes": 435,
+    "sha256": "0e2603b907e4ab75381d6cfad12b2ac0393fe7735d32ac02dc04fc4a33a58223",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002628209382587-frame=2644.png",
+    "bytes": 409,
+    "sha256": "d7b6cad197550e9ba4911044935aa8c14e283e2894f6288eab54e366242c0d5f",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002629662636434-frame=2916.png",
+    "bytes": 437,
+    "sha256": "d15ff1932e87cb2d3bcd37419b331ae093bf9b4e35b631c36f7004acaf60dcfb",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002633050442837-frame=2395.png",
+    "bytes": 423,
+    "sha256": "909c7c554e1044ec64021798029d770284b797bc4f1c89ab979af5bedec95fba",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002634017587201-frame=2594.png",
+    "bytes": 451,
+    "sha256": "79667a92892f1170c029db4fdce947b08aff72d9da0b06e02632259db75bc03a",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002635467638281-frame=2628.png",
+    "bytes": 407,
+    "sha256": "8c4f6e18bf2a68cb0a6f56a0e9b9b5c85f607ce98e81573c1c42fef494d86389",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002638365349589-frame=2801.png",
+    "bytes": 428,
+    "sha256": "5889e3d707db0bae0c445db8b34cf5b3c4859c35167576cc7e154ec48714d5a0",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002644151245462-frame=2312.png",
+    "bytes": 408,
+    "sha256": "97ff682888912c61257a1c7f4d385da837df08e4dca1f56e70cf854692977434",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002644151245462-frame=2960.png",
+    "bytes": 434,
+    "sha256": "2284dc122123276d10867226bdfc871914dba03f338b254345a3176856142fee",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002648482372436-frame=2680.png",
+    "bytes": 530,
+    "sha256": "79c725866fbd2ec48ba18ae162920553bfc4395680d92a08b56d9deb21da8317",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002650405045918-frame=2942.png",
+    "bytes": 522,
+    "sha256": "faa21e9e5a60a5a90f34937280e3d5001a241ccd59c7b77eca8d6fc9757d6cf9",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002652806428168-frame=2895.png",
+    "bytes": 403,
+    "sha256": "184ce79b8a3c518d92cab5590660efebf2c6449d12f87cc2da9b6c58a74aed32",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_1_29538f27/EQPC=0.0002653286443811-frame=2138.png",
+    "bytes": 430,
+    "sha256": "d713a336ef5ad4ca5e2a34e25fe3b4ea8077b7f32876bc00acefadd8cf0b7c2e",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003475695175790-frame=4669.png",
+    "bytes": 547,
+    "sha256": "f45b3905d08a04ebb7dc8c05dfbcdcd3eba5606fd5a8cf19c604daf9c5275495",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003494331744644-frame=3210.png",
+    "bytes": 504,
+    "sha256": "7ee70d72d3a071f283bd5b573cf9ffb549cfbb52271ec7e354b3ffc000e57c76",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003496517751579-frame=5047.png",
+    "bytes": 533,
+    "sha256": "136163f0ccbde630bf8591f0adadf9d90165098d79e31e20b9f23fb87f37dbf6",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003498338380576-frame=4966.png",
+    "bytes": 571,
+    "sha256": "8e2a40fd09e6a5c2140ad921a98a1ef6f236b502847c065ac671387ac96c258c",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003506337917513-frame=4187.png",
+    "bytes": 478,
+    "sha256": "89242282bf75fa5ad22bd52085c32d328bf3bbb5faffe7e1aa6d0bc0a2401d34",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003508516443922-frame=5153.png",
+    "bytes": 532,
+    "sha256": "d9c1435e3183827a94ba557c921b545fc93605b715475927736e2a43cec87dc3",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003515406204310-frame=4200.png",
+    "bytes": 532,
+    "sha256": "a55ba341f7d4e0380f21bf4f33f999093d29ffa43613bbe873d4876ef2bfe4ec",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003515768449270-frame=3984.png",
+    "bytes": 486,
+    "sha256": "3c123d7c841a6e54fa5d05739faea0c5433087ddd23456f7aa3bec7102d59e85",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003516492827242-frame=3942.png",
+    "bytes": 500,
+    "sha256": "0825ef4b5ef707e322234a26f3cf1e7dac78e2eed31cbb9c9fea5eda81f369b9",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003517217056027-frame=4185.png",
+    "bytes": 466,
+    "sha256": "e5634aabad0b50a288eb099229d01162f5cfcb7443daa88a5c1baf4886ba9167",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003524451158807-frame=4754.png",
+    "bytes": 498,
+    "sha256": "c09e0ce559856993be6d28064543a9564fba3dc814b2462d464e38e6f1609845",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003524451158807-frame=4790.png",
+    "bytes": 558,
+    "sha256": "a6f73964a7cfee75e3466fd39ec0522bc9595f7f282ee34ac61169e677f7166f",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003539594650409-frame=4320.png",
+    "bytes": 503,
+    "sha256": "6632784c82ce0406f6e0a171c09a5cc808ad537968b7709147c10c64c6fcdff5",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003542831262907-frame=4596.png",
+    "bytes": 496,
+    "sha256": "3bd90edfcebd561629ecfbc23a3401068fa89a6867c33c08b68f8490530adf32",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003549295633486-frame=2921.png",
+    "bytes": 512,
+    "sha256": "10bd4b39286f61cb0ac831772dc0daec395dfa4dde183941797c29b22090fd3f",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003552881868243-frame=3434.png",
+    "bytes": 508,
+    "sha256": "bfe50f2af5e57eefa4f620106fb045997433768fb06611c79ca22dc686176963",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003556464486747-frame=3399.png",
+    "bytes": 483,
+    "sha256": "9e8509aae080324d54d5a858a36b354ca762c93d9cd3945056ef7c1e983b0f50",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003558254443319-frame=5061.png",
+    "bytes": 570,
+    "sha256": "b15f59289ab9f8e7ebb465fa773069f9c3f05fdb17f2e834c0a985f3c65eba0d",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003558612326593-frame=4450.png",
+    "bytes": 508,
+    "sha256": "c1a998ad2e26aa9b0cb3e4449d7ab1b65c718b56bfa96acd2fcf7de8c7925f1b",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003559685760530-frame=3545.png",
+    "bytes": 488,
+    "sha256": "e999913846c05d46ed407e317f6d6320c11b4d3c507e32b83bbfc2383bd736b8",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003573611060170-frame=4776.png",
+    "bytes": 507,
+    "sha256": "547543c0f6128c9a9a6a25956b6aa8d370b171e431ff8c6a57c9e72c97e63b2e",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003587837275099-frame=5027.png",
+    "bytes": 464,
+    "sha256": "4c76d53806847ef4573238bb1617fff53b2566c0f49bd9865d578f5eec7b754c",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003594929271099-frame=4266.png",
+    "bytes": 510,
+    "sha256": "efdf31aa32303e587ee793b853d1e356ac20d392d03b2c834e285c50de31a5f8",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003595637701350-frame=4368.png",
+    "bytes": 588,
+    "sha256": "389e5337a57282d88b4d6fab4762479f6fc5ecb30a416f4c80e7fcae50032be9",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003600592810288-frame=3533.png",
+    "bytes": 508,
+    "sha256": "b3bec0e892381bb9e71ed27b99f6fbc5ba9e98528476d1fb7a3714c1336e8a6b",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003604128002902-frame=2546.png",
+    "bytes": 522,
+    "sha256": "72589fae3dd5056943a57b8b272bd395655d7a88a705a212f7c20f75b59063ad",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003606247455013-frame=3237.png",
+    "bytes": 552,
+    "sha256": "36c6f8184b5a4cf83e95d1357fb720356fbe0af0a36b790c49132a1c0b0de242",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003624212754986-frame=4480.png",
+    "bytes": 499,
+    "sha256": "634ae65d4b1e2b0ef94da6baeb42d90eb57557ab5bd58afe1ed165f70d078f1d",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003627022767236-frame=3230.png",
+    "bytes": 490,
+    "sha256": "5c1ff14c5ee9e546bda30eb6d84783a68e5d990f26809195b1ab8b85492bfdf8",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003627724930202-frame=4076.png",
+    "bytes": 513,
+    "sha256": "6fa04a0e1d9262e4d10cfba372bff3aaee00d4fbd39de82d5bc42d049199e7f8",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003628777919899-frame=3047.png",
+    "bytes": 526,
+    "sha256": "abc2c631e84ab8d7d19e50cafb1b1ee53bfb56d4320535c5f9e7a09cd83d9f2f",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003630882983164-frame=4180.png",
+    "bytes": 579,
+    "sha256": "c3d979e880c45f7d7ac486e7d1a257daa69b123055c90a36a5475846be2d8f1c",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003638591129023-frame=4352.png",
+    "bytes": 548,
+    "sha256": "c236e1fc416ffb210c6d42a3c56c97ac745e87fe62de4e3da75e0b6c67cf3bdd",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003639990856380-frame=3364.png",
+    "bytes": 482,
+    "sha256": "0ee2b4b3e3e178e9413955b06df0f32654a4d975592c1c062010f70f5db38bd7",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003640340704125-frame=4725.png",
+    "bytes": 562,
+    "sha256": "6379ebb349af766c923b8c45761394ff9b1da1429c0184c342b9d5acb2fa24ec",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003641040298771-frame=4442.png",
+    "bytes": 522,
+    "sha256": "cb3e2877af20c594febf62cc87bd56ced82c8a087786c23c19e25bb20445dceb",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003642788697574-frame=5003.png",
+    "bytes": 521,
+    "sha256": "ba6626f6544083422b3985b3319699264c95b1b8ddb4b7e889280553da7068ff",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003648028866235-frame=4001.png",
+    "bytes": 540,
+    "sha256": "eecb334435bda2d8a6985799f90e76f15d58ec695363ebe2b7d65d9d44b94b7a",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003652564264655-frame=4961.png",
+    "bytes": 539,
+    "sha256": "ac6d591cb59a6a01c78f24717fcf9fdfc9f87ff735de16dd0137f377792c435f",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_2_2d0956ed/EQPC=0.0003654307149835-frame=3534.png",
+    "bytes": 496,
+    "sha256": "e391110cc2f5f26cd7ac67eb84bc805ab66d993b1031d4d3eb41a534cd9c2aa2",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005009048979293-frame=7652.png",
+    "bytes": 838,
+    "sha256": "3f3ccaf2b1cdec116095ea802e1ec2d44a85edcbb5b5851b3f293eb7f3d6bfb2",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005028080871019-frame=9314.png",
+    "bytes": 749,
+    "sha256": "0837580993d763258710939d546c57d232789fac471763b09d90c0d94092fbce",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005039718205834-frame=7651.png",
+    "bytes": 700,
+    "sha256": "eac354a4a167d4ff732b285f065d4648f3cd0a928a2e468c664f325c257029af",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005042244507164-frame=12064.png",
+    "bytes": 626,
+    "sha256": "45f26ef63b40ff72838aab2a168496db96944136dfe9ff3d5896f8d594be2339",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005047040995876-frame=14800.png",
+    "bytes": 707,
+    "sha256": "8e0b57973a7462dae4d1f3f95e3145f4e848f73cfda4885fbbc5d3685cd43a29",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005049059206892-frame=11342.png",
+    "bytes": 736,
+    "sha256": "3e1dc9602d6692589845e530b21388c875c37db77b00d9efe6892cd5b542b055",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005063164158826-frame=12120.png",
+    "bytes": 746,
+    "sha256": "c7e76eb73fdd817572dea578399494e24d4d32c76f8e3c5359734cef4edffe84",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005071206517368-frame=10709.png",
+    "bytes": 716,
+    "sha256": "45f255eba8c7c32ac60bf50ee36def93616c079875c65d3d324ec77fc3d91fed",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005088254323172-frame=13345.png",
+    "bytes": 774,
+    "sha256": "718049f1142144561b21805f7311c6ec20bb72fb81a91cb4e255a3537d4e5708",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005127894915324-frame=12021.png",
+    "bytes": 734,
+    "sha256": "8e16174b37b6be8cf697e7ffc08bc37d511c7bd2c870a41930bc0a9953573bc0",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005133603747560-frame=10809.png",
+    "bytes": 710,
+    "sha256": "8f4cafbf94e26f642cee697983fe8ac07f02c53b7af9e144ca3d9fc5b273e4cc",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005137819242230-frame=10717.png",
+    "bytes": 755,
+    "sha256": "76ec892f43e123b610d3a3f766e30be3bba84621a8ab7d753cfcc0cd697c2f22",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005145002408714-frame=13729.png",
+    "bytes": 703,
+    "sha256": "da45d5137bf83f62b9b2d2d242eeb605bce844907d2ea1dc91481292c22c4ca4",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005147971821663-frame=10816.png",
+    "bytes": 694,
+    "sha256": "75ef04a409f232487def89e80365ead4a183e5bc7717f83aca84560e31b59d89",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005149703188505-frame=10658.png",
+    "bytes": 725,
+    "sha256": "45679db77776a02b7f0634e2755546a82bc9f330fe09a4321bf16b2ec91d68b8",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005150939522806-frame=13335.png",
+    "bytes": 837,
+    "sha256": "200def6f8e8f0139e7e0cc81e6244bf2d381343ee6ee8b43f7610b426c5d9a88",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005159832384924-frame=10707.png",
+    "bytes": 725,
+    "sha256": "a61af14b83b8e7980724cfa87a850cbb7fe3681ac3e1134b51e289a5dda7956b",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005219462911316-frame=10803.png",
+    "bytes": 748,
+    "sha256": "4271406a6c8521d9ff41fea43555f7cf33c380e35b98186b34907024cf00ba97",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005219950871203-frame=10694.png",
+    "bytes": 855,
+    "sha256": "114331cee3117d5feafef8d6f82c7b91f05625e0a7d1b7fcb44e08e6109c3d4f",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005229213457666-frame=14117.png",
+    "bytes": 709,
+    "sha256": "f6c8d3aef9a6fbd530d9a3702f1a19662dfbde03410359ba7b8456675f9c48c8",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005236514452692-frame=10521.png",
+    "bytes": 810,
+    "sha256": "ab30427552b541c932cfb8adbb1e41298359b29921b9266a6fe4b76a6a99dd1b",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005237730295763-frame=8372.png",
+    "bytes": 744,
+    "sha256": "de369490367b885393f459ea33b3d380df4bd0236cade1bdc58e5fe247171e9d",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005259083125246-frame=12827.png",
+    "bytes": 779,
+    "sha256": "235cb04c0744159f476f97f58e0054cddfd818b2af9904dcd502d444e520519f",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005262230175201-frame=11857.png",
+    "bytes": 864,
+    "sha256": "17e4dbb3c06851ea9d841b618d83e4df3031f110397bbb68ffd25d9bde35cf19",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005264649702744-frame=12304.png",
+    "bytes": 774,
+    "sha256": "7e42f892c83ca90370813d47520e61edae17664676ad8e7c1f7f7e36cb77a2a1",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005270693662330-frame=10736.png",
+    "bytes": 817,
+    "sha256": "d0754eda825b3447922b54fe769b2dd20af66e50fded635e030a7b3d67157c2f",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005321909835463-frame=12715.png",
+    "bytes": 835,
+    "sha256": "b2d224d102f9dd9086b9e7c3c97e258887ecc1d1eb14c8afe8fcf9538facf123",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005342449527018-frame=9807.png",
+    "bytes": 736,
+    "sha256": "ac9620f01458e0470e8d602e1164af7e4e221d446edf7875cb8cd793f9f3e0d3",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005343402939987-frame=4538.png",
+    "bytes": 758,
+    "sha256": "3518d1908104508bc8d8521e2fc5869dcb0db33875d74c69be2cf71cd5660f7e",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005345071003469-frame=11055.png",
+    "bytes": 909,
+    "sha256": "7c32fc87e7e1a0de87275988bb3fbb463e15a2c4c968020840f37f92d1a02cc6",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005361723096428-frame=12198.png",
+    "bytes": 776,
+    "sha256": "d4601d5217e04a869168ce9112065aa80bd718ad62e6d0bdd0f57d8b153efd91",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005370978296215-frame=11816.png",
+    "bytes": 682,
+    "sha256": "1e004c78e946c314708231b4f86d642db62ebbe575256b5822c7eb6548047723",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005375955265588-frame=10808.png",
+    "bytes": 668,
+    "sha256": "82cb9ec549ba46968f43b1742f66af711abbe127a13dfc6eae4fcfea4fd893d2",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005383057239620-frame=11880.png",
+    "bytes": 686,
+    "sha256": "8e0d9b96f338da1b77a3ccc621b933ebd64bc188e3f4d5538e5fbb31aa878dce",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005386841130599-frame=8957.png",
+    "bytes": 766,
+    "sha256": "822ba1d17b6f1b5ec41f92e852b2f0e0b0cd0a2bf9a55b1f072cd5d775f9902a",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005388259404650-frame=8432.png",
+    "bytes": 660,
+    "sha256": "7293bfb7352c716585d7d6032ac593eebc2efaae2f9468898e6c53ba28958ff3",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005394873086928-frame=11298.png",
+    "bytes": 906,
+    "sha256": "5d44fef121b52308dcfdc95b278d6cb9b935fed09b4df679d607c9c50d5bf67c",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005395817236933-frame=12469.png",
+    "bytes": 859,
+    "sha256": "e76656639fc93147bddeca0bcdb3db9dfc474b2e56a020f51ce0a9e8fc6a92f6",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005407840700409-frame=12467.png",
+    "bytes": 781,
+    "sha256": "ced55a4404f4592977788e3479864bc2cca30d668cccb6d60411b5162107ce38",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_3_4060f250/EQPC=0.0005409018032776-frame=12469.png",
+    "bytes": 806,
+    "sha256": "7e01b64c0de040fb0415400d53470b3281f7b3e3b9ca18c0eeb8fc187003a364",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0007076850292204-frame=1817.png",
+    "bytes": 1021,
+    "sha256": "7392f19cb8bf2c1f9fb81b8d093c0e8e66b1aee32686bdc29430dd8d99261c55",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0007291692755871-frame=3245.png",
+    "bytes": 966,
+    "sha256": "a840def06841deaa7ad0ba80c4af512a994ce2545f397b68f506b8a8de56e805",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0007370903520112-frame=2983.png",
+    "bytes": 1022,
+    "sha256": "3a9a0fcd4eb1d81f1e912340130348c930acd4248733cbbcbb2a065c54055217",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0007400733140321-frame=2452.png",
+    "bytes": 934,
+    "sha256": "895a0ac2249797cc915681e08338af8476355191238337ea83107f6bad8bd12b",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0007416203995071-frame=2392.png",
+    "bytes": 1122,
+    "sha256": "5a8cf5254f5a41811e6cd1d64a200a1bb92d276ecd74d89c6d3579a28abec1b5",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0007434041329243-frame=2350.png",
+    "bytes": 884,
+    "sha256": "7f681c016b49a57b2525b5342eb4def9fcee2892b887164b563a6d8d2949d119",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0007479470201916-frame=2777.png",
+    "bytes": 954,
+    "sha256": "8060b5229a960da5e47b674e202a72f77ee7752cfd121d1ddca22283fcf59639",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0007606767921867-frame=1853.png",
+    "bytes": 985,
+    "sha256": "fa003a47490148d65b77fce9d32365e01097e572daa4b5b63959277b83ccdeac",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0007832934674196-frame=2396.png",
+    "bytes": 984,
+    "sha256": "853dd3de8164f60d02917ae132afe8194875fa51e9e35dc8c21bee25b5e00c8d",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0007849987350702-frame=1797.png",
+    "bytes": 975,
+    "sha256": "d83e54e621f93422c0db90bbf86ef5f4d051bdc8d3dd24f4a8523fe91dc94049",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0007874769429388-frame=1385.png",
+    "bytes": 1088,
+    "sha256": "63183fa1b251f167217fa6737a3905902fb0952883eaa3a065d41950ec2d72d9",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0007880427579221-frame=2477.png",
+    "bytes": 948,
+    "sha256": "d5594cbe6c56dd2de7e5754971fb9493446872cb552290e830204389931441de",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0007889795008175-frame=1613.png",
+    "bytes": 1073,
+    "sha256": "64d1d10d9136c5c848557f380cd73643988a70c0f9fc952ce36881d99d9a5e11",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0007891570335137-frame=1935.png",
+    "bytes": 1028,
+    "sha256": "929afa941c89a83afd25851513e26aaba827ff9847538d8ca38ff8da928b7d7d",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0007902536230217-frame=2635.png",
+    "bytes": 1040,
+    "sha256": "8d5b380694a1af926815b6579c4ca06d44257c611401fe7e55773e9e9e419d5a",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0007976321354923-frame=2176.png",
+    "bytes": 1000,
+    "sha256": "2d554f43ca9f77c21d689959ab855db116196c9bdf7877e03b46d39ded13bf50",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0008055598000133-frame=2368.png",
+    "bytes": 1015,
+    "sha256": "af176128561a928f3bb0928e100c3b7c090e096381fa9efb294f8ef36ec8ddd6",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0008107442545820-frame=3133.png",
+    "bytes": 965,
+    "sha256": "67095b0fe253e793dcf31172a4493669b46a6a6a45a937380282eb82ab29e7af",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0008117175561966-frame=2114.png",
+    "bytes": 1106,
+    "sha256": "39d3a21718d20a27f7602e764396afe24689ac1273e21267d6378840b7290b1a",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0008136450149555-frame=2723.png",
+    "bytes": 911,
+    "sha256": "efabdc87cc5e57c74d06c1fbb5884d3c985f238322951593bc14aa39738a151d",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0008177822329023-frame=1714.png",
+    "bytes": 1032,
+    "sha256": "2d611683aa3ec9094d92b091286cbe6a99f8117d273fb04fe810aa19f10fffb5",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0008222704131602-frame=2998.png",
+    "bytes": 1061,
+    "sha256": "89d5d7a2a448671b04e9e06c7455b017502f9c3b5148be8e0c0b024f62182a72",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0008243585946617-frame=3147.png",
+    "bytes": 1051,
+    "sha256": "831708f95e0dc57067444cc3edf723e9358c7d6ae9b6678121e4d5745fafac27",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0008257786262472-frame=1981.png",
+    "bytes": 929,
+    "sha256": "960b1a4f708545b8334fe7692030fd2c9ebbd7e68602557b687c6a28e337b29f",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0008261024217122-frame=2630.png",
+    "bytes": 1101,
+    "sha256": "8680ec86aeaa332e6e5b278c093306c616cbcbab576d9e3b5196a325085493f5",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0008317714043722-frame=2748.png",
+    "bytes": 1052,
+    "sha256": "3d47ad1e24f3715744d7d2c07d86b223b4c65d9719e0d020b53058c3542e6317",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0008342938520925-frame=2998.png",
+    "bytes": 1101,
+    "sha256": "c81cf5832cf67383936e79163860f8be6b99f3406b76e16566686bdaf43fb4d8",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0008366412751673-frame=2747.png",
+    "bytes": 1039,
+    "sha256": "154deeda15d84000c1dee7907aae1c16d7a204f3e7c29e2ceebdcce5ca7f52e1",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0008376452998237-frame=3164.png",
+    "bytes": 1057,
+    "sha256": "004f5f6636bff81263cc1d48d39107b96f68b6b9443ccf7707d8e769b125f0cd",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0008377517167081-frame=1802.png",
+    "bytes": 1104,
+    "sha256": "8654165fdbd379e8b36d55daa0f798c4c1cd1b1e6b3c6ab48f4898267c9617c0",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0008378429204226-frame=2885.png",
+    "bytes": 1083,
+    "sha256": "82dc6dd8b9dcf4daa2d03b3c2c3fef2b4e0fc3f0c1d2079fd354bb8b3bf1c6b2",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0008380556904905-frame=2697.png",
+    "bytes": 1026,
+    "sha256": "42841ab0c84594ca47de3591cadc3d444cd419fdd0deb24515039c62900a04ab",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0008388303250537-frame=2122.png",
+    "bytes": 1235,
+    "sha256": "dde3acafbf925becd418fc5eb4e97691ca42219d6263e99035630fe256e57596",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0008409076730624-frame=2513.png",
+    "bytes": 1011,
+    "sha256": "8a6ca761c062d679c17c69b52401655ff0b0f42baaf8e6f9c9402f7f8335320e",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0008413770183248-frame=2368.png",
+    "bytes": 1043,
+    "sha256": "686a5c8331249c8c218262c497b3987524eea6e0ef75ca6b6b9db428a7886032",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0008417704609549-frame=2717.png",
+    "bytes": 1044,
+    "sha256": "3ae0e9d2a33126463e24613118bb6dc0055ffa9641ef0defb7884197ae9ba430",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0008426777043951-frame=2167.png",
+    "bytes": 1046,
+    "sha256": "b783da502f3b68d03e20d2554f909e8214044841e6e161137084bae534c83031",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0008432064789468-frame=3065.png",
+    "bytes": 1127,
+    "sha256": "b2c730e74a08c45177b0e99d675d862940c1df1c6ed2b07056b2cb500ca90a45",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0008436443553632-frame=2064.png",
+    "bytes": 991,
+    "sha256": "f2d1668cfafb565eb146ea5e549fa4e600e528a49cafba6e51918e00827464c1",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_4_7afbf34e/EQPC=0.0008436896399527-frame=3071.png",
+    "bytes": 1068,
+    "sha256": "878099b11ad16ba937b3e61eab594f06b9d90b4289bddf4e72e1099b6357ed08",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0002907931424183-frame=13401.png",
+    "bytes": 485,
+    "sha256": "98b30d3e82d6e2b16b94b02e250204984273bcd3979d956ad2d105fc81c29796",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0002931484875810-frame=12717.png",
+    "bytes": 428,
+    "sha256": "010b5c5d448b01a60627aa3d5f01028bd2152144eef3db9a7a0141959159f8e4",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0002933656185549-frame=13201.png",
+    "bytes": 477,
+    "sha256": "dd3cf5c137a67ecf19ad6848fcda1343e2e9ad7d76ae39e067de78be52b520dc",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0002937560498651-frame=13070.png",
+    "bytes": 456,
+    "sha256": "7ab923ab18a3a9392078ff8b17bfdf044d18b0c681daabe73e9dfca262c5fddf",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0002937993990943-frame=15473.png",
+    "bytes": 514,
+    "sha256": "b424beafaba2f19c53a5833c28961674867862c18592f6e58632771acd499125",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0002938860783701-frame=13749.png",
+    "bytes": 438,
+    "sha256": "2b9e0beeecb34b4f720fb3d2d0162db2ec50c2df4364ec935cc99361da55511a",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0002941026647938-frame=12007.png",
+    "bytes": 436,
+    "sha256": "c4f2aac4a13fdb04b71ffa4f80de3a77dc6f79f62bfef9031e2c7e4091ae254e",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0002942325401213-frame=13066.png",
+    "bytes": 444,
+    "sha256": "f91ca44d1136f7dbf3237033205fe390555c54e4a75c3097f8d93348066f5c18",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0002943623581466-frame=12758.png",
+    "bytes": 453,
+    "sha256": "8dc2aa84f37f4f7844af292749e56dc8689138580c18cf565e8aa4d437aeae3f",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0002945785943898-frame=16189.png",
+    "bytes": 446,
+    "sha256": "42d937ac0f1e441935e5a73c08ff08f3b67d2b775f4e2c9854263c907b119c23",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0002961308342637-frame=13511.png",
+    "bytes": 393,
+    "sha256": "ed1ec1f57fd794b7669b4579a82642de322962cf4b1a79c4529601c554e40f5e",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0002964317147883-frame=16270.png",
+    "bytes": 500,
+    "sha256": "9d94383c404ed1697f87b78c255c9be587208263c3b93094c683dd626c4b41bd",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0002968610151071-frame=15038.png",
+    "bytes": 458,
+    "sha256": "edd5bf2c9ebd25d7cdba8a11cd4b5ab1ed2cab6c37b18ad1b8a408853c7b2d4b",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0002977177586348-frame=13531.png",
+    "bytes": 465,
+    "sha256": "ff439b39e84a1005d98b6c5ad2405c3d1b0ba87ea9a30f91dda4da4d56789eab",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0002984013824020-frame=14714.png",
+    "bytes": 430,
+    "sha256": "58f3f56c0e765f92fe4652baf8eb455b275833cb190d4979de2c2b756ad9b34f",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0002985720437728-frame=11832.png",
+    "bytes": 433,
+    "sha256": "8220cd7dceb3c5e1cea9cde937811314eea796fed37aadd3ca1eb3995166ecc5",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0002987426076506-frame=10692.png",
+    "bytes": 424,
+    "sha256": "55dfe6ffcba843a58463c892783feefb49e39ac534815fc62191d6df2d27f2be",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0002999762954373-frame=14520.png",
+    "bytes": 437,
+    "sha256": "ef048440de8a54446fcdf1e1439adc0aafce0876b6cd4e1b5d84430e5bb123cc",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0003023022196307-frame=12260.png",
+    "bytes": 520,
+    "sha256": "05e8e41103c3687795154d18c7d05c4b10a7914b8ecfa4c9dfd792651fe16b6f",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0003023864615773-frame=13963.png",
+    "bytes": 451,
+    "sha256": "cd577c74fed987b7aa6324ff5098ebf09aaced878b4a83f4185069f50bf0c810",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0003025969638385-frame=12574.png",
+    "bytes": 496,
+    "sha256": "9ab2e306cf2b76c2de95173f6499b5074863820274a3851c68ce22ad1f98ffe7",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0003025969638385-frame=15053.png",
+    "bytes": 481,
+    "sha256": "2c585dc4c7859aac53f4e127b4d4970177e58f008fb66c680beaca62a98fb1fb",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0003026390467208-frame=15471.png",
+    "bytes": 513,
+    "sha256": "e743956862a8d9d68a1956c3e1f0dd4eeb61f3937d934cde465e85cab8b281b9",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0003045685737025-frame=12620.png",
+    "bytes": 482,
+    "sha256": "eda625cecf9a42fb63e17da119c72e6cccb689cc4d7355c39a9a11925b9353c2",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0003051533993723-frame=15056.png",
+    "bytes": 467,
+    "sha256": "9aab998f2613ac14fd18a22ae6868e5d007f20b963ea7c3a85adbc7becda11c1",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0003059869256432-frame=16040.png",
+    "bytes": 462,
+    "sha256": "042e560e84d43b429dbcdbc95b0884b55dee9a34b5923bf200a05bd94aa9eef4",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0003071915214699-frame=10615.png",
+    "bytes": 431,
+    "sha256": "f177076815c7a5aba20a8b4c7fa2dcf7c33b88bc74c58ab00f05e04cc8cf83d0",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0003076885954544-frame=12437.png",
+    "bytes": 469,
+    "sha256": "65c1aba0079905e237fa8d245a9e94d6091c5589ff94685644a712925af7a9bc",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0003081435422113-frame=16030.png",
+    "bytes": 520,
+    "sha256": "6267eca771fb9e8964e19d60060bb58a29aec5a0cbf7c3577bcfc26bf87df8c1",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0003088453235768-frame=14652.png",
+    "bytes": 500,
+    "sha256": "d342a9e7367f1479b8497398cc7e5700b21487b2d0a8e6525f9d2f728b4c221d",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0003090514265851-frame=13579.png",
+    "bytes": 444,
+    "sha256": "dda66fe13e9cd0398b2c45890ce6a14a00858af62a5ab334a6cb5a00695b67aa",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0003094220660466-frame=14561.png",
+    "bytes": 454,
+    "sha256": "7d373fc4585291ff42374b6333c3f82e840867fd12a901f375287495da6a1d57",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0003114731428982-frame=12151.png",
+    "bytes": 508,
+    "sha256": "3fcaff1e83fbda236a8b09f23225b937870f8904d4dfbf8e1509b641279af05a",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0003115957781715-frame=13163.png",
+    "bytes": 493,
+    "sha256": "adee8713a84a13b9c1a236cc0c9fe0002646c678a4235fa487830f17bf4db816",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0003122082319725-frame=15812.png",
+    "bytes": 432,
+    "sha256": "f85181d2f4285d36b43d81d7280864c5386f4007064a608b8d0b0deed19e55d2",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0003122898017275-frame=12794.png",
+    "bytes": 465,
+    "sha256": "729c753a30237e153da48cbda1d4363aac69c63dddcd45ad4527cb24aff14b2a",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0003134295493178-frame=13513.png",
+    "bytes": 472,
+    "sha256": "6cc84379dc85dcdaf934d516432c675daf55c250131720077280bd7a7b5d9249",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0003135514194084-frame=13964.png",
+    "bytes": 479,
+    "sha256": "51b64b2d11bd7c307f53679409c2cd8056d16af3e22a76fbc8f3d33d9e56039e",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0003136732421492-frame=14314.png",
+    "bytes": 434,
+    "sha256": "d7b234b2944b4c745544c36f3e51c18bf5a43fed1533ef86ed4858b4710ccf96",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_5_d005801e/EQPC=0.0003150910273138-frame=10727.png",
+    "bytes": 562,
+    "sha256": "e55990eed63114888a5bb8e9ac38b2730cf9a91543841e1c316d3071e1471274",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0013729955282756-frame=12363.png",
+    "bytes": 1811,
+    "sha256": "7865ff8ec0310633cd36033cceac97cc973c623b2821ab3bcffbf857b03be0d2",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0013739876341423-frame=3162.png",
+    "bytes": 2055,
+    "sha256": "33b9bf7175673f64fd817616bf27617f6ee5764971e685d166261b344b53b5d5",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0013759696998839-frame=9666.png",
+    "bytes": 1615,
+    "sha256": "83c1aa64c632b2e8ce3a7be95ba46ffd1f5c4e37dd1d2fe06891d38918fab796",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0013774682454704-frame=13239.png",
+    "bytes": 1856,
+    "sha256": "8aaeb3aeb33b2411cf5fcfff94c8fe6f2f397824128be8e9a350ede0866387c8",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0013806541722794-frame=7111.png",
+    "bytes": 1902,
+    "sha256": "2d75a8f2c5049b13c3e80825b94970e0ef7650e32ffb4887f25ad122473d4464",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0013808017470460-frame=15410.png",
+    "bytes": 1842,
+    "sha256": "d99dd9fc3e15bc8591608022e95bd1901ae9c7f7e5f7630985bf860abaac4db2",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0013844032159330-frame=11604.png",
+    "bytes": 1691,
+    "sha256": "7d4d8fe43394a5d883424a367c6d85e484a674a547efff4ea56a7382630cf6f1",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0013873529322489-frame=13894.png",
+    "bytes": 1794,
+    "sha256": "7966a47fc87df5cc4cc1c34981ff2dddc4dddf2cd96f44d18a8bb54be588c54f",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0013883622967217-frame=16005.png",
+    "bytes": 1923,
+    "sha256": "3ffaa1d29c1d14d8464de0a418450358b5c59d8d4dec190b454ef95930c1a232",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0013967483404224-frame=10280.png",
+    "bytes": 1873,
+    "sha256": "bda5feafdd9b2f5eaf28b11d4574081ed4c2d47b642ee02814816d95ca358315",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0013970127267392-frame=14721.png",
+    "bytes": 1608,
+    "sha256": "e03c1285344ffee808f8daec9f19c98067352c7c7180a6cae39182e7219ce952",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0013985251485959-frame=17121.png",
+    "bytes": 1938,
+    "sha256": "6dd9f2ca926ab00e3a4cd6dd7993d771dac54504e14f38b04e74b08c50821846",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0013985979950871-frame=11958.png",
+    "bytes": 1776,
+    "sha256": "ffe0bc2edc53611fe76f9187cc527d7bdf43ac21aa562b73baaf520b13f1c63e",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0014036334186170-frame=6952.png",
+    "bytes": 1840,
+    "sha256": "4638598565d1c6cf42821cf52936d86fe558993675f5564d4d41f142c15d020a",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0014260192328258-frame=17207.png",
+    "bytes": 1993,
+    "sha256": "4178d95290c5d5466fb8d641ab4249a12948609768cacc1cbf506365952350c2",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0014265103247290-frame=15308.png",
+    "bytes": 1808,
+    "sha256": "8975dcb854230c2e39b026e5519a45c9d1b1062eccbc55e7a8faf9110283e900",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0014295513290569-frame=11535.png",
+    "bytes": 1839,
+    "sha256": "178bb593ef4f43a40ffe6f4aa528f5ea09f3d5d86db55e893246dd5075bff688",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0014308246654460-frame=7289.png",
+    "bytes": 2054,
+    "sha256": "67b9363226b56029e90094388c65b6baf906c775798bca064ef7b77fc0d3a94d",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0014335545111789-frame=2501.png",
+    "bytes": 1729,
+    "sha256": "d669d71c1944794421816ed3cf28d83eac8fe858fe7ff26de9024056fa76027e",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0014350372953972-frame=13801.png",
+    "bytes": 1777,
+    "sha256": "aeee01e8fcc872c8f21fd37c73ed56cf6ebb8cea5706994b0991adfa5b453951",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0014385472495543-frame=10389.png",
+    "bytes": 2009,
+    "sha256": "ed73c45b53f5b5583896eaa202b7a5b7bb497ab4e1e29512688bcda3d52ef68e",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0014402459664082-frame=14567.png",
+    "bytes": 1779,
+    "sha256": "03c0f2a2dcf85d0e5ee83263d90bacca501317fe28bac631302e05cfff68e22e",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0014460700860565-frame=10389.png",
+    "bytes": 1935,
+    "sha256": "79c79f08ff10db8c6d81f84b790d07b65bd34a2bf1c502c1c92cc80e72b80d91",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0014483052485724-frame=9969.png",
+    "bytes": 2317,
+    "sha256": "7ceab8105c1afa819cc677304136e291235729d0fda3bede3b3cd413a54c72b8",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0014523181186248-frame=11993.png",
+    "bytes": 2195,
+    "sha256": "4bd3826a1a0b0be50b209b3f86141b1b602ac97f179770f9cde44ac51d2e9b9d",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0014536065557191-frame=10463.png",
+    "bytes": 1722,
+    "sha256": "42c7dc0183fb68d7af0c50df0b2f3d21c5dd8093838ccae270bd773eec786106",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0014543422929961-frame=13954.png",
+    "bytes": 1884,
+    "sha256": "2026abfed7b19977d85a476929a81f7963efd33c54a2e17ddd5695f10998324c",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0014557689128271-frame=8914.png",
+    "bytes": 2014,
+    "sha256": "78a718fcf4d22bbeb07eac9ecbcb71e302137df6ee9acebf81d198c20c7df50d",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0014577009344536-frame=13569.png",
+    "bytes": 1956,
+    "sha256": "9a6d5d8dad1a39e7b028953be75f0774803ce7e67a4ae8d4ecccd870f4bd81d6",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0014612261717245-frame=15231.png",
+    "bytes": 1962,
+    "sha256": "804cc99210ca98c0b02c47313085fa295c8ed86bb802df9870383428ba691173",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0014632989451833-frame=12900.png",
+    "bytes": 2367,
+    "sha256": "a63812a2734c809a5c20762f7eac731ee2a0a527fbc16976c12026a6ae52d91c",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0014638384294978-frame=13141.png",
+    "bytes": 2143,
+    "sha256": "9d533cacd24de4b1e73d70c117f90e87d44364c896b99b106330a9e34d02f547",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0014639515219638-frame=11282.png",
+    "bytes": 2007,
+    "sha256": "460f80478c4ca19ea88956184667e26ce0ca27e88da8bc9ef6d337c61e6795c5",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0014648733346933-frame=9366.png",
+    "bytes": 2004,
+    "sha256": "98be5518f27d08885b58322bd54ceb8018a380e95d9e496b10a1a0913363afef",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0014665849759320-frame=13175.png",
+    "bytes": 2010,
+    "sha256": "daa0622bdfbfd7e5744a095e0306b52aa7194887c61865695d471b2137938a74",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0014675832345551-frame=10012.png",
+    "bytes": 2474,
+    "sha256": "e5a12518caf5e5ddfae396e8376d7205eabcacd72e35c05ba6fe0348f0fee72e",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0014699589623926-frame=14094.png",
+    "bytes": 2146,
+    "sha256": "b2a4ef13659cdc5948c79b6df88b22edcf93ec580927e2be1d414a22a9b9e81d",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0014719502262487-frame=10740.png",
+    "bytes": 1986,
+    "sha256": "b323c1c2469f399cbdaf549959c44ee7a9fb41471f35db43b3a4aa403282558d",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0014721751561973-frame=6102.png",
+    "bytes": 1776,
+    "sha256": "e396aadef247c59ff73fe357d5a2b07f0b76ea1a5e68f7e801d0370f07b6658c",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  },
+  {
+    "rel_path": "images/sand_group_6_fe385af7/EQPC=0.0014741029534702-frame=4976.png",
+    "bytes": 1853,
+    "sha256": "e4b7db4fce1623bb1364fd2f9ed589ddb03eb713645aa1822edcff606b2c4ea3",
+    "source": "mendeley_official_api_catalog",
+    "local_file_verified": false
+  }
+]

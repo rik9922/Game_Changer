@@ -96,6 +96,13 @@ const BUILTIN_MODEL_SPECS: Array<{
     framework: 'opencv-cpu',
     licence: { spdx: 'MIT', third_party: 'OpenCV Apache-2.0' },
     provenance: { source: 'built-in:services/vision_worker/particle_inspection.py' }
+  },
+  {
+    name: 'opencv-surface-anomaly-baseline',
+    version: '0.1.0',
+    framework: 'opencv-cpu',
+    licence: { spdx: 'MIT', third_party: 'OpenCV Apache-2.0' },
+    provenance: { source: 'built-in:services/vision_worker/manufacturing_inspection.py' }
   }
 ];
 

@@ -677,6 +677,37 @@ export function JobsQueuePanel({
                   </strong>
                 </div>
               )}
+              {typeof spotlightResult.payload.defect_candidate_count === 'number' && (
+                <div className="row-between">
+                  <span className="small muted">Surface anomaly candidates</span>
+                  <strong className="mono">
+                    {String(spotlightResult.payload.defect_candidate_count)}
+                  </strong>
+                </div>
+              )}
+              {typeof spotlightResult.payload.capture_quality_verdict === 'string' && (
+                <div className="row-between">
+                  <span className="small muted">Capture quality verdict</span>
+                  <StatusPill
+                    tone={
+                      spotlightResult.payload.capture_quality_verdict === 'pass'
+                        ? 'success'
+                        : 'warning'
+                    }
+                  >
+                    {String(spotlightResult.payload.capture_quality_verdict)}
+                  </StatusPill>
+                </div>
+              )}
+              {spotlightResult.payload.benchmark_status ===
+                'tier1_public_visa_benchmark_not_factory_qualified' && (
+                <div className="row-between">
+                  <span className="small muted">Qualification status</span>
+                  <StatusPill tone="warning">
+                    VisA benchmark only · Human review required
+                  </StatusPill>
+                </div>
+              )}
               <div className="row-between">
                 <span className="small muted">Coordinate space</span>
                 <strong className="mono">
@@ -1414,8 +1445,32 @@ export function JobsQueuePanel({
                           })()}
                         </div>
                       )}
+                      {typeof result.payload.defect_candidate_count === 'number' && (
+                        <div className="muted small">
+                          <div>
+                            <strong>Surface Anomaly Candidates:</strong>{' '}
+                            {String(result.payload.defect_candidate_count)} ·{' '}
+                            <strong>Quality Verdict:</strong>{' '}
+                            {String(result.payload.capture_quality_verdict ?? 'unknown')} ·{' '}
+                            <strong>Space:</strong>{' '}
+                            {String(result.payload.coordinate_space ?? 'pixel')}
+                            {result.payload.abstained === true ? ' · ABSTAINED' : ''}
+                          </div>
+                          {result.payload.benchmark_status ===
+                            'tier1_public_visa_benchmark_not_factory_qualified' && (
+                            <div>
+                              <strong>Status:</strong> Tier 1 VisA benchmark only (not factory
+                              qualified) ·{' '}
+                              {result.payload.human_review_required === true
+                                ? 'Human review required'
+                                : 'Review optional'}
+                            </div>
+                          )}
+                        </div>
+                      )}
                       {typeof result.payload.detected_region_count !== 'number' &&
-                        typeof result.payload.visible_particle_count !== 'number' && (
+                        typeof result.payload.visible_particle_count !== 'number' &&
+                        typeof result.payload.defect_candidate_count !== 'number' && (
                           <pre
                             className="muted small"
                             style={{

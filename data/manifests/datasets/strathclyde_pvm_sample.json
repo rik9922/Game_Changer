@@ -1,0 +1,14 @@
+[
+  {
+    "dataset_id": "strathclyde_pvm_sample",
+    "title": "Data for: \"Image analysis framework with focus evaluation for in situ characterisation of particle size and shape attributes\" (sample)",
+    "doi": "10.15129/b38fa44b-8d12-46ff-ae59-d6b31e6602a0",
+    "official_url": "https://pureportal.strath.ac.uk/en/datasets/data-for-image-analysis-framework-with-focus-evaluation-for-in-si/",
+    "datacite_resolved_url": "https://pure.strath.ac.uk/portal/en/datasets/data-for-image-analysis-framework-with-focus-evaluation-for-in-situ-characterisation-of-particle-size-and-shape-attributes-sample(b38fa44b-8d12-46ff-ae59-d6b31e6602a0).html",
+    "licence": "CC BY 4.0",
+    "licence_url": "http://creativecommons.org/licenses/by/4.0",
+    "reported_sizes": ["1926MB", "1KB"],
+    "acquisition_status": "BLOCKED_BY_EXTERNAL_INPUT",
+    "acquisition_blocker_reason": "pureportal.strath.ac.uk serves a Cloudflare anti-bot HTML challenge (HTTP 403 cf-mitigated: challenge) to HTTP clients; pass --strathclyde-local-zip after manual browser download (sample subset only, never the 28 TB full collection)."
+  }
+]

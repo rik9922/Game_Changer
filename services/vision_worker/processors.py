@@ -48,6 +48,7 @@ def _analyze_single_image(
     max_pixels: int,
     min_region_area_px: int,
     calibration: dict[str, Any] | None = None,
+    timings_out: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     actual_sha = hashlib.sha256(raw_bytes).hexdigest()
     if actual_sha.lower() != manifest.sha256.lower():
@@ -57,8 +58,10 @@ def _analyze_single_image(
             retryable=False,
         )
 
+    t_dec0 = time.perf_counter()
     buf = np.frombuffer(raw_bytes, dtype=np.uint8)
     decoded = cv2.imdecode(buf, cv2.IMREAD_COLOR)
+    t_dec1 = time.perf_counter()
     if decoded is None or decoded.size == 0:
         raise ProcessingError(
             "INVALID_IMAGE_DECODE",
@@ -84,6 +87,7 @@ def _analyze_single_image(
     mean_luminance = float(np.mean(gray))
     laplacian = cv2.Laplacian(gray, cv2.CV_64F)
     sharpness_score = float(np.var(laplacian))
+    t_prep1 = time.perf_counter()
 
     quality_flags: list[str] = []
     if orig_w < 640 or orig_h < 480:
@@ -150,6 +154,11 @@ def _analyze_single_image(
         regions.append(region_entry)
 
     regions.sort(key=lambda item: int(item["area_px"]), reverse=True)
+    t_inf1 = time.perf_counter()
+    if timings_out is not None:
+        timings_out["decode"] = round(max(0.0, (t_dec1 - t_dec0) * 1000.0), 3)
+        timings_out["preprocess"] = round(max(0.0, (t_prep1 - t_dec1) * 1000.0), 3)
+        timings_out["inference"] = round(max(0.0, (t_inf1 - t_prep1) * 1000.0), 3)
 
     return {
         "asset_id": manifest.asset_id,

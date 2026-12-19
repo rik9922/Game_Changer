@@ -1,0 +1,1731 @@
+{
+  "schema_version": "p58.public_dataset_acquisition_manifest.v1",
+  "generated_at_utc": "2026-12-17T16:08:40Z",
+  "datasets": {
+    "zenodo_sem_particles": {
+      "dataset_id": "zenodo_sem_particles_23498332",
+      "title": "Protocol for automated particle size and shape analysis from SEM images using the Segment Anything Model",
+      "doi": "10.5281/zenodo.23498332",
+      "official_url": "https://zenodo.org/records/23498332",
+      "download_url": "https://zenodo.org/api/records/23498332/files/Data_S2_data.zip/content",
+      "licence": "CC BY 4.0",
+      "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+      "acquisition_status": "ACQUIRED_AND_VERIFIED",
+      "archive": {
+        "status": "cached_verified",
+        "bytes": 61354520,
+        "sha256": "514ccc0c8b42f7c4a7ec65ce447780f6e7e58b8a816692d7eb33581cb2d8a80c",
+        "md5": "f3beb50d67f3567010d5b4050e5d1adb"
+      },
+      "extraction": {
+        "extracted_files": 187,
+        "total_bytes": 67625863,
+        "quarantined": []
+      },
+      "extracted_file_count": 187,
+      "ignored_macos_sidecars": 0,
+      "extension_counts": {
+        ".csv": 98,
+        ".jpg": 30,
+        ".json": 27,
+        ".npz": 28,
+        ".tif": 2,
+        ".zip": 2
+      },
+      "image_inventory": {
+        "total_images_found": 32,
+        "valid_images": 32,
+        "quarantined_count": 0,
+        "quarantined_files": [],
+        "exact_duplicate_pairs": 0,
+        "near_duplicate_pairs_in_first_60_check": 13,
+        "width_min_max": [2048, 2048],
+        "height_min_max": [1347, 1536]
+      },
+      "xlsx_summaries": [],
+      "csv_summaries": [
+        {
+          "file_name": "Data_S2_data/notebook_output/HC1-02n_fullframe_particle_features.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 630
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC1-02n_fullframe_statistics.csv",
+          "headers": ["", "mean", "median", "std", "min", "max", "skewness", "kurtosis"],
+          "data_row_count": 5
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC1-02n_grid4x4_particle_features.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 2193
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC1-02n_grid4x4_statistics.csv",
+          "headers": ["", "mean", "median", "std", "min", "max", "skewness", "kurtosis"],
+          "data_row_count": 5
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC1-03n_grid4x4_particle_features.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 1997
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC1-03n_grid4x4_statistics.csv",
+          "headers": ["", "mean", "median", "std", "min", "max", "skewness", "kurtosis"],
+          "data_row_count": 5
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC1-04n_fullframe_particle_features.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 136
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC1-04n_fullframe_statistics.csv",
+          "headers": ["", "mean", "median", "std", "min", "max", "skewness", "kurtosis"],
+          "data_row_count": 5
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC1-05n_fullframe_particle_features.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 126
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC1-05n_fullframe_statistics.csv",
+          "headers": ["", "mean", "median", "std", "min", "max", "skewness", "kurtosis"],
+          "data_row_count": 5
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-01n_fullframe_particle_features.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 101
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-01n_fullframe_statistics.csv",
+          "headers": ["", "mean", "median", "std", "min", "max", "skewness", "kurtosis"],
+          "data_row_count": 5
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-01n_grid2x2_particle_features.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 182
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-01n_grid2x2_statistics.csv",
+          "headers": ["", "mean", "median", "std", "min", "max", "skewness", "kurtosis"],
+          "data_row_count": 5
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-09n_fullframe_particle_features.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 93
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-09n_fullframe_statistics.csv",
+          "headers": ["", "mean", "median", "std", "min", "max", "skewness", "kurtosis"],
+          "data_row_count": 5
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-09n_grid2x2_particle_features.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 140
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-09n_grid2x2_statistics.csv",
+          "headers": ["", "mean", "median", "std", "min", "max", "skewness", "kurtosis"],
+          "data_row_count": 5
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-13n_fullframe_particle_features.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 101
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-13n_fullframe_statistics.csv",
+          "headers": ["", "mean", "median", "std", "min", "max", "skewness", "kurtosis"],
+          "data_row_count": 5
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-13n_grid2x2_particle_features.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 151
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-13n_grid2x2_statistics.csv",
+          "headers": ["", "mean", "median", "std", "min", "max", "skewness", "kurtosis"],
+          "data_row_count": 5
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-19n_fullframe_particle_features.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 86
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-19n_fullframe_statistics.csv",
+          "headers": ["", "mean", "median", "std", "min", "max", "skewness", "kurtosis"],
+          "data_row_count": 5
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-19n_grid2x2_particle_features.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 143
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-19n_grid2x2_statistics.csv",
+          "headers": ["", "mean", "median", "std", "min", "max", "skewness", "kurtosis"],
+          "data_row_count": 5
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-25n_fullframe_particle_features.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 102
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-25n_fullframe_statistics.csv",
+          "headers": ["", "mean", "median", "std", "min", "max", "skewness", "kurtosis"],
+          "data_row_count": 5
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-25n_grid2x2_particle_features.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 175
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-25n_grid2x2_statistics.csv",
+          "headers": ["", "mean", "median", "std", "min", "max", "skewness", "kurtosis"],
+          "data_row_count": 5
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-33n_fullframe_particle_features.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 109
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-33n_fullframe_statistics.csv",
+          "headers": ["", "mean", "median", "std", "min", "max", "skewness", "kurtosis"],
+          "data_row_count": 5
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-33n_grid2x2_particle_features.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 169
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-33n_grid2x2_statistics.csv",
+          "headers": ["", "mean", "median", "std", "min", "max", "skewness", "kurtosis"],
+          "data_row_count": 5
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-37n_fullframe_particle_features.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 138
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-37n_fullframe_statistics.csv",
+          "headers": ["", "mean", "median", "std", "min", "max", "skewness", "kurtosis"],
+          "data_row_count": 5
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-37n_grid2x2_particle_features.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 238
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-37n_grid2x2_statistics.csv",
+          "headers": ["", "mean", "median", "std", "min", "max", "skewness", "kurtosis"],
+          "data_row_count": 5
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-43n_fullframe_particle_features.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 102
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-43n_fullframe_statistics.csv",
+          "headers": ["", "mean", "median", "std", "min", "max", "skewness", "kurtosis"],
+          "data_row_count": 5
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-43n_grid2x2_particle_features.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 147
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-43n_grid2x2_statistics.csv",
+          "headers": ["", "mean", "median", "std", "min", "max", "skewness", "kurtosis"],
+          "data_row_count": 5
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-51n_fullframe_particle_features.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 98
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-51n_fullframe_statistics.csv",
+          "headers": ["", "mean", "median", "std", "min", "max", "skewness", "kurtosis"],
+          "data_row_count": 5
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-51n_grid2x2_particle_features.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 175
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-51n_grid2x2_statistics.csv",
+          "headers": ["", "mean", "median", "std", "min", "max", "skewness", "kurtosis"],
+          "data_row_count": 5
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-57n_fullframe_particle_features.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 142
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-57n_fullframe_statistics.csv",
+          "headers": ["", "mean", "median", "std", "min", "max", "skewness", "kurtosis"],
+          "data_row_count": 5
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-57n_grid2x2_particle_features.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 244
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-57n_grid2x2_statistics.csv",
+          "headers": ["", "mean", "median", "std", "min", "max", "skewness", "kurtosis"],
+          "data_row_count": 5
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-n_fullframe_particle_features.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 40
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-n_fullframe_statistics.csv",
+          "headers": ["", "mean", "median", "std", "min", "max", "skewness", "kurtosis"],
+          "data_row_count": 5
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-n_grid2x2_particle_features.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 45
+        },
+        {
+          "file_name": "Data_S2_data/notebook_output/HC2-n_grid2x2_statistics.csv",
+          "headers": ["", "mean", "median", "std", "min", "max", "skewness", "kurtosis"],
+          "data_row_count": 5
+        },
+        {
+          "file_name": "Data_S2_data/original_GPU_outputs/HC1/all_particle_features_HC1-02n.csv",
+          "headers": [
+            "Particle_ID",
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_pixels",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height"
+          ],
+          "data_row_count": 629
+        },
+        {
+          "file_name": "Data_S2_data/original_GPU_outputs/HC1/all_particle_features_HC1-04n.csv",
+          "headers": [
+            "Particle_ID",
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_pixels",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height"
+          ],
+          "data_row_count": 149
+        },
+        {
+          "file_name": "Data_S2_data/original_GPU_outputs/HC1/all_particle_features_HC1-05n.csv",
+          "headers": [
+            "Particle_ID",
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_pixels",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height"
+          ],
+          "data_row_count": 149
+        },
+        {
+          "file_name": "Data_S2_data/original_GPU_outputs/HC1/all_particle_features_HC1-3n.csv",
+          "headers": [
+            "Particle_ID",
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_pixels",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height"
+          ],
+          "data_row_count": 648
+        },
+        {
+          "file_name": "Data_S2_data/original_GPU_outputs/HC2/all_particle_features_HC2-01n.csv",
+          "headers": [
+            "Particle_ID",
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_pixels",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height"
+          ],
+          "data_row_count": 103
+        },
+        {
+          "file_name": "Data_S2_data/original_GPU_outputs/HC2/all_particle_features_HC2-09n.csv",
+          "headers": [
+            "Particle_ID",
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_pixels",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height"
+          ],
+          "data_row_count": 93
+        },
+        {
+          "file_name": "Data_S2_data/original_GPU_outputs/HC2/all_particle_features_HC2-13n.csv",
+          "headers": [
+            "Particle_ID",
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_pixels",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height"
+          ],
+          "data_row_count": 101
+        },
+        {
+          "file_name": "Data_S2_data/original_GPU_outputs/HC2/all_particle_features_HC2-19n.csv",
+          "headers": [
+            "Particle_ID",
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_pixels",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height"
+          ],
+          "data_row_count": 85
+        },
+        {
+          "file_name": "Data_S2_data/original_GPU_outputs/HC2/all_particle_features_HC2-25n.csv",
+          "headers": [
+            "Particle_ID",
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_pixels",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height"
+          ],
+          "data_row_count": 103
+        },
+        {
+          "file_name": "Data_S2_data/original_GPU_outputs/HC2/all_particle_features_HC2-33n.csv",
+          "headers": [
+            "Particle_ID",
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_pixels",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height"
+          ],
+          "data_row_count": 111
+        },
+        {
+          "file_name": "Data_S2_data/original_GPU_outputs/HC2/all_particle_features_HC2-37n.csv",
+          "headers": [
+            "Particle_ID",
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_pixels",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height"
+          ],
+          "data_row_count": 136
+        },
+        {
+          "file_name": "Data_S2_data/original_GPU_outputs/HC2/all_particle_features_HC2-43n.csv",
+          "headers": [
+            "Particle_ID",
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_pixels",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height"
+          ],
+          "data_row_count": 99
+        },
+        {
+          "file_name": "Data_S2_data/original_GPU_outputs/HC2/all_particle_features_HC2-51n.csv",
+          "headers": [
+            "Particle_ID",
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_pixels",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height"
+          ],
+          "data_row_count": 97
+        },
+        {
+          "file_name": "Data_S2_data/original_GPU_outputs/HC2/all_particle_features_HC2-57n.csv",
+          "headers": [
+            "Particle_ID",
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_pixels",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height"
+          ],
+          "data_row_count": 142
+        },
+        {
+          "file_name": "Data_S2_data/original_GPU_outputs/HC2/all_particle_features_merged.csv",
+          "headers": [
+            "Particle_ID",
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_pixels",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height"
+          ],
+          "data_row_count": 1070
+        },
+        {
+          "file_name": "Data_S2_data/quality_control_tables/Calix1200-02n_fullframe_all_masks_with_QC_flags.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 630
+        },
+        {
+          "file_name": "Data_S2_data/quality_control_tables/Calix1200-02n_grid4x4_all_masks_with_QC_flags.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 2707
+        },
+        {
+          "file_name": "Data_S2_data/quality_control_tables/Calix1200-04n_fullframe_all_masks_with_QC_flags.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 172
+        },
+        {
+          "file_name": "Data_S2_data/quality_control_tables/Calix1200-05n_fullframe_all_masks_with_QC_flags.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 149
+        },
+        {
+          "file_name": "Data_S2_data/quality_control_tables/Calix120003n_grid4x4_all_masks_with_QC_flags.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 2300
+        },
+        {
+          "file_name": "Data_S2_data/quality_control_tables/SKL-HMWLP140001n_fullframe_all_masks_with_QC_flags.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 103
+        },
+        {
+          "file_name": "Data_S2_data/quality_control_tables/SKL-HMWLP140001n_grid2x2_all_masks_with_QC_flags.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 192
+        },
+        {
+          "file_name": "Data_S2_data/quality_control_tables/SKL-HMWLP140013n_fullframe_all_masks_with_QC_flags.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 101
+        },
+        {
+          "file_name": "Data_S2_data/quality_control_tables/SKL-HMWLP140013n_grid2x2_all_masks_with_QC_flags.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 161
+        },
+        {
+          "file_name": "Data_S2_data/quality_control_tables/SKL-HMWLP140019n_fullframe_all_masks_with_QC_flags.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 86
+        },
+        {
+          "file_name": "Data_S2_data/quality_control_tables/SKL-HMWLP140019n_grid2x2_all_masks_with_QC_flags.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 154
+        },
+        {
+          "file_name": "Data_S2_data/quality_control_tables/SKL-HMWLP140025n_fullframe_all_masks_with_QC_flags.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 103
+        },
+        {
+          "file_name": "Data_S2_data/quality_control_tables/SKL-HMWLP140025n_grid2x2_all_masks_with_QC_flags.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 192
+        },
+        {
+          "file_name": "Data_S2_data/quality_control_tables/SKL-HMWLP140033n_fullframe_all_masks_with_QC_flags.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 112
+        },
+        {
+          "file_name": "Data_S2_data/quality_control_tables/SKL-HMWLP140033n_grid2x2_all_masks_with_QC_flags.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 181
+        },
+        {
+          "file_name": "Data_S2_data/quality_control_tables/SKL-HMWLP140037n_fullframe_all_masks_with_QC_flags.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 138
+        },
+        {
+          "file_name": "Data_S2_data/quality_control_tables/SKL-HMWLP140037n_grid2x2_all_masks_with_QC_flags.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 251
+        },
+        {
+          "file_name": "Data_S2_data/quality_control_tables/SKL-HMWLP140043n_fullframe_all_masks_with_QC_flags.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 102
+        },
+        {
+          "file_name": "Data_S2_data/quality_control_tables/SKL-HMWLP140043n_grid2x2_all_masks_with_QC_flags.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 164
+        },
+        {
+          "file_name": "Data_S2_data/quality_control_tables/SKL-HMWLP140051n_fullframe_all_masks_with_QC_flags.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 100
+        },
+        {
+          "file_name": "Data_S2_data/quality_control_tables/SKL-HMWLP140051n_grid2x2_all_masks_with_QC_flags.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 192
+        },
+        {
+          "file_name": "Data_S2_data/quality_control_tables/SKL-HMWLP140057n_fullframe_all_masks_with_QC_flags.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 142
+        },
+        {
+          "file_name": "Data_S2_data/quality_control_tables/SKL-HMWLP140057n_grid2x2_all_masks_with_QC_flags.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 260
+        },
+        {
+          "file_name": "Data_S2_data/quality_control_tables/SKLHMWLP140009n_fullframe_all_masks_with_QC_flags.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 93
+        },
+        {
+          "file_name": "Data_S2_data/quality_control_tables/SKLHMWLP140009n_grid2x2_all_masks_with_QC_flags.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 149
+        },
+        {
+          "file_name": "Data_S2_data/quality_control_tables/SKLHMWLP1400_pooled_clean_full.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 823
+        },
+        {
+          "file_name": "Data_S2_data/quality_control_tables/SKLHMWLP1400_pooled_clean_grid2.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 1150
+        },
+        {
+          "file_name": "Data_S2_data/quality_control_tables/SKLHMWLP1400n_fullframe_all_masks_with_QC_flags.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 44
+        },
+        {
+          "file_name": "Data_S2_data/quality_control_tables/SKLHMWLP1400n_grid2x2_all_masks_with_QC_flags.csv",
+          "headers": [
+            "Area_pixels",
+            "Area_sq_microns",
+            "Equivalent_Diameter_microns",
+            "Perimeter_micrometers",
+            "Centroid_X",
+            "Centroid_Y",
+            "BBox_X",
+            "BBox_Y",
+            "BBox_Width",
+            "BBox_Height",
+            "Aspect_Ratio",
+            "Circularity"
+          ],
+          "data_row_count": 69
+        }
+      ]
+    },
+    "zenodo_optical_grains": {
+      "dataset_id": "zenodo_optical_grains_12572878",
+      "title": "Supplementary Dataset for \"Grain Size Measurements of the Eolian Stimson Formation, Gale Crater, Mars and Implications for Sand Provenance and Paleoatmospheric Conditions\"",
+      "doi": "10.5281/zenodo.12572878",
+      "official_url": "https://zenodo.org/records/12572878",
+      "download_url": "https://zenodo.org/api/records/12572878/files/Preston%20et%20al%20Stimson%20Grain%20Size%20Data.zip/content",
+      "licence": "CC BY 4.0",
+      "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+      "acquisition_status": "ACQUIRED_AND_VERIFIED",
+      "archive": {
+        "status": "cached_verified",
+        "bytes": 33206343,
+        "sha256": "5b198675834ab555223bc46a2e79abf160b8336756444511181deb8efedc451d",
+        "md5": "d927bae6b6c92d13d19f97bb8e48c4a0"
+      },
+      "extraction": {
+        "extracted_files": 70,
+        "total_bytes": 33817033,
+        "quarantined": []
+      },
+      "extracted_file_count": 33,
+      "ignored_macos_sidecars": 37,
+      "extension_counts": {
+        ".csv": 8,
+        ".pdf": 9,
+        ".png": 8,
+        ".zip": 8
+      },
+      "image_inventory": {
+        "total_images_found": 8,
+        "valid_images": 8,
+        "quarantined_count": 0,
+        "quarantined_files": [],
+        "exact_duplicate_pairs": 0,
+        "near_duplicate_pairs_in_first_60_check": 0,
+        "width_min_max": [1584, 1584],
+        "height_min_max": [1184, 1184]
+      },
+      "xlsx_summaries": [],
+      "csv_summaries": [
+        {
+          "file_name": "Preston et al Stimson Grain Size Data/Grain size measurements/BrukkarosResults.csv",
+          "headers": [
+            " ",
+            "Area",
+            "Mean",
+            "Perim.",
+            "BX",
+            "BY",
+            "Width",
+            "Height",
+            "Major",
+            "Minor",
+            "Angle",
+            "Circ."
+          ],
+          "data_row_count": 393
+        },
+        {
+          "file_name": "Preston et al Stimson Grain Size Data/Grain size measurements/ConniptionResults.csv",
+          "headers": [
+            " ",
+            "Area",
+            "Mean",
+            "Perim.",
+            "BX",
+            "BY",
+            "Width",
+            "Height",
+            "Major",
+            "Minor",
+            "Angle",
+            "Circ."
+          ],
+          "data_row_count": 297
+        },
+        {
+          "file_name": "Preston et al Stimson Grain Size Data/Grain size measurements/DevonResults.csv",
+          "headers": [
+            " ",
+            "Area",
+            "Mean",
+            "Perim.",
+            "BX",
+            "BY",
+            "Width",
+            "Height",
+            "Major",
+            "Minor",
+            "Angle",
+            "Circ."
+          ],
+          "data_row_count": 368
+        },
+        {
+          "file_name": "Preston et al Stimson Grain Size Data/Grain size measurements/EnnisResults.csv",
+          "headers": [
+            " ",
+            "Area",
+            "Mean",
+            "Perim.",
+            "BX",
+            "BY",
+            "Width",
+            "Height",
+            "Major",
+            "Minor",
+            "Angle",
+            "Circ."
+          ],
+          "data_row_count": 477
+        },
+        {
+          "file_name": "Preston et al Stimson Grain Size Data/Grain size measurements/IvanhoeResults.csv",
+          "headers": [
+            " ",
+            "Area",
+            "Mean",
+            "Perim.",
+            "BX",
+            "BY",
+            "Width",
+            "Height",
+            "Major",
+            "Minor",
+            "Angle",
+            "Circ."
+          ],
+          "data_row_count": 293
+        },
+        {
+          "file_name": "Preston et al Stimson Grain Size Data/Grain size measurements/KasaneResults.csv",
+          "headers": [
+            " ",
+            "Area",
+            "Mean",
+            "Perim.",
+            "BX",
+            "BY",
+            "Width",
+            "Height",
+            "Major",
+            "Minor",
+            "Angle",
+            "Circ."
+          ],
+          "data_row_count": 237
+        },
+        {
+          "file_name": "Preston et al Stimson Grain Size Data/Grain size measurements/MeobDRTResults.csv",
+          "headers": [
+            " ",
+            "Area",
+            "Mean",
+            "Perim.",
+            "BX",
+            "BY",
+            "Width",
+            "Height",
+            "Major",
+            "Minor",
+            "Angle",
+            "Circ."
+          ],
+          "data_row_count": 305
+        },
+        {
+          "file_name": "Preston et al Stimson Grain Size Data/Grain size measurements/VandaliaResults.csv",
+          "headers": [
+            " ",
+            "Area",
+            "Mean",
+            "Perim.",
+            "BX",
+            "BY",
+            "Width",
+            "Height",
+            "Major",
+            "Minor",
+            "Angle",
+            "Circ."
+          ],
+          "data_row_count": 273
+        }
+      ]
+    },
+    "amazon_visa": {
+      "dataset_id": "amazon_visa_20220922",
+      "title": "Amazon Visual Anomaly (VisA)",
+      "official_url": "https://registry.opendata.aws/visa/",
+      "download_url": "https://amazon-visual-anomaly.s3.us-west-2.amazonaws.com/VisA_20220922.tar",
+      "licence": "CC BY 4.0",
+      "licence_url": "https://creativecommons.org/licenses/by/4.0/",
+      "expected_bytes": 1929840640,
+      "resume_command": ".venv/bin/python scripts/datasets/acquire_public_datasets.py --skip-zenodo --skip-zenodo-optical",
+      "acquisition_status": "PARTIAL_RESUMABLE_CACHED",
+      "partial_cached_bytes": 478674944,
+      "percent_downloaded": 24.8
+    },
+    "grain": {
+      "dataset_id": "grain_v1_0",
+      "title": "GRAIN: Geotechnical Repository of Annotated Individual-Particle Images V1.0",
+      "doi": "10.17632/b935grbkxm.1",
+      "official_url": "https://data.mendeley.com/datasets/b935grbkxm/1",
+      "licence": "CC BY 4.0",
+      "licence_url": "http://creativecommons.org/licenses/by/4.0",
+      "available_online_summary": {
+        "total_xlsx_files": 6,
+        "total_png_silhouettes": 6000,
+        "png_folders_discovered": 6,
+        "sand_tables": ["capecod", "fijipink", "hawaii", "ottawa1220", "peaceriver", "vieques"],
+        "official_catalog_entries_recorded": 246
+      },
+      "acquisition_status": "BLOCKED_BY_EXTERNAL_INPUT",
+      "acquisition_blocker_reason": "data.mendeley.com/public-files/ enforces Cloudflare anti-bot challenge (HTTP 403 cf-mitigated: challenge) on automated HTTP clients; official Mendeley FAIR metadata and SHA-256 catalog were verified via /public-api/. Pass --grain-local-zip after manual browser download."
+    },
+    "barchan_obstacles_v1": {
+      "dataset_id": "barchan_obstacles_v1",
+      "title": "Experimental data for \"Barchan dune response to a pair of obstacles\"",
+      "doi": "10.17632/8gs2jy37sf.1",
+      "official_url": "https://data.mendeley.com/datasets/8gs2jy37sf/1",
+      "licence": "CC BY 4.0",
+      "licence_url": "http://creativecommons.org/licenses/by/4.0",
+      "available_online_summary": {
+        "total_xlsx_files": 1,
+        "total_mp4_files": 120,
+        "official_catalog_entries_recorded": 4
+      },
+      "acquisition_status": "BLOCKED_BY_EXTERNAL_INPUT",
+      "acquisition_blocker_reason": "data.mendeley.com/public-files/ enforces Cloudflare anti-bot challenge (HTTP 403 cf-mitigated: challenge) on automated HTTP clients; official Mendeley FAIR metadata and SHA-256 catalog were verified via /public-api/. Pass --barchan1-local-zip or --barchan2-local-zip after manual browser download."
+    },
+    "barchan_porous_barriers_v2": {
+      "dataset_id": "barchan_porous_barriers_v2",
+      "title": "Experimental data for \"The fate of barchan dunes crossing porous barriers\"",
+      "doi": "10.17632/2pv85njwpw.2",
+      "official_url": "https://data.mendeley.com/datasets/2pv85njwpw/2",
+      "licence": "CC BY 4.0",
+      "licence_url": "http://creativecommons.org/licenses/by/4.0",
+      "available_online_summary": {
+        "total_xlsx_files": 1,
+        "total_mp4_files": 84,
+        "official_catalog_entries_recorded": 4
+      },
+      "acquisition_status": "BLOCKED_BY_EXTERNAL_INPUT",
+      "acquisition_blocker_reason": "data.mendeley.com/public-files/ enforces Cloudflare anti-bot challenge (HTTP 403 cf-mitigated: challenge) on automated HTTP clients; official Mendeley FAIR metadata and SHA-256 catalog were verified via /public-api/. Pass --barchan1-local-zip or --barchan2-local-zip after manual browser download."
+    },
+    "strathclyde_pvm_sample": {
+      "dataset_id": "strathclyde_pvm_sample",
+      "title": "Data for: \"Image analysis framework with focus evaluation for in situ characterisation of particle size and shape attributes\" (sample)",
+      "doi": "10.15129/b38fa44b-8d12-46ff-ae59-d6b31e6602a0",
+      "official_url": "https://pureportal.strath.ac.uk/en/datasets/data-for-image-analysis-framework-with-focus-evaluation-for-in-si/",
+      "datacite_resolved_url": "https://pure.strath.ac.uk/portal/en/datasets/data-for-image-analysis-framework-with-focus-evaluation-for-in-situ-characterisation-of-particle-size-and-shape-attributes-sample(b38fa44b-8d12-46ff-ae59-d6b31e6602a0).html",
+      "licence": "CC BY 4.0",
+      "licence_url": "http://creativecommons.org/licenses/by/4.0",
+      "reported_sizes": ["1926MB", "1KB"],
+      "acquisition_status": "BLOCKED_BY_EXTERNAL_INPUT",
+      "acquisition_blocker_reason": "pureportal.strath.ac.uk serves a Cloudflare anti-bot HTML challenge (HTTP 403 cf-mitigated: challenge) to HTTP clients; pass --strathclyde-local-zip after manual browser download (sample subset only, never the 28 TB full collection)."
+    }
+  },
+  "deferred_or_rejected": {
+    "indian_black_cotton_soil_pmc13634762": {
+      "status": "DEFERRED",
+      "reason": "External files on IEEE DataPort may require subscription/login, and article notes CC BY-NC plus overlays without segmentation masks."
+    },
+    "mvtec_ad": {
+      "status": "REJECTED",
+      "reason": "Official licence is CC BY-NC-SA 4.0 prohibiting commercial use."
+    }
+  }
+}
