@@ -231,8 +231,28 @@ def _load_and_run_onnx(
     cache_key = f"onnx:{art.model_artifact_id}:{art.sha256}"
 
     def load_session_bundle() -> tuple[Any, dict[str, Any]]:
-        raw_bytes = ctx.model_loader(art) if ctx.model_loader else b""
-        actual_sha = hashlib.sha256(raw_bytes).hexdigest().lower()
+        loaded: Any = ctx.model_loader(art) if ctx.model_loader else b""
+        model_path_attr = getattr(loaded, "path", None)
+        if model_path_attr is not None:
+            model_source: Any = Path(str(model_path_attr))
+            actual_sha = str(getattr(loaded, "sha256", "")).lower()
+            if not actual_sha:
+                h = hashlib.sha256()
+                with model_source.open("rb") as fh:
+                    for chunk in iter(lambda: fh.read(65_536), b""):
+                        h.update(chunk)
+                actual_sha = h.hexdigest().lower()
+        elif isinstance(loaded, Path):
+            model_source = loaded
+            h = hashlib.sha256()
+            with model_source.open("rb") as fh:
+                for chunk in iter(lambda: fh.read(65_536), b""):
+                    h.update(chunk)
+            actual_sha = h.hexdigest().lower()
+        else:
+            model_source = loaded
+            actual_sha = hashlib.sha256(loaded).hexdigest().lower()
+
         if actual_sha != art.sha256.lower():
             raise ProcessingError(
                 "WEIGHT_CHECKSUM_MISMATCH",
@@ -241,7 +261,7 @@ def _load_and_run_onnx(
             )
 
         # Build dummy probe tensor cleanly once to benchmark CPU vs CoreML parity
-        cpu_probe_sess, _, _ = create_onnx_session(raw_bytes, prefer_coreml=False)
+        cpu_probe_sess, _, _ = create_onnx_session(model_source, prefer_coreml=False)
         embedded_probe_meta = _resolve_onnx_model_meta(cpu_probe_sess)
         probe_tensor, _ = _adapt_tensor_to_onnx_input(
             state,
@@ -254,7 +274,7 @@ def _load_and_run_onnx(
 
         max_abs_diff = float(stage.params.get("coreml_max_abs_diff", 1e-3))
         bench = benchmark_onnx_providers(
-            raw_bytes,
+            model_source,
             probe_tensor,
             max_abs_diff=max_abs_diff,
             warmup_runs=1,
@@ -262,7 +282,7 @@ def _load_and_run_onnx(
         )
         prefer_coreml = bench["selected_provider"] == "CoreMLExecutionProvider"
         session, active_provider, init_fallback = create_onnx_session(
-            raw_bytes, prefer_coreml=prefer_coreml
+            model_source, prefer_coreml=prefer_coreml
         )
         bench["active_provider"] = active_provider
         bench["embedded_meta"] = embedded_probe_meta

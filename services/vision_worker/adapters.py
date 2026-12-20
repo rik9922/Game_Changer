@@ -617,7 +617,7 @@ def execute_trusted_task_pack(
     job_id: str = "job_local",
     task_pack_spec: TaskPackExecutionSpec | None = None,
     onnx_cache: ModelCache | None = None,
-    model_loader: Callable[[TaskPackModelArtifactRef], bytes] | None = None,
+    model_loader: Callable[[TaskPackModelArtifactRef], Any] | None = None,
     progress_cb: Callable[[str, int], None] | None = None,
 ) -> AnalysisResultEnvelope:
     if task_pack_spec is not None and task_pack_spec.adapter == "declarative_pipeline":

@@ -47,11 +47,13 @@ import {
   isNull,
   ne,
   notInArray,
-  or
+  or,
+  sql
 } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import { AppError } from '../../common/errors.js';
 import type { AppDb } from '../../db/client.js';
+import { getPgErrorCode } from '../../db/pg-errors.js';
 import {
   auditEvents,
   captureSessions,
@@ -62,7 +64,11 @@ import {
   uploadChunks,
   uploadSessions
 } from '../../db/schema.js';
-import { ChunkSizeExceededError, type MediaStorageAdapter } from '../../storage/media-storage.js';
+import {
+  ChunkIntegrityError,
+  ChunkSizeExceededError,
+  type MediaStorageAdapter
+} from '../../storage/media-storage.js';
 import { getAuthContext } from '../auth/auth.plugin.js';
 import { type ActorContext, getActorContext } from '../devices/device-auth.js';
 import type { TransferEventHub } from '../devices/transfer-events.js';
@@ -279,6 +285,39 @@ function getTotalChunks(expectedSize: number, chunkSize: number): number {
   return Math.ceil(expectedSize / chunkSize);
 }
 
+/**
+ * P75 (REM-12): Explicit creator-bound upload session authorization.
+ * Workspace owners/admins may recover/manage any session in their workspace;
+ * other actors may only mutate sessions they created (matching device ID when device-created).
+ */
+function assertUploadActorOwnership(
+  upload: { createdBy: string; createdByDeviceId: string | null },
+  role: WorkspaceRole,
+  actorUserId: string,
+  deviceId: string | null
+): void {
+  if (role === 'owner' || role === 'admin') {
+    return;
+  }
+  if (upload.createdByDeviceId) {
+    if (deviceId !== upload.createdByDeviceId) {
+      throw new AppError(
+        403,
+        'UPLOAD_ACTOR_MISMATCH',
+        'Upload session is bound to a different paired device'
+      );
+    }
+    return;
+  }
+  if (deviceId || upload.createdBy !== actorUserId) {
+    throw new AppError(
+      403,
+      'UPLOAD_ACTOR_MISMATCH',
+      'Upload session is bound to a different workspace actor'
+    );
+  }
+}
+
 export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastify, opts) => {
   const app = fastify.withTypeProvider<TypeBoxTypeProvider>();
   const actorPreHandler = opts.requireUserOrDeviceAuth ?? opts.requireAuth;
@@ -339,8 +378,9 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
       const normalizedMime = normalizeMimeType(request.body.mime_type);
       const safeName = sanitizeFilename(request.body.original_filename);
       const uploadId = `upl_${crypto.randomUUID()}`;
-      const rawToken = crypto.randomBytes(24).toString('hex');
-      const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+      // P75 (REM-12): actor-authenticated creator-bound sessions; upload_token_hash kept
+      // compatibly non-null with a deterministic sentinel (no unused bearer secret generated).
+      const tokenHash = crypto.createHash('sha256').update(`actor-bound:${uploadId}`).digest('hex');
       const now = new Date();
       const expiresAt = new Date(now.getTime() + UPLOAD_SESSION_TTL_MS);
       const totalChunks = getTotalChunks(request.body.expected_size, request.body.chunk_size);
@@ -352,6 +392,7 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
           projectId: project.id,
           assetId: null,
           createdBy: actorUserId,
+          createdByDeviceId: deviceId,
           uploadTokenHash: tokenHash,
           expectedSize: request.body.expected_size,
           chunkSize: request.body.chunk_size,
@@ -473,7 +514,7 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
     },
     async (request, reply) => {
       const actor = getActorContext(request);
-      const { upload, role, deviceId } = await requireUploadAccessForActor(
+      const { upload, role, actorUserId, deviceId } = await requireUploadAccessForActor(
         opts.db,
         request.params.uploadId,
         actor
@@ -482,6 +523,7 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
       if (!canCreateProject(role)) {
         throw new AppError(403, 'FORBIDDEN', 'Viewers cannot upload media');
       }
+      assertUploadActorOwnership(upload, role, actorUserId, deviceId);
 
       if (upload.state !== 'open') {
         throw new AppError(409, 'UPLOAD_NOT_OPEN', 'Upload session is not open');
@@ -512,14 +554,24 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
       }
 
       let storedChunk: { byteSize: number; sha256: string };
+      let stagedTempPath: string | null = null;
       try {
         try {
-          storedChunk = await opts.mediaStorage.writeUploadChunk(
-            upload.id,
-            chunkIndex,
-            bodyStream,
-            upload.chunkSize
-          );
+          if (opts.mediaStorage.stageUploadChunkTemp && opts.mediaStorage.promoteStagedChunk) {
+            const staged = await opts.mediaStorage.stageUploadChunkTemp(
+              bodyStream,
+              upload.chunkSize
+            );
+            stagedTempPath = staged.tempPath;
+            storedChunk = { byteSize: staged.byteSize, sha256: staged.sha256 };
+          } else {
+            storedChunk = await opts.mediaStorage.writeUploadChunk(
+              upload.id,
+              chunkIndex,
+              bodyStream,
+              upload.chunkSize
+            );
+          }
         } catch (err) {
           if (err instanceof ChunkSizeExceededError) {
             throw new AppError(413, 'CHUNK_TOO_LARGE', err.message);
@@ -530,7 +582,15 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
         opts.concurrencyLimiter?.release();
       }
 
+      const discardTemp = async () => {
+        if (stagedTempPath && opts.mediaStorage.discardStagedTemp) {
+          await opts.mediaStorage.discardStagedTemp(stagedTempPath);
+          stagedTempPath = null;
+        }
+      };
+
       if (storedChunk.byteSize <= 0) {
+        await discardTemp();
         throw new AppError(400, 'EMPTY_CHUNK', 'Chunk payload cannot be empty');
       }
 
@@ -539,47 +599,89 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
         typeof expectedChunkSha === 'string' &&
         expectedChunkSha.trim().toLowerCase() !== storedChunk.sha256
       ) {
+        await discardTemp();
         throw new AppError(400, 'CHUNK_HASH_MISMATCH', 'Chunk SHA-256 verification failed');
       }
 
-      const result = await opts.db.transaction(async (tx) => {
-        await tx
-          .insert(uploadChunks)
-          .values({
-            uploadId: upload.id,
-            chunkIndex,
-            byteSize: storedChunk.byteSize,
-            sha256: storedChunk.sha256
-          })
-          .onConflictDoUpdate({
-            target: [uploadChunks.uploadId, uploadChunks.chunkIndex],
-            set: {
-              byteSize: storedChunk.byteSize,
-              sha256: storedChunk.sha256,
-              receivedAt: new Date()
+      let result: { receivedBytes: number; receivedChunks: number[] };
+      try {
+        result = await opts.db.transaction(async (tx) => {
+          const lockedRows = await tx
+            .select()
+            .from(uploadSessions)
+            .where(eq(uploadSessions.id, upload.id))
+            .for('update')
+            .limit(1);
+          const locked = lockedRows[0];
+          if (!locked) {
+            throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Upload session not found');
+          }
+          if (locked.state !== 'open') {
+            throw new AppError(409, 'UPLOAD_NOT_OPEN', 'Upload session is not open');
+          }
+          if (locked.expiresAt.getTime() <= Date.now()) {
+            throw new AppError(410, 'UPLOAD_EXPIRED', 'Upload session has expired');
+          }
+
+          const existingChunks = await tx
+            .select({
+              byteSize: uploadChunks.byteSize,
+              sha256: uploadChunks.sha256
+            })
+            .from(uploadChunks)
+            .where(
+              and(eq(uploadChunks.uploadId, upload.id), eq(uploadChunks.chunkIndex, chunkIndex))
+            )
+            .limit(1);
+
+          const existing = existingChunks[0];
+          if (existing) {
+            if (
+              existing.sha256 !== storedChunk.sha256 ||
+              existing.byteSize !== storedChunk.byteSize
+            ) {
+              throw new AppError(
+                409,
+                'CHUNK_CONFLICT',
+                'Chunk index already committed with different content'
+              );
             }
-          });
+          } else {
+            if (stagedTempPath && opts.mediaStorage.promoteStagedChunk) {
+              await opts.mediaStorage.promoteStagedChunk(stagedTempPath, upload.id, chunkIndex);
+              stagedTempPath = null;
+            }
+            await tx.insert(uploadChunks).values({
+              uploadId: upload.id,
+              chunkIndex,
+              byteSize: storedChunk.byteSize,
+              sha256: storedChunk.sha256
+            });
+          }
 
-        const allChunks = await tx
-          .select({
-            chunkIndex: uploadChunks.chunkIndex,
-            byteSize: uploadChunks.byteSize
-          })
-          .from(uploadChunks)
-          .where(eq(uploadChunks.uploadId, upload.id))
-          .orderBy(asc(uploadChunks.chunkIndex));
+          const allChunks = await tx
+            .select({
+              chunkIndex: uploadChunks.chunkIndex,
+              byteSize: uploadChunks.byteSize
+            })
+            .from(uploadChunks)
+            .where(eq(uploadChunks.uploadId, upload.id))
+            .orderBy(asc(uploadChunks.chunkIndex));
 
-        const receivedBytes = allChunks.reduce((sum, c) => sum + c.byteSize, 0);
-        await tx
-          .update(uploadSessions)
-          .set({ receivedBytes })
-          .where(eq(uploadSessions.id, upload.id));
+          const receivedBytes = allChunks.reduce((sum, c) => sum + c.byteSize, 0);
+          await tx
+            .update(uploadSessions)
+            .set({ receivedBytes })
+            .where(eq(uploadSessions.id, upload.id));
 
-        return {
-          receivedBytes,
-          receivedChunks: allChunks.map((c) => c.chunkIndex)
-        };
-      });
+          return {
+            receivedBytes,
+            receivedChunks: allChunks.map((c) => c.chunkIndex)
+          };
+        });
+      } finally {
+        await discardTemp();
+      }
 
       opts.transferHub?.publish(upload.workspaceId, 'upload.chunk_received', upload.id, {
         project_id: upload.projectId,
@@ -631,32 +733,7 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
       if (!canCreateProject(role)) {
         throw new AppError(403, 'FORBIDDEN', 'Viewers cannot finalize uploads');
       }
-
-      if (upload.state !== 'open') {
-        throw new AppError(409, 'UPLOAD_NOT_OPEN', 'Upload session is not open');
-      }
-
-      if (upload.expiresAt.getTime() <= Date.now()) {
-        throw new AppError(410, 'UPLOAD_EXPIRED', 'Upload session has expired');
-      }
-
-      const chunks = await opts.db
-        .select({
-          chunkIndex: uploadChunks.chunkIndex,
-          byteSize: uploadChunks.byteSize
-        })
-        .from(uploadChunks)
-        .where(eq(uploadChunks.uploadId, upload.id))
-        .orderBy(asc(uploadChunks.chunkIndex));
-
-      const totalChunks = getTotalChunks(upload.expectedSize, upload.chunkSize);
-      const totalChunkBytes = chunks.reduce((sum, c) => sum + c.byteSize, 0);
-      const indicesMatch =
-        chunks.length === totalChunks && chunks.every((c, idx) => c.chunkIndex === idx);
-
-      if (!indicesMatch || totalChunkBytes !== upload.expectedSize) {
-        throw new AppError(409, 'INCOMPLETE_UPLOAD', 'Missing or incomplete upload chunks');
-      }
+      assertUploadActorOwnership(upload, role, actorUserId, deviceId);
 
       const spec = getAllowedMediaSpec(upload.mimeType);
       if (!spec) {
@@ -691,29 +768,120 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
         retentionExpiresAt = new Date(parsed);
       }
 
-      await opts.db
-        .update(uploadSessions)
-        .set({ state: 'finalizing' })
-        .where(eq(uploadSessions.id, upload.id));
+      // P75 (REM-01/REM-02): atomic row-locked claim (`open` -> `finalizing`) or idempotent replay.
+      const claimOutcome = await opts.db.transaction(async (tx) => {
+        const lockedRows = await tx
+          .select()
+          .from(uploadSessions)
+          .where(eq(uploadSessions.id, upload.id))
+          .for('update')
+          .limit(1);
+        const locked = lockedRows[0];
+        if (!locked) {
+          throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Upload session not found');
+        }
 
+        if (locked.state === 'completed' && locked.assetId) {
+          const existingRows = await tx
+            .select()
+            .from(mediaAssets)
+            .where(eq(mediaAssets.id, locked.assetId))
+            .limit(1);
+          if (existingRows[0]) {
+            return { kind: 'replay' as const, asset: existingRows[0] };
+          }
+          throw new AppError(409, 'UPLOAD_NOT_OPEN', 'Upload session is already completed');
+        }
+
+        if (locked.state === 'finalizing') {
+          throw new AppError(
+            409,
+            'UPLOAD_FINALIZING',
+            'Upload session is currently being finalized; retry shortly'
+          );
+        }
+
+        if (locked.state !== 'open') {
+          throw new AppError(409, 'UPLOAD_NOT_OPEN', 'Upload session is not open');
+        }
+
+        if (locked.expiresAt.getTime() <= Date.now()) {
+          throw new AppError(410, 'UPLOAD_EXPIRED', 'Upload session has expired');
+        }
+
+        const committedChunks = await tx
+          .select({
+            chunkIndex: uploadChunks.chunkIndex,
+            byteSize: uploadChunks.byteSize,
+            sha256: uploadChunks.sha256
+          })
+          .from(uploadChunks)
+          .where(eq(uploadChunks.uploadId, locked.id))
+          .orderBy(asc(uploadChunks.chunkIndex));
+
+        const totalChunks = getTotalChunks(locked.expectedSize, locked.chunkSize);
+        const totalChunkBytes = committedChunks.reduce((sum, c) => sum + c.byteSize, 0);
+        const indicesMatch =
+          committedChunks.length === totalChunks &&
+          committedChunks.every((c, idx) => c.chunkIndex === idx);
+
+        if (!indicesMatch || totalChunkBytes !== locked.expectedSize) {
+          throw new AppError(409, 'INCOMPLETE_UPLOAD', 'Missing or incomplete upload chunks');
+        }
+
+        const claimed = await tx
+          .update(uploadSessions)
+          .set({ state: 'finalizing', finalizingStartedAt: new Date() })
+          .where(and(eq(uploadSessions.id, locked.id), eq(uploadSessions.state, 'open')))
+          .returning({ id: uploadSessions.id });
+        if (claimed.length === 0) {
+          throw new AppError(409, 'UPLOAD_FINALIZING', 'Upload session is already finalizing');
+        }
+
+        return { kind: 'claimed' as const, chunks: committedChunks };
+      });
+
+      if (claimOutcome.kind === 'replay') {
+        reply.code(200);
+        return {
+          asset: serializeMediaAsset(claimOutcome.asset),
+          duplicate: true
+        };
+      }
+
+      const chunks = claimOutcome.chunks;
       const assetId = `ast_${crypto.randomUUID()}`;
       const quarantineKey = opts.mediaStorage.buildQuarantineKey(assetId, spec.ext);
       const originalKey = opts.mediaStorage.buildOriginalKey(assetId, spec.ext);
-      const assembled = await opts.mediaStorage.assembleChunksAtomic(
-        upload.id,
-        chunks.map((c) => c.chunkIndex),
-        quarantineKey
-      );
 
       const abortUpload = async (code: string, message: string): Promise<never> => {
         await opts.mediaStorage.delete(quarantineKey).catch(() => undefined);
         await opts.mediaStorage.cleanupUploadStaging(upload.id).catch(() => undefined);
         await opts.db
           .update(uploadSessions)
-          .set({ state: 'aborted' })
-          .where(eq(uploadSessions.id, upload.id));
+          .set({ state: 'aborted', finalizingStartedAt: null })
+          .where(and(eq(uploadSessions.id, upload.id), eq(uploadSessions.state, 'finalizing')));
         throw new AppError(400, code, message);
       };
+
+      const resetToOpenOnRetryableFailure = async () => {
+        await opts.mediaStorage.delete(quarantineKey).catch(() => undefined);
+        await opts.db
+          .update(uploadSessions)
+          .set({ state: 'open', finalizingStartedAt: null })
+          .where(and(eq(uploadSessions.id, upload.id), eq(uploadSessions.state, 'finalizing')));
+      };
+
+      let assembled: Awaited<ReturnType<typeof opts.mediaStorage.assembleChunksAtomic>>;
+      try {
+        assembled = await opts.mediaStorage.assembleChunksAtomic(upload.id, chunks, quarantineKey);
+      } catch (err) {
+        if (err instanceof ChunkIntegrityError) {
+          await abortUpload('CHUNK_INTEGRITY_FAILED', err.message);
+        }
+        await resetToOpenOnRetryableFailure();
+        throw err;
+      }
 
       if (!validateMediaSignature(assembled.headerBytes, upload.mimeType)) {
         await abortUpload(
@@ -725,58 +893,6 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
       const expectedSha = request.body?.expected_sha256?.trim().toLowerCase();
       if (expectedSha && expectedSha !== assembled.sha256) {
         await abortUpload('HASH_MISMATCH', 'Assembled file SHA-256 does not match expected_sha256');
-      }
-
-      const existingAssets = await opts.db
-        .select()
-        .from(mediaAssets)
-        .where(
-          and(
-            eq(mediaAssets.projectId, upload.projectId),
-            eq(mediaAssets.sha256, assembled.sha256),
-            inArray(mediaAssets.state, ['ready', 'quarantined', 'verifying'])
-          )
-        )
-        .limit(1);
-
-      const existingAsset = existingAssets[0];
-      if (existingAsset) {
-        await opts.mediaStorage.delete(quarantineKey).catch(() => undefined);
-        await opts.mediaStorage.cleanupUploadStaging(upload.id).catch(() => undefined);
-        await opts.db.transaction(async (tx) => {
-          await tx
-            .update(uploadSessions)
-            .set({ state: 'completed', assetId: existingAsset.id })
-            .where(eq(uploadSessions.id, upload.id));
-          await tx.insert(auditEvents).values({
-            id: `aud_${crypto.randomUUID()}`,
-            workspaceId: upload.workspaceId,
-            actorUserId,
-            action: 'media.asset.duplicate_detected',
-            resourceType: 'media_asset',
-            resourceId: existingAsset.id,
-            detailsJson: {
-              upload_id: upload.id,
-              sha256: assembled.sha256,
-              ...(deviceId ? { device_id: deviceId } : {})
-            }
-          });
-        });
-
-        opts.transferHub?.publish(upload.workspaceId, 'upload.completed', existingAsset.id, {
-          project_id: upload.projectId,
-          asset_id: existingAsset.id,
-          duplicate: true,
-          sha256: assembled.sha256,
-          byte_size: existingAsset.byteSize,
-          ...(deviceId ? { device_id: deviceId } : {})
-        });
-
-        reply.code(200);
-        return {
-          asset: serializeMediaAsset(existingAsset),
-          duplicate: true
-        };
       }
 
       const capturedAtRaw = request.body?.captured_at;
@@ -794,83 +910,181 @@ export const mediaRoutes: FastifyPluginAsync<MediaRoutesOptions> = async (fastif
 
       const retentionMode = request.body?.retention_mode ?? 'standard';
 
-      const { inserted, verJob } = await opts.db.transaction(async (tx) => {
-        const rows = await tx
-          .insert(mediaAssets)
-          .values({
-            id: assetId,
+      type FinalizeTxOutcome =
+        | { kind: 'duplicate'; asset: typeof mediaAssets.$inferSelect }
+        | {
+            kind: 'created';
+            asset: typeof mediaAssets.$inferSelect;
+            verJob: { id: string };
+          };
+
+      let txOutcome: FinalizeTxOutcome;
+      try {
+        txOutcome = await opts.db.transaction(async (tx) => {
+          // P75 (REM-03): serialize duplicate check & asset insert per (project_id, sha256).
+          const lockKey = `media_dedup:${upload.projectId}:${assembled.sha256}`;
+          await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${lockKey}))`);
+
+          const existingRows = await tx
+            .select()
+            .from(mediaAssets)
+            .where(
+              and(
+                eq(mediaAssets.projectId, upload.projectId),
+                eq(mediaAssets.sha256, assembled.sha256),
+                inArray(mediaAssets.state, ['ready', 'quarantined', 'verifying'])
+              )
+            )
+            .limit(1);
+
+          const existingAsset = existingRows[0];
+          if (existingAsset) {
+            await tx
+              .update(uploadSessions)
+              .set({ state: 'completed', assetId: existingAsset.id, finalizingStartedAt: null })
+              .where(and(eq(uploadSessions.id, upload.id), eq(uploadSessions.state, 'finalizing')));
+            await tx.insert(auditEvents).values({
+              id: `aud_${crypto.randomUUID()}`,
+              workspaceId: upload.workspaceId,
+              actorUserId,
+              action: 'media.asset.duplicate_detected',
+              resourceType: 'media_asset',
+              resourceId: existingAsset.id,
+              detailsJson: {
+                upload_id: upload.id,
+                sha256: assembled.sha256,
+                ...(deviceId ? { device_id: deviceId } : {})
+              }
+            });
+            return { kind: 'duplicate' as const, asset: existingAsset };
+          }
+
+          const rows = await tx
+            .insert(mediaAssets)
+            .values({
+              id: assetId,
+              workspaceId: upload.workspaceId,
+              projectId: upload.projectId,
+              captureSessionId: requestedCaptureSessionId,
+              parentAssetId: null,
+              assetKind: spec.assetKind,
+              storageKey: originalKey,
+              quarantineStorageKey: quarantineKey,
+              originalFilename: upload.originalFilename,
+              mimeType: upload.mimeType,
+              byteSize: assembled.byteSize,
+              sha256: assembled.sha256,
+              width: null,
+              height: null,
+              durationMs: null,
+              capturedAt,
+              state: 'quarantined',
+              retentionMode,
+              retentionExpiresAt,
+              clientDeclaredMetadataJson: clientDeclaredMetadata,
+              metadataJson: request.body?.metadata ?? {}
+            })
+            .returning();
+
+          await tx
+            .update(uploadSessions)
+            .set({ state: 'completed', assetId, finalizingStartedAt: null })
+            .where(and(eq(uploadSessions.id, upload.id), eq(uploadSessions.state, 'finalizing')));
+
+          const enqueuedVerJob = await opts.mediaLifecycle.enqueueVerificationJob(tx, {
+            assetId,
             workspaceId: upload.workspaceId,
             projectId: upload.projectId,
-            captureSessionId: requestedCaptureSessionId,
-            parentAssetId: null,
-            assetKind: spec.assetKind,
-            storageKey: originalKey,
-            quarantineStorageKey: quarantineKey,
-            originalFilename: upload.originalFilename,
-            mimeType: upload.mimeType,
-            byteSize: assembled.byteSize,
-            sha256: assembled.sha256,
-            width: null,
-            height: null,
-            durationMs: null,
-            capturedAt,
-            state: 'quarantined',
-            retentionMode,
-            retentionExpiresAt,
-            clientDeclaredMetadataJson: clientDeclaredMetadata,
-            metadataJson: request.body?.metadata ?? {}
-          })
-          .returning();
+            mode: 'quarantine_promote',
+            requestedByUserId: actorUserId
+          });
 
-        await tx
-          .update(uploadSessions)
-          .set({ state: 'completed', assetId })
-          .where(eq(uploadSessions.id, upload.id));
+          await opts.mediaLifecycle.recordRetentionEvent(tx, {
+            workspaceId: upload.workspaceId,
+            assetId,
+            eventType: 'asset.quarantined',
+            actorUserId,
+            previousState: null,
+            newState: 'quarantined',
+            details: {
+              upload_id: upload.id,
+              retention_mode: retentionMode,
+              quarantine_storage_key: quarantineKey,
+              verification_job_id: enqueuedVerJob.id
+            }
+          });
 
-        const enqueuedVerJob = await opts.mediaLifecycle.enqueueVerificationJob(tx, {
-          assetId,
-          workspaceId: upload.workspaceId,
-          projectId: upload.projectId,
-          mode: 'quarantine_promote',
-          requestedByUserId: actorUserId
+          await tx.insert(auditEvents).values({
+            id: `aud_${crypto.randomUUID()}`,
+            workspaceId: upload.workspaceId,
+            actorUserId,
+            action: 'media.asset.ingested',
+            resourceType: 'media_asset',
+            resourceId: assetId,
+            detailsJson: {
+              upload_id: upload.id,
+              capture_session_id: requestedCaptureSessionId,
+              sha256: assembled.sha256,
+              byte_size: assembled.byteSize,
+              state: 'quarantined',
+              retention_mode: retentionMode,
+              ...(deviceId ? { device_id: deviceId } : {})
+            }
+          });
+
+          return { kind: 'created' as const, asset: rows[0]!, verJob: enqueuedVerJob };
         });
-
-        await opts.mediaLifecycle.recordRetentionEvent(tx, {
-          workspaceId: upload.workspaceId,
-          assetId,
-          eventType: 'asset.quarantined',
-          actorUserId,
-          previousState: null,
-          newState: 'quarantined',
-          details: {
-            upload_id: upload.id,
-            retention_mode: retentionMode,
-            quarantine_storage_key: quarantineKey,
-            verification_job_id: enqueuedVerJob.id
+      } catch (err) {
+        if (getPgErrorCode(err) === '23505') {
+          const existingRows = await opts.db
+            .select()
+            .from(mediaAssets)
+            .where(
+              and(
+                eq(mediaAssets.projectId, upload.projectId),
+                eq(mediaAssets.sha256, assembled.sha256),
+                inArray(mediaAssets.state, ['ready', 'quarantined', 'verifying'])
+              )
+            )
+            .limit(1);
+          const existingAsset = existingRows[0];
+          if (existingAsset) {
+            await opts.db
+              .update(uploadSessions)
+              .set({ state: 'completed', assetId: existingAsset.id, finalizingStartedAt: null })
+              .where(and(eq(uploadSessions.id, upload.id), eq(uploadSessions.state, 'finalizing')));
+            txOutcome = { kind: 'duplicate', asset: existingAsset };
+          } else {
+            await resetToOpenOnRetryableFailure();
+            throw err;
           }
+        } else {
+          await resetToOpenOnRetryableFailure();
+          throw err;
+        }
+      }
+
+      if (txOutcome.kind === 'duplicate') {
+        await opts.mediaStorage.delete(quarantineKey).catch(() => undefined);
+        await opts.mediaStorage.cleanupUploadStaging(upload.id).catch(() => undefined);
+
+        opts.transferHub?.publish(upload.workspaceId, 'upload.completed', txOutcome.asset.id, {
+          project_id: upload.projectId,
+          asset_id: txOutcome.asset.id,
+          duplicate: true,
+          sha256: assembled.sha256,
+          byte_size: txOutcome.asset.byteSize,
+          ...(deviceId ? { device_id: deviceId } : {})
         });
 
-        await tx.insert(auditEvents).values({
-          id: `aud_${crypto.randomUUID()}`,
-          workspaceId: upload.workspaceId,
-          actorUserId,
-          action: 'media.asset.ingested',
-          resourceType: 'media_asset',
-          resourceId: assetId,
-          detailsJson: {
-            upload_id: upload.id,
-            capture_session_id: requestedCaptureSessionId,
-            sha256: assembled.sha256,
-            byte_size: assembled.byteSize,
-            state: 'quarantined',
-            retention_mode: retentionMode,
-            ...(deviceId ? { device_id: deviceId } : {})
-          }
-        });
+        reply.code(200);
+        return {
+          asset: serializeMediaAsset(txOutcome.asset),
+          duplicate: true
+        };
+      }
 
-        return { inserted: rows[0]!, verJob: enqueuedVerJob };
-      });
-
+      const { asset: inserted, verJob } = txOutcome;
       await opts.mediaStorage.cleanupUploadStaging(upload.id).catch(() => undefined);
 
       let serializedAsset = serializeMediaAsset(inserted, { activeHoldCount: 0 });

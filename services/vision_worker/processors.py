@@ -403,7 +403,7 @@ def dispatch_task_pack(
     job_id: str = "job_local",
     task_pack_spec: TaskPackExecutionSpec | None = None,
     onnx_cache: ModelCache | None = None,
-    model_loader: Callable[[TaskPackModelArtifactRef], bytes] | None = None,
+    model_loader: Callable[[TaskPackModelArtifactRef], Any] | None = None,
     progress_cb: Callable[[str, int], None] | None = None,
 ) -> AnalysisResultEnvelope:
     from vision_worker.adapters import execute_trusted_task_pack

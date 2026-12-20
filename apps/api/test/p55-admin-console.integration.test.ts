@@ -360,7 +360,7 @@ describe('Phase 14 Admin Console RBAC, Scope Isolation & Live Session Terminatio
         p63_b_status: string;
         task_packs: Array<{ id: string; versions: string[] }>;
       }>();
-      expect(gov.migrations_applied_count).toBe(22);
+      expect(gov.migrations_applied_count).toBe(23);
       expect(gov.task_pack_count).toBe(6);
       expect(gov.task_pack_manifest_count).toBe(8);
       expect(gov.sbom_present).toBe(true);

@@ -153,6 +153,9 @@ export const uploadSessions = pgTable('upload_sessions', {
   createdBy: text('created_by')
     .notNull()
     .references(() => users.id, { onDelete: 'restrict' }),
+  createdByDeviceId: text('created_by_device_id').references(() => devices.id, {
+    onDelete: 'set null'
+  }),
   uploadTokenHash: text('upload_token_hash').notNull(),
   expectedSize: bigint('expected_size', { mode: 'number' }).notNull(),
   chunkSize: integer('chunk_size').notNull(),
@@ -160,6 +163,7 @@ export const uploadSessions = pgTable('upload_sessions', {
   originalFilename: text('original_filename').notNull(),
   mimeType: text('mime_type').notNull(),
   state: text('state').notNull().default('open'),
+  finalizingStartedAt: timestamp('finalizing_started_at', { withTimezone: true }),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 });

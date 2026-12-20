@@ -1,6 +1,6 @@
 # Camera Intelligence Platform (`Game_Changer`)
 
-**Current Engineering Baseline:** `P00`–`P28` `ACCEPTED`; `P29`–`P73` `READY_FOR_REVIEW` (`22` SQL migrations, `61` app / `62` PostgreSQL tables, `8` MIT Task Pack manifests, MIT `LICENSE`); physical specimen holdouts (`P29`/`P33`/`P34`/`P38`/`P39`/`P63-B`) `BLOCKED_BY_EXTERNAL_INPUT` pending owner captures  
+**Current Engineering Baseline:** `P00`–`P28` `ACCEPTED`; `P29`–`P75` `READY_FOR_REVIEW` (`23` SQL migrations, `61` app / `62` PostgreSQL tables, `8` MIT Task Pack manifests, MIT `LICENSE`); physical specimen holdouts (`P29`/`P33`/`P34`/`P38`/`P39`/`P63-B`) `BLOCKED_BY_EXTERNAL_INPUT` pending owner captures  
 **Budget constraint:** ₹0 / $0 mandatory infrastructure spend (local-first open-source stack)  
 **Initial hardware:** Apple Silicon MacBook Air M5, 16 GB unified memory, 512 GB SSD; laptop and mobile-device cameras  
 **Product direction:** Camera-first, evidence-first, local-first visual intelligence platform

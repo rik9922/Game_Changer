@@ -13,10 +13,14 @@ export interface ReconcileOptions {
   dryRun?: boolean;
   now?: Date;
   mediaLifecycle?: MediaLifecycleService;
+  /** Grace window before an in-progress `finalizing` upload or orphan `.tmp` file is reclaimed. */
+  staleFinalizingGraceMs?: number;
 }
 
 export interface ReconcileReport {
   expiredUploads: number;
+  recoveredStaleFinalizing: number;
+  removedOrphanTempFiles: number;
   orphanKeys: string[];
   missingDbKeys: string[];
   removedOrphanKeys: string[];
@@ -27,8 +31,9 @@ export interface ReconcileReport {
 }
 
 /**
- * Expire overdue open uploads, reconcile quarantine/originals/derivatives against PostgreSQL,
- * recover incomplete quarantine promotions, and flag storage anomalies without silent corruption.
+ * Expire overdue open uploads, reclaim stale `finalizing` sessions & orphaned `.tmp` files,
+ * reconcile quarantine/originals/derivatives against PostgreSQL, recover incomplete quarantine
+ * promotions, and flag storage anomalies without silent corruption.
  */
 export async function reconcileMediaStorage(
   db: AppDb,
@@ -37,6 +42,8 @@ export async function reconcileMediaStorage(
 ): Promise<ReconcileReport> {
   const dryRun = opts.dryRun ?? true;
   const now = opts.now ?? new Date();
+  const staleGraceMs = opts.staleFinalizingGraceMs ?? 15 * 60 * 1000;
+  const staleCutoff = new Date(now.getTime() - staleGraceMs);
 
   const expiredRows = await db
     .select({ id: uploadSessions.id })
@@ -48,10 +55,53 @@ export async function reconcileMediaStorage(
       await db
         .update(uploadSessions)
         .set({ state: 'expired' })
-        .where(eq(uploadSessions.id, row.id));
+        .where(and(eq(uploadSessions.id, row.id), eq(uploadSessions.state, 'open')));
       await mediaStorage.cleanupUploadStaging(row.id);
     }
   }
+
+  // P75: recover upload sessions stuck in `finalizing` beyond the grace window (e.g. API crash)
+  const staleFinalizingRows = await db
+    .select({
+      id: uploadSessions.id,
+      assetId: uploadSessions.assetId,
+      expiresAt: uploadSessions.expiresAt,
+      createdAt: uploadSessions.createdAt,
+      finalizingStartedAt: uploadSessions.finalizingStartedAt
+    })
+    .from(uploadSessions)
+    .where(eq(uploadSessions.state, 'finalizing'));
+
+  let recoveredStaleFinalizing = 0;
+  for (const row of staleFinalizingRows) {
+    const refTime = row.finalizingStartedAt ?? row.createdAt;
+    if (refTime.getTime() > staleCutoff.getTime()) {
+      continue;
+    }
+    recoveredStaleFinalizing += 1;
+    if (!dryRun) {
+      if (row.assetId) {
+        await db
+          .update(uploadSessions)
+          .set({ state: 'completed', finalizingStartedAt: null })
+          .where(and(eq(uploadSessions.id, row.id), eq(uploadSessions.state, 'finalizing')));
+      } else {
+        const nextState = row.expiresAt.getTime() <= now.getTime() ? 'expired' : 'open';
+        await db
+          .update(uploadSessions)
+          .set({ state: nextState, finalizingStartedAt: null })
+          .where(and(eq(uploadSessions.id, row.id), eq(uploadSessions.state, 'finalizing')));
+        if (nextState === 'expired') {
+          await mediaStorage.cleanupUploadStaging(row.id);
+        }
+      }
+    }
+  }
+
+  const removedOrphanTempFiles =
+    !dryRun && mediaStorage.cleanupOrphanTempFiles
+      ? await mediaStorage.cleanupOrphanTempFiles(staleGraceMs)
+      : 0;
 
   // Crash recovery: quarantine/verifying asset whose quarantine file was moved to originals/ before DB commit
   const incompletePromotions = await db
@@ -211,6 +261,8 @@ export async function reconcileMediaStorage(
 
   return {
     expiredUploads: expiredRows.length,
+    recoveredStaleFinalizing,
+    removedOrphanTempFiles,
     orphanKeys,
     missingDbKeys,
     removedOrphanKeys,

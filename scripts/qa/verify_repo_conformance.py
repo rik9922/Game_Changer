@@ -127,8 +127,9 @@ def run_conformance_checks(repo_root: Path) -> dict[str, Any]:
         if proc.returncode != 0:
             errors.append(f"Shell syntax error in {sh.name}: {proc.stderr.strip()}")
 
-    # 8. Git-ignore check for external/synthetic dataset folders
-    for rel_dir in ("data/external", "data/synthetic"):
+    # 8. Git-ignore check for external/synthetic dataset folders (trailing slash
+    # matches directory-only `.gitignore` rules even on fresh CI checkouts).
+    for rel_dir in ("data/external/", "data/synthetic/"):
         proc = subprocess.run(
             ["git", "check-ignore", "-q", rel_dir],
             cwd=str(repo_root),

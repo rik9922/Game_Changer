@@ -9,6 +9,7 @@ import time
 from collections import OrderedDict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import cv2
@@ -164,8 +165,12 @@ def _rss_mb() -> float:
     return round(raw / 1024.0, 2)
 
 
+def _normalize_ort_model_source(model_source: bytes | Path | str) -> bytes | str:
+    return str(model_source) if isinstance(model_source, Path) else model_source
+
+
 def benchmark_onnx_providers(
-    model_bytes: bytes,
+    model_bytes: bytes | Path | str,
     sample_input: np.ndarray,
     *,
     max_abs_diff: float = 1e-3,
@@ -180,8 +185,9 @@ def benchmark_onnx_providers(
     sess_opts = ort.SessionOptions()
     sess_opts.intra_op_num_threads = 2
 
+    ort_source = _normalize_ort_model_source(model_bytes)
     cpu_sess = ort.InferenceSession(
-        model_bytes, sess_options=sess_opts, providers=["CPUExecutionProvider"]
+        ort_source, sess_options=sess_opts, providers=["CPUExecutionProvider"]
     )
     input_name = cpu_sess.get_inputs()[0].name
     feed = {input_name: sample_input.astype(np.float32, copy=False)}
@@ -281,7 +287,7 @@ def build_minimal_relu_onnx_bytes(
 
 
 def create_onnx_session(
-    model_bytes: bytes,
+    model_bytes: bytes | Path | str,
     *,
     prefer_coreml: bool = True,
     session_factory: Callable[..., Any] | None = None,
@@ -295,11 +301,12 @@ def create_onnx_session(
     available = list(ort.get_available_providers())
     sess_options = ort.SessionOptions()
     sess_options.intra_op_num_threads = 2
+    ort_source = _normalize_ort_model_source(model_bytes)
 
     if prefer_coreml and "CoreMLExecutionProvider" in available:
         try:
             session = factory(
-                model_bytes,
+                ort_source,
                 sess_options=sess_options,
                 providers=["CoreMLExecutionProvider", "CPUExecutionProvider"],
             )

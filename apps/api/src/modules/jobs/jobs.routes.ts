@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
 import {
   AnalysisJobListResponseSchema,
   AnalysisJobSchema,
@@ -565,6 +566,7 @@ export const jobsRoutes: FastifyPluginAsync<JobsRoutesOptions> = async (fastify,
       }
 
       reply.header('Content-Type', asset.mimeType);
+      reply.header('Content-Length', String(asset.byteSize));
       reply.header('X-Content-Type-Options', 'nosniff');
       reply.header('X-Asset-Sha256', asset.sha256);
       reply.header('X-Asset-Byte-Size', String(asset.byteSize));
@@ -631,9 +633,18 @@ export const jobsRoutes: FastifyPluginAsync<JobsRoutesOptions> = async (fastify,
         throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Deployed model weights missing on disk');
       }
 
-      reply.header('Content-Type', 'application/json; charset=utf-8');
+      const weightsStat = await fs.stat(
+        opts.mediaStorage.resolveAbsolutePath(resolved.modelRow.storageKey)
+      );
+      const isOnnxWeights = resolved.modelRow.storageKey.toLowerCase().endsWith('.onnx');
+      reply.header(
+        'Content-Type',
+        isOnnxWeights ? 'application/octet-stream' : 'application/json; charset=utf-8'
+      );
+      reply.header('Content-Length', String(weightsStat.size));
       reply.header('X-Content-Type-Options', 'nosniff');
       reply.header('X-Model-Sha256', resolved.deploymentRow.modelSha256);
+      reply.header('X-Model-Byte-Size', String(weightsStat.size));
       return reply.send(opts.mediaStorage.createReadStream(resolved.modelRow.storageKey));
     }
   );
@@ -698,9 +709,12 @@ export const jobsRoutes: FastifyPluginAsync<JobsRoutesOptions> = async (fastify,
         throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Task Pack model weights missing on disk');
       }
 
+      const artStat = await fs.stat(opts.mediaStorage.resolveAbsolutePath(art.storageKey));
       reply.header('Content-Type', 'application/octet-stream');
+      reply.header('Content-Length', String(artStat.size));
       reply.header('X-Content-Type-Options', 'nosniff');
       reply.header('X-Model-Sha256', art.sha256);
+      reply.header('X-Model-Byte-Size', String(artStat.size));
       return reply.send(opts.mediaStorage.createReadStream(art.storageKey));
     }
   );

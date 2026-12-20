@@ -81,8 +81,8 @@ security-full:
 conformance:
     .venv/bin/python scripts/qa/verify_repo_conformance.py
 
-restore-verify:
-    pnpm restore:verify
+restore-verify backup_dir:
+    bash scripts/db/restore-verify.sh "{{backup_dir}}"
 
 release-upgrade:
     bash scripts/release/upgrade.sh --cleanup-backup

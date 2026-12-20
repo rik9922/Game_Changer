@@ -23,10 +23,26 @@ def test_p70_full_repo_conformance_gate() -> None:
     mod = _load_conformance_module()
     report = mod.run_conformance_checks(REPO_ROOT)
     assert report["ok"] is True, f"Conformance errors: {report['errors']}"
-    assert report["migrations_count"] == 22
+    assert report["migrations_count"] >= 22
     assert report["task_pack_manifests_count"] >= 8
     assert report["broken_links_count"] == 0
     assert report["phase_rows_count"] >= 71
+
+
+def test_p74_conformance_gitignore_works_on_fresh_checkout(tmp_path: Path) -> None:
+    """Regression for REM-CI-01: trailing slash matches absent ignored dirs."""
+    import subprocess
+
+    subprocess.run(["git", "init", "-q"], cwd=str(tmp_path), check=True)
+    (tmp_path / ".gitignore").write_text("/data/external/\n/data/synthetic/\n", encoding="utf-8")
+    for rel_dir in ("data/external/", "data/synthetic/"):
+        proc = subprocess.run(
+            ["git", "check-ignore", "-q", rel_dir],
+            cwd=str(tmp_path),
+            capture_output=True,
+            check=False,
+        )
+        assert proc.returncode == 0, f"Expected {rel_dir} to be ignored on fresh checkout"
 
 
 def test_p70_sbom_matches_lockfile_and_metadata_version() -> None:

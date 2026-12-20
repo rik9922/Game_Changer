@@ -14,6 +14,7 @@ import type {
 import { and, desc, eq, inArray, lte, sql } from 'drizzle-orm';
 import { AppError } from '../../common/errors.js';
 import type { AppDb } from '../../db/client.js';
+import { getPgErrorCode } from '../../db/pg-errors.js';
 import {
   analysisJobs,
   analysisResults,
@@ -490,6 +491,31 @@ export class JobOrchestrationService {
 
     try {
       const created = await this.db.transaction(async (tx) => {
+        // Serialize active-queue admission checks across concurrent createJob/retryJob calls.
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('analysis_jobs_queue:global'))`);
+
+        const countsRes = await tx.execute<{ ws_active: number; total_active: number }>(sql`
+          SELECT
+            COUNT(*) FILTER (WHERE workspace_id = ${input.workspaceId} AND state IN (${activeStatesSql}))::int AS ws_active,
+            COUNT(*) FILTER (WHERE state IN (${activeStatesSql}))::int AS total_active
+          FROM analysis_jobs
+        `);
+        const counts = countsRes.rows[0];
+        if ((counts?.ws_active ?? 0) >= this.maxActivePerWorkspace) {
+          throw new AppError(
+            429,
+            'QUEUE_FULL',
+            `Workspace active job queue limit (${this.maxActivePerWorkspace}) reached`
+          );
+        }
+        if ((counts?.total_active ?? 0) >= this.maxActiveTotal) {
+          throw new AppError(
+            429,
+            'QUEUE_FULL',
+            `Local node active job queue limit (${this.maxActiveTotal}) reached`
+          );
+        }
+
         const [inserted] = await tx
           .insert(analysisJobs)
           .values({
@@ -565,9 +591,8 @@ export class JobOrchestrationService {
 
       return { job: serialized, deduplicated: false };
     } catch (err) {
-      // Handle concurrent idempotency race safely
-      const pgCode = (err as { code?: string } | null)?.code;
-      if (pgCode === '23505' && idempotencyKey) {
+      // Handle concurrent idempotency race safely (unwraps DrizzleQueryError.cause.code)
+      if (getPgErrorCode(err) === '23505' && idempotencyKey) {
         const existing = await this.db
           .select()
           .from(analysisJobs)
@@ -1377,7 +1402,14 @@ export class JobOrchestrationService {
   async retryJob(jobId: string, actorUserId: string): Promise<AnalysisJob> {
     const now = new Date();
     const retried = await this.db.transaction(async (tx) => {
-      const rows = await tx.select().from(analysisJobs).where(eq(analysisJobs.id, jobId)).limit(1);
+      // Serialize active-queue admission checks & lock job row against concurrent retries.
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('analysis_jobs_queue:global'))`);
+      const rows = await tx
+        .select()
+        .from(analysisJobs)
+        .where(eq(analysisJobs.id, jobId))
+        .for('update')
+        .limit(1);
       const job = rows[0];
       if (!job) {
         throw new AppError(404, 'RESOURCE_NOT_FOUND', 'Analysis job not found');

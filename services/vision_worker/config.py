@@ -55,6 +55,11 @@ class WorkerConfig(BaseModel):
     max_image_pixels: int = Field(default=25_000_000, ge=1_000)
     max_memory_mb: int = Field(default=2048, ge=128)
     max_job_timeout_seconds: int = Field(default=120, ge=5, le=3600)
+    download_chunk_bytes: int = Field(default=65_536, ge=1024, le=4 * 1024 * 1024)
+    max_asset_download_bytes: int = Field(default=200 * 1024 * 1024, ge=1024)
+    max_model_download_bytes: int = Field(default=256 * 1024 * 1024, ge=1024)
+    max_job_staged_bytes: int = Field(default=512 * 1024 * 1024, ge=4096)
+    max_download_seconds: float = Field(default=60.0, ge=1.0, le=600.0)
     model_idle_unload_seconds: float = Field(default=300.0, ge=1.0)
     prefer_coreml: bool = True
 

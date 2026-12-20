@@ -21,6 +21,16 @@ export interface StoredChunkResult {
   sha256: string;
 }
 
+export interface StagedChunkResult extends StoredChunkResult {
+  tempPath: string;
+}
+
+export interface ChunkSpec {
+  chunkIndex: number;
+  byteSize?: number;
+  sha256?: string;
+}
+
 export interface StorageHealthReport {
   writable: boolean;
   freeBytes: number;
@@ -32,6 +42,13 @@ export class ChunkSizeExceededError extends Error {
   constructor(maxBytes: number) {
     super(`Chunk exceeds allowed maximum of ${maxBytes} bytes`);
     this.name = 'ChunkSizeExceededError';
+  }
+}
+
+export class ChunkIntegrityError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ChunkIntegrityError';
   }
 }
 
@@ -81,9 +98,13 @@ export interface MediaStorageAdapter {
     input: Buffer | Readable,
     maxBytes?: number
   ): Promise<StoredChunkResult>;
+  stageUploadChunkTemp?(input: Buffer | Readable, maxBytes?: number): Promise<StagedChunkResult>;
+  promoteStagedChunk?(tempPath: string, uploadId: string, chunkIndex: number): Promise<void>;
+  discardStagedTemp?(tempPath: string): Promise<void>;
+  cleanupOrphanTempFiles?(olderThanMs: number): Promise<number>;
   assembleChunksAtomic(
     uploadId: string,
-    chunkIndices: number[],
+    chunkIndices: Array<number | ChunkSpec>,
     targetStorageKey: string
   ): Promise<AssembledMediaResult>;
   promoteQuarantineToOriginalAtomic(
@@ -370,6 +391,92 @@ export class LocalFilesystemMediaStorage implements MediaStorageAdapter {
     };
   }
 
+  private resolveSafeTempUploadPath(tempPath: string): string {
+    const resolved = path.resolve(tempPath);
+    const baseWithSep = this.tempUploadsDir.endsWith(path.sep)
+      ? this.tempUploadsDir
+      : `${this.tempUploadsDir}${path.sep}`;
+    if (!resolved.startsWith(baseWithSep)) {
+      throw new Error('Staged temp path escapes temp uploads directory');
+    }
+    return resolved;
+  }
+
+  async stageUploadChunkTemp(
+    input: Buffer | Readable,
+    maxBytes?: number
+  ): Promise<StagedChunkResult> {
+    await this.ensureLayout();
+    const tempPath = path.join(this.tempUploadsDir, `${crypto.randomUUID()}.tmp`);
+    const hash = crypto.createHash('sha256');
+    let byteSize = 0;
+
+    const handle = await fs.open(tempPath, 'wx', 0o600);
+    try {
+      const processBuf = async (buf: Buffer) => {
+        byteSize += buf.byteLength;
+        if (maxBytes !== undefined && byteSize > maxBytes) {
+          throw new ChunkSizeExceededError(maxBytes);
+        }
+        hash.update(buf);
+        await handle.write(buf, 0, buf.byteLength);
+      };
+      if (Buffer.isBuffer(input)) {
+        await processBuf(input);
+      } else {
+        for await (const chunk of input) {
+          const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+          await processBuf(buf);
+        }
+      }
+      await handle.sync();
+    } catch (err) {
+      await handle.close().catch(() => undefined);
+      await fs.unlink(tempPath).catch(() => undefined);
+      throw err;
+    }
+
+    await handle.close();
+    return { tempPath, byteSize, sha256: hash.digest('hex') };
+  }
+
+  async promoteStagedChunk(tempPath: string, uploadId: string, chunkIndex: number): Promise<void> {
+    this.validateOpaqueId(uploadId);
+    if (!Number.isInteger(chunkIndex) || chunkIndex < 0) {
+      throw new Error('Invalid chunk index');
+    }
+    const safeTemp = this.resolveSafeTempUploadPath(tempPath);
+    const chunkPath = path.join(this.tempUploadsDir, uploadId, `chunk-${chunkIndex}.part`);
+    await fs.mkdir(path.dirname(chunkPath), { recursive: true });
+    await fs.rename(safeTemp, chunkPath);
+  }
+
+  async discardStagedTemp(tempPath: string): Promise<void> {
+    try {
+      const safeTemp = this.resolveSafeTempUploadPath(tempPath);
+      await fs.unlink(safeTemp).catch(() => undefined);
+    } catch {
+      // Ignore unsafe/invalid temp paths during best-effort cleanup
+    }
+  }
+
+  async cleanupOrphanTempFiles(olderThanMs: number): Promise<number> {
+    await this.ensureLayout();
+    const cutoff = Date.now() - Math.max(0, olderThanMs);
+    const entries = await fs.readdir(this.tempUploadsDir, { withFileTypes: true }).catch(() => []);
+    let removed = 0;
+    for (const entry of entries) {
+      if (!entry.isFile() || !entry.name.endsWith('.tmp')) continue;
+      const full = path.join(this.tempUploadsDir, entry.name);
+      const st = await fs.stat(full).catch(() => null);
+      if (st && st.mtimeMs < cutoff) {
+        await fs.unlink(full).catch(() => undefined);
+        removed += 1;
+      }
+    }
+    return removed;
+  }
+
   async writeUploadChunk(
     uploadId: string,
     chunkIndex: number,
@@ -390,7 +497,7 @@ export class LocalFilesystemMediaStorage implements MediaStorageAdapter {
 
   async assembleChunksAtomic(
     uploadId: string,
-    chunkIndices: number[],
+    chunkSpecs: Array<number | ChunkSpec>,
     targetStorageKey: string
   ): Promise<AssembledMediaResult> {
     this.validateOpaqueId(uploadId);
@@ -408,22 +515,38 @@ export class LocalFilesystemMediaStorage implements MediaStorageAdapter {
 
     const handle = await fs.open(tempPath, 'wx', 0o600);
     try {
-      for (const idx of chunkIndices) {
+      for (const spec of chunkSpecs) {
+        const idx = typeof spec === 'number' ? spec : spec.chunkIndex;
+        const expectedBytes = typeof spec === 'number' ? undefined : spec.byteSize;
+        const expectedSha = typeof spec === 'number' ? undefined : spec.sha256;
         if (!Number.isInteger(idx) || idx < 0) {
           throw new Error('Invalid chunk index');
         }
         const partPath = path.join(this.tempUploadsDir, uploadId, `chunk-${idx}.part`);
+        const chunkHash = crypto.createHash('sha256');
+        let chunkBytes = 0;
         const stream = createReadStream(partPath);
         for await (const chunk of stream) {
           const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
           hash.update(buf);
+          chunkHash.update(buf);
           byteSize += buf.byteLength;
+          chunkBytes += buf.byteLength;
           if (headerLen < 16) {
             const take = buf.subarray(0, Math.min(buf.byteLength, 16 - headerLen));
             headerChunks.push(Buffer.from(take));
             headerLen += take.byteLength;
           }
           await handle.write(buf, 0, buf.byteLength);
+        }
+        if (expectedBytes !== undefined && chunkBytes !== expectedBytes) {
+          throw new ChunkIntegrityError(
+            `Chunk ${idx} byte size mismatch: expected ${expectedBytes}, got ${chunkBytes}`
+          );
+        }
+        const actualChunkSha = chunkHash.digest('hex');
+        if (expectedSha !== undefined && actualChunkSha !== expectedSha) {
+          throw new ChunkIntegrityError(`Chunk ${idx} SHA-256 mismatch against committed metadata`);
         }
       }
       await handle.sync();

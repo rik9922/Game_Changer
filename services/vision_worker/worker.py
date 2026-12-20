@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import os
+import shutil
 import signal
 import tempfile
 import time
@@ -10,7 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from vision_worker.client import WorkerApiClient, WorkerClientError
+from vision_worker.client import StagedFileRef, WorkerApiClient, WorkerClientError
 from vision_worker.config import WorkerConfig
 from vision_worker.contracts import (
     AnalysisResultEnvelope,
@@ -125,78 +126,138 @@ class VisionWorker:
             if hb.cancel_requested:
                 return "cancelled"
 
-            downloaded_inputs = []
-            for item in job.input_manifest:
-                if (time.monotonic() - started_at) > effective_timeout:
+            with tempfile.TemporaryDirectory(prefix="cip-job-") as staging_dir_raw:
+                staging_dir = Path(staging_dir_raw)
+                free_bytes = shutil.disk_usage(staging_dir).free
+                if free_bytes < self.config.download_chunk_bytes:
                     raise ProcessingError(
-                        "WORKER_TIMEOUT",
-                        f"Job exceeded worker execution timeout ({effective_timeout}s)",
-                        retryable=True,
-                    )
-                raw = self.client.download_asset(
-                    job, item.asset_id, self.config.worker_id, lease_token
-                )
-                downloaded_inputs.append((item, raw))
-
-            def report_progress(stage: str, pct: int) -> None:
-                self.write_heartbeat(active_job_id=job.id)
-                hb_inner = self.client.heartbeat(
-                    job.id,
-                    self.config.worker_id,
-                    lease_token,
-                    lease_seconds=self.config.lease_seconds,
-                    progress_stage=stage,
-                    progress_percent=pct,
-                )
-                if hb_inner.cancel_requested:
-                    raise ProcessingError(
-                        "JOB_CANCELLED", "Job cancelled by operator", retryable=False
-                    )
-                if (time.monotonic() - started_at) > effective_timeout:
-                    raise ProcessingError(
-                        "WORKER_TIMEOUT",
-                        f"Job exceeded worker execution timeout ({effective_timeout}s)",
+                        "DISK_QUOTA_EXCEEDED",
+                        "Insufficient free disk space for worker job staging",
                         retryable=True,
                     )
 
-            if claim.deployed_model is not None:
-                result, model_prov = self._run_deployed_model(
-                    job.id,
-                    lease_token,
-                    claim.deployed_model,
-                    downloaded_inputs,
-                    report_progress,
+                staged_bytes_total = 0
+                staged_inputs: list[tuple[Any, StagedFileRef | bytes]] = []
+                use_streaming = callable(getattr(self.client, "download_asset_to_file", None))
+                for item in job.input_manifest:
+                    if (time.monotonic() - started_at) > effective_timeout:
+                        raise ProcessingError(
+                            "WORKER_TIMEOUT",
+                            f"Job exceeded worker execution timeout ({effective_timeout}s)",
+                            retryable=True,
+                        )
+                    remaining_budget = self.config.max_job_staged_bytes - staged_bytes_total
+                    if remaining_budget <= 0:
+                        raise ProcessingError(
+                            "JOB_STAGING_QUOTA_EXCEEDED",
+                            (
+                                f"Job inputs exceed max_job_staged_bytes "
+                                f"({self.config.max_job_staged_bytes})"
+                            ),
+                            retryable=False,
+                        )
+                    per_file_cap = min(self.config.max_asset_download_bytes, remaining_budget)
+                    if use_streaming:
+                        ref: StagedFileRef = self.client.download_asset_to_file(
+                            job,
+                            item.asset_id,
+                            staging_dir,
+                            self.config.worker_id,
+                            lease_token,
+                            expected_sha256=getattr(item, "sha256", None),
+                            expected_byte_size=getattr(item, "byte_size", None),
+                            max_bytes=per_file_cap,
+                            chunk_bytes=self.config.download_chunk_bytes,
+                            max_duration_seconds=self.config.max_download_seconds,
+                        )
+                        staged_bytes_total += ref.byte_size
+                        staged_inputs.append((item, ref))
+                    else:
+                        raw = self.client.download_asset(
+                            job, item.asset_id, self.config.worker_id, lease_token
+                        )
+                        staged_bytes_total += len(raw)
+                        staged_inputs.append((item, raw))
+
+                def report_progress(stage: str, pct: int) -> None:
+                    self.write_heartbeat(active_job_id=job.id)
+                    hb_inner = self.client.heartbeat(
+                        job.id,
+                        self.config.worker_id,
+                        lease_token,
+                        lease_seconds=self.config.lease_seconds,
+                        progress_stage=stage,
+                        progress_percent=pct,
+                    )
+                    if hb_inner.cancel_requested:
+                        raise ProcessingError(
+                            "JOB_CANCELLED", "Job cancelled by operator", retryable=False
+                        )
+                    if (time.monotonic() - started_at) > effective_timeout:
+                        raise ProcessingError(
+                            "WORKER_TIMEOUT",
+                            f"Job exceeded worker execution timeout ({effective_timeout}s)",
+                            retryable=True,
+                        )
+
+                if claim.deployed_model is not None:
+                    result, model_prov = self._run_deployed_model(
+                        job.id,
+                        lease_token,
+                        claim.deployed_model,
+                        staged_inputs,
+                        report_progress,
+                        staging_dir=staging_dir,
+                    )
+                    self.client.complete(
+                        job.id,
+                        self.config.worker_id,
+                        lease_token,
+                        result,
+                        model_provenance=model_prov,
+                    )
+                    return "succeeded"
+
+                def load_pack_model_weights(art: TaskPackModelArtifactRef) -> Any:
+                    stream_fn = getattr(
+                        self.client, "download_task_pack_model_weights_to_file", None
+                    )
+                    if callable(stream_fn):
+                        return stream_fn(
+                            job.id,
+                            art.model_artifact_id,
+                            staging_dir,
+                            self.config.worker_id,
+                            lease_token,
+                            expected_sha256=art.sha256,
+                            max_bytes=self.config.max_model_download_bytes,
+                            chunk_bytes=self.config.download_chunk_bytes,
+                            max_duration_seconds=self.config.max_download_seconds,
+                        )
+                    return self.client.download_task_pack_model_weights(
+                        job.id, art.model_artifact_id, self.config.worker_id, lease_token
+                    )
+
+                adapter_inputs = [
+                    (item, ref.path.read_bytes() if isinstance(ref, StagedFileRef) else ref)
+                    for item, ref in staged_inputs
+                ]
+                result = dispatch_task_pack(
+                    job.task_pack_id,
+                    job.task_pack_version,
+                    adapter_inputs,
+                    job.parameters,
+                    max_pixels=self.config.max_image_pixels,
+                    worker_id=self.config.worker_id,
+                    job_id=job.id,
+                    task_pack_spec=claim.task_pack_spec,
+                    onnx_cache=self.onnx_cache,
+                    model_loader=load_pack_model_weights,
+                    progress_cb=report_progress,
                 )
-                self.client.complete(
-                    job.id,
-                    self.config.worker_id,
-                    lease_token,
-                    result,
-                    model_provenance=model_prov,
-                )
+
+                self.client.complete(job.id, self.config.worker_id, lease_token, result)
                 return "succeeded"
-
-            def load_pack_model_weights(art: TaskPackModelArtifactRef) -> bytes:
-                return self.client.download_task_pack_model_weights(
-                    job.id, art.model_artifact_id, self.config.worker_id, lease_token
-                )
-
-            result = dispatch_task_pack(
-                job.task_pack_id,
-                job.task_pack_version,
-                downloaded_inputs,
-                job.parameters,
-                max_pixels=self.config.max_image_pixels,
-                worker_id=self.config.worker_id,
-                job_id=job.id,
-                task_pack_spec=claim.task_pack_spec,
-                onnx_cache=self.onnx_cache,
-                model_loader=load_pack_model_weights,
-                progress_cb=report_progress,
-            )
-
-            self.client.complete(job.id, self.config.worker_id, lease_token, result)
-            return "succeeded"
 
         except ProcessingError as exc:
             self._safe_fail(
@@ -235,8 +296,10 @@ class VisionWorker:
         job_id: str,
         lease_token: str,
         spec: DeployedModelSpec,
-        downloaded_inputs: list[tuple[Any, bytes]],
+        downloaded_inputs: list[tuple[Any, StagedFileRef | bytes]],
         report_progress: Any,
+        *,
+        staging_dir: Path | None = None,
     ) -> tuple[AnalysisResultEnvelope, dict[str, Any]]:
         if not downloaded_inputs:
             raise ProcessingError(
@@ -246,28 +309,52 @@ class VisionWorker:
             )
 
         report_progress("loading_deployed_weights", 45)
-        weights_bytes = self.client.download_model_weights(
-            job_id, self.config.worker_id, lease_token
-        )
-        actual_sha = hashlib.sha256(weights_bytes).hexdigest().lower()
-        if actual_sha != spec.model_sha256.lower():
-            raise ProcessingError(
-                "WEIGHT_CHECKSUM_MISMATCH",
-                f"Downloaded weights SHA-256 mismatch (expected {spec.model_sha256})",
-                retryable=False,
-            )
+        is_onnx_arch = (spec.architecture or "").endswith("_onnx")
+        stream_weights_fn = getattr(self.client, "download_model_weights_to_file", None)
 
-        report_progress("running_deployed_inference", 70)
-        _manifest, img_bytes = downloaded_inputs[0]
-        is_onnx = (spec.architecture or "").endswith(
-            "_onnx"
-        ) or not weights_bytes.lstrip().startswith(b"{")
         with tempfile.TemporaryDirectory(prefix="camera-intel-pred-") as tmpdir:
-            tmp = Path(tmpdir)
-            weights_file = tmp / ("weights.onnx" if is_onnx else "weights.json")
-            image_file = tmp / "input_image.bin"
-            weights_file.write_bytes(weights_bytes)
-            image_file.write_bytes(img_bytes)
+            tmp = staging_dir or Path(tmpdir)
+            if callable(stream_weights_fn):
+                ext = ".onnx" if is_onnx_arch else ".bin"
+                w_ref: StagedFileRef = stream_weights_fn(
+                    job_id,
+                    tmp,
+                    self.config.worker_id,
+                    lease_token,
+                    expected_sha256=spec.model_sha256,
+                    ext=ext,
+                    max_bytes=self.config.max_model_download_bytes,
+                    chunk_bytes=self.config.download_chunk_bytes,
+                    max_duration_seconds=self.config.max_download_seconds,
+                )
+                with w_ref.path.open("rb") as fh:
+                    head = fh.read(64)
+                is_onnx = is_onnx_arch or not head.lstrip().startswith(b"{")
+                weights_file = tmp / ("weights.onnx" if is_onnx else "weights.json")
+                if w_ref.path != weights_file:
+                    os.replace(w_ref.path, weights_file)
+            else:
+                weights_bytes = self.client.download_model_weights(
+                    job_id, self.config.worker_id, lease_token
+                )
+                actual_sha = hashlib.sha256(weights_bytes).hexdigest().lower()
+                if actual_sha != spec.model_sha256.lower():
+                    raise ProcessingError(
+                        "WEIGHT_CHECKSUM_MISMATCH",
+                        f"Downloaded weights SHA-256 mismatch (expected {spec.model_sha256})",
+                        retryable=False,
+                    )
+                is_onnx = is_onnx_arch or not weights_bytes.lstrip().startswith(b"{")
+                weights_file = tmp / ("weights.onnx" if is_onnx else "weights.json")
+                weights_file.write_bytes(weights_bytes)
+
+            report_progress("running_deployed_inference", 70)
+            _manifest, first_input = downloaded_inputs[0]
+            if isinstance(first_input, StagedFileRef):
+                image_file = first_input.path
+            else:
+                image_file = tmp / "input_image.bin"
+                image_file.write_bytes(first_input)
             try:
                 pred = predict_with_weights(weights_file, spec.model_sha256, image_file)
             except ValueError as exc:

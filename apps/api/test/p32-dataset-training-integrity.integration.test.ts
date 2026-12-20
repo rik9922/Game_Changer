@@ -528,237 +528,255 @@ describe('P32 Immutable Dataset-to-Training Integrity integration tests', () => 
       mediaStorage.resolveAbsolutePath(dupARow!.storageKey),
       mediaStorage.resolveAbsolutePath(dupStorageKey)
     );
-    await dbContext.db.insert(mediaAssets).values({
-      id: exactDupId,
-      workspaceId: wsId,
-      projectId,
-      assetKind: 'image',
-      originalFilename: 'dup_b.png',
-      mimeType: 'image/png',
-      byteSize: dupBytes.byteLength,
-      sha256: dupA.sha256,
-      width: 48,
-      height: 48,
-      storageKey: dupStorageKey,
-      state: 'ready',
-      verifiedProbedAt: new Date(),
-      probedMetadataJson: { width: 48, height: 48 },
-      metadataJson: { specimen_id: 'distinct_sp_dup_b' }
-    });
-    const exactDup = { id: exactDupId };
-    // Rejected annotation asset -> excluded even if require_verified_annotation = false
-    const rejectedAsset = await uploadImage(
-      auth,
-      projectId,
-      'rejected.png',
-      makeClassPng([90, 90, 200], [10, 10, 10]),
-      { specimen_id: 'sp_rejected' }
-    );
-    // BBox-only asset -> refused in classification dataset (never coerced to 'unlabeled')
-    const bboxOnlyAsset = await uploadImage(
-      auth,
-      projectId,
-      'bbox_only.png',
-      makeClassPng([120, 120, 30], [250, 250, 250]),
-      { specimen_id: 'sp_bbox_only' }
-    );
+    // P75 migration 0023 enforces idx_media_assets_project_sha256_active against new duplicates.
+    // Temporarily set it aside strictly to simulate a legacy pre-0023 duplicate row for P32's
+    // dataset SHA-256 leakage guard, then remove the synthetic row and restore the index.
+    await dbContext.pool.query('DROP INDEX IF EXISTS idx_media_assets_project_sha256_active');
+    try {
+      await dbContext.db.insert(mediaAssets).values({
+        id: exactDupId,
+        workspaceId: wsId,
+        projectId,
+        assetKind: 'image',
+        originalFilename: 'dup_b.png',
+        mimeType: 'image/png',
+        byteSize: dupBytes.byteLength,
+        sha256: dupA.sha256,
+        width: 48,
+        height: 48,
+        storageKey: dupStorageKey,
+        state: 'ready',
+        verifiedProbedAt: new Date(),
+        probedMetadataJson: { width: 48, height: 48 },
+        metadataJson: { specimen_id: 'distinct_sp_dup_b' }
+      });
+      const exactDup = { id: exactDupId };
+      // Rejected annotation asset -> excluded even if require_verified_annotation = false
+      const rejectedAsset = await uploadImage(
+        auth,
+        projectId,
+        'rejected.png',
+        makeClassPng([90, 90, 200], [10, 10, 10]),
+        { specimen_id: 'sp_rejected' }
+      );
+      // BBox-only asset -> refused in classification dataset (never coerced to 'unlabeled')
+      const bboxOnlyAsset = await uploadImage(
+        auth,
+        projectId,
+        'bbox_only.png',
+        makeClassPng([120, 120, 30], [250, 250, 250]),
+        { specimen_id: 'sp_bbox_only' }
+      );
 
-    for (const [assetId, label] of [
-      [frame1.id, 'quartz'],
-      [frame2.id, 'quartz'],
-      [batchImg.id, 'mica'],
-      [dupA.id, 'quartz'],
-      [exactDup.id, 'quartz']
-    ] as const) {
-      const ann = await app
+      for (const [assetId, label] of [
+        [frame1.id, 'quartz'],
+        [frame2.id, 'quartz'],
+        [batchImg.id, 'mica'],
+        [dupA.id, 'quartz'],
+        [exactDup.id, 'quartz']
+      ] as const) {
+        const ann = await app
+          .inject({
+            method: 'POST',
+            url: `/api/v1/assets/${assetId}/annotations`,
+            headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+            payload: { annotation_type: 'classification', payload: { label } }
+          })
+          .then((r) => r.json<{ id: string }>());
+        await app.inject({
+          method: 'POST',
+          url: `/api/v1/asset-annotations/${ann.id}/verify`,
+          headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+          payload: { verification_status: 'approved' }
+        });
+      }
+
+      // Reject rejectedAsset
+      const rejAnn = await app
         .inject({
           method: 'POST',
-          url: `/api/v1/assets/${assetId}/annotations`,
+          url: `/api/v1/assets/${rejectedAsset.id}/annotations`,
           headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
-          payload: { annotation_type: 'classification', payload: { label } }
+          payload: { annotation_type: 'classification', payload: { label: 'quartz' } }
         })
         .then((r) => r.json<{ id: string }>());
       await app.inject({
         method: 'POST',
-        url: `/api/v1/asset-annotations/${ann.id}/verify`,
+        url: `/api/v1/asset-annotations/${rejAnn.id}/verify`,
+        headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+        payload: { verification_status: 'rejected' }
+      });
+
+      // Give bboxOnlyAsset ONLY a bbox annotation (no classification label)
+      const bboxAnn = await app
+        .inject({
+          method: 'POST',
+          url: `/api/v1/assets/${bboxOnlyAsset.id}/annotations`,
+          headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+          payload: {
+            annotation_type: 'bbox',
+            payload: { label: 'quartz_grain', bbox: [4, 4, 20, 20] }
+          }
+        })
+        .then((r) => r.json<{ id: string }>());
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/asset-annotations/${bboxAnn.id}/verify`,
         headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
         payload: { verification_status: 'approved' }
       });
-    }
 
-    // Reject rejectedAsset
-    const rejAnn = await app
-      .inject({
-        method: 'POST',
-        url: `/api/v1/assets/${rejectedAsset.id}/annotations`,
-        headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
-        payload: { annotation_type: 'classification', payload: { label: 'quartz' } }
-      })
-      .then((r) => r.json<{ id: string }>());
-    await app.inject({
-      method: 'POST',
-      url: `/api/v1/asset-annotations/${rejAnn.id}/verify`,
-      headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
-      payload: { verification_status: 'rejected' }
-    });
+      // Test 6, 7, 8, 9a: Classification curation with require_verified_annotation=false still excludes rejected & bbox-only & exact-duplicate, and keeps video frames together
+      const clsDs = await app
+        .inject({
+          method: 'POST',
+          url: `/api/v1/projects/${projectId}/datasets`,
+          headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+          payload: { name: 'cls-p32-checks', problem_type: 'classification' }
+        })
+        .then((r) => r.json<{ id: string }>());
 
-    // Give bboxOnlyAsset ONLY a bbox annotation (no classification label)
-    const bboxAnn = await app
-      .inject({
-        method: 'POST',
-        url: `/api/v1/assets/${bboxOnlyAsset.id}/annotations`,
-        headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
-        payload: {
-          annotation_type: 'bbox',
-          payload: { label: 'quartz_grain', bbox: [4, 4, 20, 20] }
-        }
-      })
-      .then((r) => r.json<{ id: string }>());
-    await app.inject({
-      method: 'POST',
-      url: `/api/v1/asset-annotations/${bboxAnn.id}/verify`,
-      headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
-      payload: { verification_status: 'approved' }
-    });
-
-    // Test 6, 7, 8, 9a: Classification curation with require_verified_annotation=false still excludes rejected & bbox-only & exact-duplicate, and keeps video frames together
-    const clsDs = await app
-      .inject({
-        method: 'POST',
-        url: `/api/v1/projects/${projectId}/datasets`,
-        headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
-        payload: { name: 'cls-p32-checks', problem_type: 'classification' }
-      })
-      .then((r) => r.json<{ id: string }>());
-
-    const clsDraft = await app
-      .inject({
-        method: 'POST',
-        url: `/api/v1/datasets/${clsDs.id}/versions`,
-        headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
-        payload: {
-          split_config: {
-            train_ratio: 0.7,
-            val_ratio: 0.15,
-            test_ratio: 0.15,
-            seed: 42,
-            require_verified_annotation: false
+      const clsDraft = await app
+        .inject({
+          method: 'POST',
+          url: `/api/v1/datasets/${clsDs.id}/versions`,
+          headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+          payload: {
+            split_config: {
+              train_ratio: 0.7,
+              val_ratio: 0.15,
+              test_ratio: 0.15,
+              seed: 42,
+              require_verified_annotation: false
+            }
           }
+        })
+        .then((r) =>
+          r.json<{
+            samples: Array<{
+              asset_id: string;
+              acquisition_group_key: string;
+              split: string | null;
+              excluded_reason: string | null;
+            }>;
+          }>()
+        );
+
+      const sFrame1 = clsDraft.samples.find((s) => s.asset_id === frame1.id)!;
+      const sFrame2 = clsDraft.samples.find((s) => s.asset_id === frame2.id)!;
+      const sBatch = clsDraft.samples.find((s) => s.asset_id === batchImg.id)!;
+      const sDupA = clsDraft.samples.find((s) => s.asset_id === dupA.id)!;
+      const sDupB = clsDraft.samples.find((s) => s.asset_id === exactDup.id)!;
+      const sRej = clsDraft.samples.find((s) => s.asset_id === rejectedAsset.id)!;
+      const sBbox = clsDraft.samples.find((s) => s.asset_id === bboxOnlyAsset.id)!;
+
+      expect(sFrame1.acquisition_group_key).toBe('video:vid_shared_001');
+      expect(sFrame2.acquisition_group_key).toBe('video:vid_shared_001');
+      expect(sFrame1.split).not.toBeNull();
+      expect(sFrame1.split).toBe(sFrame2.split);
+      expect(sBatch.acquisition_group_key).toBe('batch:batch_gran_99');
+      const dupSplits = [sDupA, sDupB];
+      expect(dupSplits.filter((s) => s.split !== null)).toHaveLength(1);
+      expect(dupSplits.filter((s) => s.excluded_reason === 'exact_duplicate_sha256')).toHaveLength(
+        1
+      );
+      expect(sRej.split).toBeNull();
+      expect(sRej.excluded_reason).toBe('annotation_rejected');
+      expect(sBbox.split).toBeNull();
+      expect(sBbox.excluded_reason).toBe('annotation_type_mismatch');
+
+      // Test 8b: Frozen annotation rejected after dataset publication -> blocks training (409 ANNOTATION_REJECTED)
+      const rejPublishDraft = await app
+        .inject({
+          method: 'POST',
+          url: `/api/v1/datasets/${clsDs.id}/versions`,
+          headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+          payload: { asset_ids: [batchImg.id] }
+        })
+        .then((r) => r.json<{ version: { id: string } }>());
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/dataset-versions/${rejPublishDraft.version.id}/publish`,
+        headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+        payload: {}
+      });
+
+      const batchAnns = await app
+        .inject({
+          method: 'GET',
+          url: `/api/v1/assets/${batchImg.id}/training-status`,
+          headers: { cookie: auth.cookie }
+        })
+        .then((r) => r.json<{ annotations: Array<{ id: string }> }>());
+      await app.inject({
+        method: 'POST',
+        url: `/api/v1/asset-annotations/${batchAnns.annotations[0]!.id}/verify`,
+        headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+        payload: { verification_status: 'rejected' }
+      });
+
+      const rejectedTrainRes = await app.inject({
+        method: 'POST',
+        url: `/api/v1/projects/${projectId}/training-jobs`,
+        headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+        payload: {
+          dataset_version_id: rejPublishDraft.version.id,
+          architecture: 'classical_logreg_features'
         }
-      })
-      .then((r) =>
-        r.json<{
-          samples: Array<{
-            asset_id: string;
-            acquisition_group_key: string;
-            split: string | null;
-            excluded_reason: string | null;
-          }>;
-        }>()
+      });
+      expect(rejectedTrainRes.statusCode).toBe(409);
+      expect(rejectedTrainRes.json<{ error: { code: string } }>().error.code).toBe(
+        'ANNOTATION_REJECTED'
       );
 
-    const sFrame1 = clsDraft.samples.find((s) => s.asset_id === frame1.id)!;
-    const sFrame2 = clsDraft.samples.find((s) => s.asset_id === frame2.id)!;
-    const sBatch = clsDraft.samples.find((s) => s.asset_id === batchImg.id)!;
-    const sDupA = clsDraft.samples.find((s) => s.asset_id === dupA.id)!;
-    const sDupB = clsDraft.samples.find((s) => s.asset_id === exactDup.id)!;
-    const sRej = clsDraft.samples.find((s) => s.asset_id === rejectedAsset.id)!;
-    const sBbox = clsDraft.samples.find((s) => s.asset_id === bboxOnlyAsset.id)!;
-
-    expect(sFrame1.acquisition_group_key).toBe('video:vid_shared_001');
-    expect(sFrame2.acquisition_group_key).toBe('video:vid_shared_001');
-    expect(sFrame1.split).not.toBeNull();
-    expect(sFrame1.split).toBe(sFrame2.split);
-    expect(sBatch.acquisition_group_key).toBe('batch:batch_gran_99');
-    const dupSplits = [sDupA, sDupB];
-    expect(dupSplits.filter((s) => s.split !== null)).toHaveLength(1);
-    expect(dupSplits.filter((s) => s.excluded_reason === 'exact_duplicate_sha256')).toHaveLength(1);
-    expect(sRej.split).toBeNull();
-    expect(sRej.excluded_reason).toBe('annotation_rejected');
-    expect(sBbox.split).toBeNull();
-    expect(sBbox.excluded_reason).toBe('annotation_type_mismatch');
-
-    // Test 8b: Frozen annotation rejected after dataset publication -> blocks training (409 ANNOTATION_REJECTED)
-    const rejPublishDraft = await app
-      .inject({
+      // Test 9b: Published detection dataset with bbox annotation cannot launch classification training (422 UNSUPPORTED_TASK_ANNOTATION_COMBINATION)
+      const detDs = await app
+        .inject({
+          method: 'POST',
+          url: `/api/v1/projects/${projectId}/datasets`,
+          headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+          payload: { name: 'det-p32-checks', problem_type: 'detection' }
+        })
+        .then((r) => r.json<{ id: string }>());
+      const detDraft = await app
+        .inject({
+          method: 'POST',
+          url: `/api/v1/datasets/${detDs.id}/versions`,
+          headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
+          payload: { asset_ids: [bboxOnlyAsset.id] }
+        })
+        .then((r) => r.json<{ version: { id: string } }>());
+      const detPub = await app.inject({
         method: 'POST',
-        url: `/api/v1/datasets/${clsDs.id}/versions`,
+        url: `/api/v1/dataset-versions/${detDraft.version.id}/publish`,
         headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
-        payload: { asset_ids: [batchImg.id] }
-      })
-      .then((r) => r.json<{ version: { id: string } }>());
-    await app.inject({
-      method: 'POST',
-      url: `/api/v1/dataset-versions/${rejPublishDraft.version.id}/publish`,
-      headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
-      payload: {}
-    });
+        payload: {}
+      });
+      expect(detPub.statusCode).toBe(200);
 
-    const batchAnns = await app
-      .inject({
-        method: 'GET',
-        url: `/api/v1/assets/${batchImg.id}/training-status`,
-        headers: { cookie: auth.cookie }
-      })
-      .then((r) => r.json<{ annotations: Array<{ id: string }> }>());
-    await app.inject({
-      method: 'POST',
-      url: `/api/v1/asset-annotations/${batchAnns.annotations[0]!.id}/verify`,
-      headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
-      payload: { verification_status: 'rejected' }
-    });
-
-    const rejectedTrainRes = await app.inject({
-      method: 'POST',
-      url: `/api/v1/projects/${projectId}/training-jobs`,
-      headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
-      payload: {
-        dataset_version_id: rejPublishDraft.version.id,
-        architecture: 'classical_logreg_features'
-      }
-    });
-    expect(rejectedTrainRes.statusCode).toBe(409);
-    expect(rejectedTrainRes.json<{ error: { code: string } }>().error.code).toBe(
-      'ANNOTATION_REJECTED'
-    );
-
-    // Test 9b: Published detection dataset with bbox annotation cannot launch classification training (422 UNSUPPORTED_TASK_ANNOTATION_COMBINATION)
-    const detDs = await app
-      .inject({
+      const unsupportedTaskTrain = await app.inject({
         method: 'POST',
-        url: `/api/v1/projects/${projectId}/datasets`,
+        url: `/api/v1/projects/${projectId}/training-jobs`,
         headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
-        payload: { name: 'det-p32-checks', problem_type: 'detection' }
-      })
-      .then((r) => r.json<{ id: string }>());
-    const detDraft = await app
-      .inject({
-        method: 'POST',
-        url: `/api/v1/datasets/${detDs.id}/versions`,
-        headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
-        payload: { asset_ids: [bboxOnlyAsset.id] }
-      })
-      .then((r) => r.json<{ version: { id: string } }>());
-    const detPub = await app.inject({
-      method: 'POST',
-      url: `/api/v1/dataset-versions/${detDraft.version.id}/publish`,
-      headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
-      payload: {}
-    });
-    expect(detPub.statusCode).toBe(200);
-
-    const unsupportedTaskTrain = await app.inject({
-      method: 'POST',
-      url: `/api/v1/projects/${projectId}/training-jobs`,
-      headers: { cookie: auth.cookie, 'x-csrf-token': auth.csrfToken },
-      payload: {
-        dataset_version_id: detDraft.version.id,
-        architecture: 'classical_logreg_features'
-      }
-    });
-    expect(unsupportedTaskTrain.statusCode).toBe(422);
-    expect(unsupportedTaskTrain.json<{ error: { code: string } }>().error.code).toBe(
-      'UNSUPPORTED_TASK_ANNOTATION_COMBINATION'
-    );
+        payload: {
+          dataset_version_id: detDraft.version.id,
+          architecture: 'classical_logreg_features'
+        }
+      });
+      expect(unsupportedTaskTrain.statusCode).toBe(422);
+      expect(unsupportedTaskTrain.json<{ error: { code: string } }>().error.code).toBe(
+        'UNSUPPORTED_TASK_ANNOTATION_COMBINATION'
+      );
+    } finally {
+      await dbContext.db
+        .update(mediaAssets)
+        .set({ state: 'deleted' })
+        .where(eq(mediaAssets.id, exactDupId));
+      await dbContext.pool.query(`
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_media_assets_project_sha256_active
+          ON media_assets(project_id, sha256)
+          WHERE state IN ('ready', 'quarantined', 'verifying')
+      `);
+    }
   });
 });

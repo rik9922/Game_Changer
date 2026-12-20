@@ -499,14 +499,14 @@ describe('P06 device pairing, resumable transfer, WS events & concurrency', () =
     });
 
     let callNum = 0;
-    const origWriteChunk = slowStorage.writeUploadChunk.bind(slowStorage);
-    slowStorage.writeUploadChunk = async (uploadId, chunkIndex, stream, maxChunkBytes) => {
+    const origStageChunk = slowStorage.stageUploadChunkTemp.bind(slowStorage);
+    slowStorage.stageUploadChunkTemp = async (stream, maxChunkBytes) => {
       callNum += 1;
       if (callNum === 1) {
         firstChunkEntered();
         await firstUnblockPromise;
       }
-      return origWriteChunk(uploadId, chunkIndex, stream, maxChunkBytes);
+      return origStageChunk(stream, maxChunkBytes);
     };
 
     const boundedApp = await buildApp({
